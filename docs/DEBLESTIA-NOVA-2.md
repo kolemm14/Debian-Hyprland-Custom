@@ -3,6 +3,14 @@
 Nova 2 est le profil Waybar horizontal de Deblestia. Il coexiste uniquement avec
 Custom Debian V2 Immersive et Nova Shell Custom Debian.
 
+## Liquid Flow
+
+Le profil conserve les modules Waybar et ajoute une apparition en goutte, une
+mini-barre interactive et un déploiement des îlots par géométrie Cairo.
+Consultez [installation, réglages et limites](nova-mini-bar.md) et le
+[rapport de validation](nova-liquid-flow-validation.md) et la
+[correction de la mini-barre interactive](nova-compact-validation.md).
+
 ## Workspaces
 
 Le module natif `hyprland/workspaces` de Waybar remplace les dix scripts sondés

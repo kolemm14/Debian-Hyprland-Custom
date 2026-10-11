@@ -555,7 +555,7 @@ def main():
         "play", "random", "stop", "restore", "status", "apply-colors", "preview-colors",
         "capture", "adapt-theme", "engine-ping", "current", "pause", "resume",
         "toggle", "seek", "restart", "outputs",
-        "list", "profile",
+        "list", "profile", "hub",
     ))
     parser.add_argument("--output", default=None, help="écran ciblé pour les couleurs")
     parser.add_argument("--settings", default=None, help="réglages couleur JSON à prévisualiser")
@@ -566,6 +566,21 @@ def main():
     args = parser.parse_args()
     if args.action in {"engine-ping", "current", "status"}:
         return engine_readonly_action(args.action, args.output, args.json)
+    if args.action == "hub":
+        from mpvpaper_engine.hub_profile import build_profile, hub_url
+        try:
+            profile = build_profile()
+            if args.json:
+                print(json.dumps(profile, ensure_ascii=False))
+                return 0
+            import webbrowser
+            if not webbrowser.open(hub_url(profile)):
+                print("Aucun navigateur disponible. Exportez le profil avec hub --json.", file=sys.stderr)
+                return 1
+            return 0
+        except (OSError, ValueError) as error:
+            print(f"Connexion Hub impossible : {error}", file=sys.stderr)
+            return 1
     if args.action == "list":
         return library_list_action(args.json)
     config = load_config()

@@ -1,6 +1,6 @@
 # Ouvrir MPVpaper Hub dans VS Code
 
-1. Extraire `mpvpaper-hub-source.zip`.
+1. Extraire `mpvpaper-hub-source-v2.zip`.
 2. Dans VS Code : Fichier → Ouvrir le dossier → choisir `mpvpaper-hub`.
 3. Installer Node.js 22.13 ou une version plus récente si nécessaire.
 4. Ouvrir Terminal → Nouveau terminal dans VS Code.
@@ -41,3 +41,7 @@ La base locale est séparée de celle du site publié. L’identité de dévelop
 Le dossier `node_modules`, les caches et les données des utilisateurs du site publié ne sont pas inclus. Aucun jeton de connexion n’est inclus. L’installation des dépendances demande une connexion Internet.
 
 Les modifications locales ne sont pas publiées automatiquement. Voir `README.md` pour le fonctionnement complet du projet.
+
+## Connexion des recommandations à Engine
+
+Lire `CONNEXION_ENGINE.md` pour vérifier la connexion client déjà intégrée dans ce dépôt et lancer le Hub avec les goûts locaux. `lib/recommendations.ts` contient la règle de mélange et `components/engine-connection.tsx` le transfert du profil.

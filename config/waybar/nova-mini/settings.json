@@ -1,0 +1,72 @@
+{
+  "enabled": true,
+  "band_height": 8,
+  "notch_width": 340,
+  "notch_depth": 24,
+  "collapse_delay_ms": 3000,
+  "transition_ms": 220,
+  "shortcut": "SUPER CTRL, F8",
+  "menu_layers": [
+    "rofi",
+    "swaync-control-center",
+    "wlogout",
+    "selection",
+    "slurp"
+  ],
+  "menu_classes": [
+    "deblestia-bar-media",
+    "mpvpaper-engine-quick-menu"
+  ],
+  "hide_delay_ms": 1200,
+  "nova_liquid_flow": {
+    "enabled": true,
+    "activation": {
+      "mode": "top_edge",
+      "edge_size_px": 6,
+      "trigger_delay_ms": 100
+    },
+    "appearance": {
+      "slime_effect": true,
+      "glass_effect": true,
+      "dynamic_colors": true,
+      "accent_color": "auto"
+    },
+    "animation": {
+      "appearance_duration_ms": 380,
+      "expansion_duration_ms": 450,
+      "collapse_duration_ms": 400,
+      "retraction_duration_ms": 350,
+      "stagger_ms": 18
+    },
+    "spring": {
+      "enabled": true,
+      "overshoot_px": 4,
+      "settling_duration_ms": 180
+    },
+    "inactivity": {
+      "expanded_to_compact_ms": 4000,
+      "compact_to_hidden_ms": 2000
+    },
+    "window_priority": {
+      "normal_windows": "overlay",
+      "maximized_windows": "temporary_overlay",
+      "fullscreen_auto_reveal": false,
+      "fullscreen_manual_reveal": true
+    },
+    "performance": {
+      "profile": "auto",
+      "idle_rendering": false,
+      "reduced_motion": "system",
+      "blur_quality": "adaptive"
+    },
+    "compact": {
+      "width_px": 190,
+      "height_px": 32,
+      "modules": [
+        "workspaces",
+        "clock",
+        "custom-media-play-pause"
+      ]
+    }
+  }
+}

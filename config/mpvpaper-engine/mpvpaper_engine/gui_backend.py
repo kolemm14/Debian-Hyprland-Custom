@@ -210,6 +210,11 @@ class GuiBackend:
             "fonts": fonts,
         }
 
+    def hub_url(self) -> str:
+        """Read the summary only when the user clicks Hub with my tastes."""
+        from .hub_profile import build_profile, hub_url
+        return hub_url(build_profile(self.paths))
+
     def recommendation_data(self) -> dict:
         """Return one coherent snapshot for the Discover suggestions page."""
         settings = self.recommendations.settings()
@@ -301,17 +306,27 @@ class GuiBackend:
         candidate = load_config(self.paths)
         candidate.theme_sync["mode"] = theme_mode
         save_config(candidate, self.paths)
+        def play_selected():
+            if wallpaper.media_type in {MediaType.IMAGE, MediaType.VIDEO}:
+                for target in targets:
+                    self.client.request("save_playback_settings", {"output": target,
+                        "settings": {"performance_profile": performance_profile}})
+            return self.client.play(output, str(wallpaper.path))
         try:
-            result = self.client.play(output, str(wallpaper.path))
+            result = play_selected()
         except EngineUnavailableError:
             subprocess.run(
                 ["systemctl", "--user", "start", "mpvpaper-engine.service"],
                 check=True,
             )
-            result = self.client.play(output, str(wallpaper.path))
+            result = play_selected()
         successful = result.get("outputs")
         if isinstance(successful, dict):
             targets = [target for target in targets if successful.get(target, {}).get("ok")]
+            if not targets:
+                errors = " · ".join(f"{screen}: {value.get('error', 'échec')}"
+                                    for screen, value in successful.items() if not value.get("ok"))
+                raise RuntimeError("Aucun fond appliqué" + (f" — {errors}" if errors else " : aucun écran disponible"))
         if result.get("persisted") is True:
             self.config = load_config(self.paths)
             for target in targets:
@@ -338,6 +353,7 @@ class GuiBackend:
             "wallpaper": str(wallpaper),
             "performance_profile": performance_profile,
             "autostart": True,
+            "enabled": True,
         }
         self.config.outputs[output] = {
             **self.config.outputs.get(output, {}),
@@ -392,7 +408,30 @@ class GuiBackend:
                                      protected_paths=protected)
 
     def playback(self, action: str, output: str, value=None) -> dict:
+        wildcard_active = False
+        if output == "*" and action != "save":
+            from .playback import MpvClient, mpv_socket_candidates
+            for path in mpv_socket_candidates(self.paths, "*"):
+                if path.is_socket():
+                    try:
+                        wildcard_active = bool(MpvClient(path, timeout=1).get_property("path"))
+                    except (OSError, RuntimeError, TimeoutError):
+                        continue
+                    if wildcard_active:
+                        break
+        if output == "*" and action not in {"stop", "restart"} and not wildcard_active:
+            targets = [monitor.name for monitor in self.outputs()]
+            if not targets:
+                raise ValueError("aucun écran connecté")
+            results = {}
+            for target in targets:
+                try:
+                    results[target] = {"ok": True, "result": self.playback(action, target, value)}
+                except (EngineIPCError, OSError, ValueError, RuntimeError) as error:
+                    results[target] = {"ok": False, "error": str(error)}
+            return {"outputs": results}
         operations = {
+            "save": lambda: self.client.request("save_playback_settings", {"output": output, "settings": dict(value)}),
             "stop": lambda: self.client.stop(output),
             "pause": lambda: self.client.pause(output),
             "resume": lambda: self.client.resume(output),

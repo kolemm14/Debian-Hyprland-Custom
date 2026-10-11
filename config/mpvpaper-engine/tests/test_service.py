@@ -59,6 +59,26 @@ class ServiceTests(unittest.TestCase):
         self.service.runtimes.monitor_detector = lambda: [MonitorInfo("eDP-1")]
         self.service._monitor_events = lambda: None
 
+    def test_save_playback_settings_preserves_wallpaper_and_updates_runtime_config(self):
+        from mpvpaper_engine.config import load_config
+        settings = {"speed": 1.5, "volume": 30, "muted": False,
+                    "loop": False, "performance_profile": "quality"}
+        self.service._save_playback_settings({"output": "eDP-1", "settings": settings})
+        saved = load_config(self.paths).outputs["eDP-1"]
+        self.assertEqual(saved["wallpaper"], "/wallpapers/laptop.mp4")
+        for key, value in settings.items():
+            self.assertEqual(saved[key], value)
+            self.assertEqual(self.service.playback.config.outputs["eDP-1"][key], value)
+
+    def test_save_rejects_invalid_values_without_changing_disk(self):
+        from mpvpaper_engine.ipc import RPCError
+        before = self.paths.config_file.read_bytes()
+        for settings in ({"speed": float("nan")}, {"speed": 99}, {"muted": "false"},
+                         {"wallpaper": "/other"}, {"performance_profile": "invalid"}):
+            with self.assertRaises(RPCError):
+                self.service._save_playback_settings({"output": "eDP-1", "settings": settings})
+        self.assertEqual(before, self.paths.config_file.read_bytes())
+
     def tearDown(self):
         self.service.shutdown()
         self.temporary.cleanup()

@@ -5,6 +5,7 @@ Catalogue de fonds d’écran pour Linux, construit pour Kolemm14. Les crédits 
 ## Ce qui fonctionne
 
 - Catalogue de 12 publications réelles, vérifiées le 7 octobre 2026 : MotionBGS, LivelyWallpaper.app, MyLiveWallpapers, MoeWalls, Wallsflow et Backiee.
+- Connexion explicite depuis MPVpaper Engine : profil agrégé local, mélange visant 50 % de goûts et 50 % de découverte. Le ratio réel est affiché ; aucun profil n’est envoyé aux API du Hub.
 - Recherche, catégories, source, résolution, filtres pour PC modeste, téléchargement direct et tris.
 - Quatre liens MP4 publics vérifiés : deux MotionBGS, deux LivelyWallpaper.app. Le bouton du Hub redirige vers le fichier officiel. Les autres fiches ouvrent le parcours de téléchargement de leur source.
 - Aperçu vidéo à la demande, sans lecture continue dans le catalogue.
@@ -33,6 +34,24 @@ Une ressemblance de titre ou de miniature n’est pas une preuve d’auteur orig
 
 Les aperçus sont des liens vers les images publiées par les sources, sans copie locale. Les aperçus MoeWalls sont désactivés conformément aux restrictions relevées. Une attribution n’accorde pas une licence de redistribution. Les conditions et propriétaires indiqués par les sources restent applicables. LivelyWallpaper.app est un catalogue indépendant et n’est pas le projet officiel Lively.
 
+## Connexion avec MPVpaper Engine
+
+Le navigateur ne détecte pas automatiquement une application installée ou ouverte. La version Engine avec l’adaptateur propose **Découvrir → Hub avec mes goûts**, ou :
+
+```bash
+python3 ~/.config/mpvpaper-engine/mpvpaper-enginectl.py hub
+# Repli si la connexion ou la redirection de connexion ChatGPT perd le fragment :
+python3 ~/.config/mpvpaper-engine/mpvpaper-enginectl.py hub --json > mpvp-profile.json
+```
+
+Importer ce JSON dans **Connecter Engine** sur le Hub. Le transfert automatique utilise `#mpvp_profile=` avec du JSON encodé par `encodeURIComponent` (Python `quote`). Le fragment ne part pas dans les requêtes HTTP et est retiré de l’adresse dès consommation. Le profil reste seulement dans l’état de cet onglet, sans serveur, cookie, stockage navigateur ni bibliothèque brute. Il est effacé au rechargement ou à la déconnexion du profil.
+
+Le contrat version 1 contient uniquement `version: 1`, `source: "mpvpaper-engine"`, et `preferences: [{tag, weight}]`. Les 16 thèmes autorisés sont définis dans `lib/recommendations.ts`. Chaque poids est compris entre 0,01 et 1. La lecture est limitée à 4 Ko ; les champs supplémentaires, doublons et versions incompatibles sont refusés. Les titres et tags locaux sont analysés sur l’ordinateur avec un vocabulaire fixe ; aucun nom de fichier, chemin, identifiant personnel, date ou historique détaillé n’est transmis.
+
+Engine résume au plus 1 000 fonds non manquants de sa base SQLite, sans scanner les médias ni lancer le service. Poids local : une unité par fond, bonus de quatre pour un favori, bonus d’usage logarithmique plafonné à cinq. Les sommes sont normalisées par le maximum. Une bibliothèque absente ou sans thème reconnu produit un profil vide. La classification est un rapprochement de mots-clés, pas une analyse visuelle des fichiers.
+
+Dans **Mes goûts + découverte**, les filtres sont appliqués avant le mélange. Les `floor(N/2)` meilleures correspondances occupent la moitié des places et alternent avec les fonds restants dans l’ordre de la sélection Hub, sans doublon. Un nombre impair ajoute une découverte. S’il manque des correspondances, elles sont remplacées par des découvertes et le ratio réel est affiché. Le catalogue reste limité aux fonds référencés. Les tris communautaires et la liste des favoris restent inchangés ; le score public n’intègre pas le profil local.
+
 ## Organisation du code
 
 | Fichier | Rôle |
@@ -41,6 +60,7 @@ Les aperçus sont des liens vers les images publiées par les sources, sans copi
 | `app/globals.css` | Thème sombre et affichage mobile |
 | `data/catalog.json` | Métadonnées vérifiées ; aucun fichier vidéo |
 | `data/source-review.json` | Vérifications des conditions des sources |
+| `lib/recommendations.ts`, `components/engine-connection.tsx` | Contrat Engine, transfert local et mélange des propositions |
 | `lib/hub.ts` | Identité, accès D1, événements et classement |
 | `app/api/catalog/route.ts` | Catalogue et statistiques communes |
 | `app/api/interactions/route.ts` | Vues, favoris et notes |
@@ -54,6 +74,7 @@ Les aperçus sont des liens vers les images publiées par les sources, sans copi
 ```bash
 node node_modules/typescript/bin/tsc --noEmit
 node scripts/check-hub.mjs
+node scripts/check-recommendations.mjs
 node scripts/run-framework.mjs build
 ```
 

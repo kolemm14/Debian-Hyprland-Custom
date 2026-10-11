@@ -12,6 +12,8 @@ suite="$HOME/.config/waybar/debian-glass-suite.sh"
 caelestia_launcher="$HOME/.config/hypr/scripts/caelestia-v2-launch.sh"
 nova_launcher="$HOME/.config/hypr/scripts/deblestia-nova-shell-launch.sh"
 palette_sync="$HOME/.config/hypr/UserScripts/WaybarWallpaperSync.sh"
+mini_controller="$HOME/.config/waybar/nova-mini/controller.py"
+mini_launcher="$HOME/.config/waybar/nova-mini/launch.sh"
 
 set_hypr_keyword() {
     hyprctl keyword "$1" "$2" >/dev/null 2>&1 || true
@@ -80,6 +82,18 @@ case "$layout" in
     *) mode="$layout" ;;
 esac
 
+# Some inherited setups source this entry point twice at login. Keep the
+# existing Nova session instead of flashing/restarting its bars a second time.
+if [ -z "${1:-}" ] && [ "$mode" = nova2 ] && [ -f "$mini_controller" ] &&
+   python3 "$mini_controller" status >/dev/null 2>&1; then
+    exit 0
+fi
+
+# Stop the event supervisor before changing UI, otherwise hotplug could restore Waybar.
+if [ -f "$mini_controller" ]; then
+    python3 "$mini_controller" stop >/dev/null 2>&1 || true
+fi
+
 # Un changement explicite devient le mode restauré à la prochaine connexion.
 if [ -n "${1:-}" ]; then
     saved_mode="$mode"
@@ -132,4 +146,8 @@ fi
 suite_off
 pkill -x waybar 2>/dev/null || true
 sleep 0.20
-hyprctl dispatch exec waybar >/dev/null 2>&1 || setsid -f waybar
+if [ "$mode" = nova2 ] && [ -x "$mini_launcher" ]; then
+    hyprctl dispatch exec "\"$mini_launcher\"" >/dev/null 2>&1 || setsid -f "$mini_launcher"
+else
+    hyprctl dispatch exec waybar >/dev/null 2>&1 || setsid -f waybar
+fi

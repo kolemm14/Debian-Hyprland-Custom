@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from .config import EngineConfig, load_config, validate_output_name
+from .config import EngineConfig, load_config, save_config, validate_output_name
 from .ipc import EngineServer, PROTOCOL_VERSION, RPCError
 from .logging import configure_logging
 from .models import PerformanceMode, PlaybackState, PlaybackStatus
@@ -118,10 +118,38 @@ class EngineService:
             "set_performance_profile": self._set_performance_profile,
             "get_playback_state": self._get_playback_state,
             "configure_hud": self._configure_hud,
+            "save_playback_settings": self._save_playback_settings,
             "refresh_hud": self._refresh_hud,
             "preview_hud": self._preview_hud,
             "clear_hud_preview": self._clear_hud_preview,
         }
+
+    def _save_playback_settings(self, params):
+        import math
+        output = self._output(params, "settings")
+        settings = params["settings"]
+        if output == "*" or not isinstance(settings, dict) or not settings:
+            raise RPCError("invalid_params", "Concrete output and settings required")
+        allowed = {"volume", "muted", "speed", "loop", "performance_profile"}
+        if set(settings) - allowed:
+            raise RPCError("invalid_params", "Unknown playback setting")
+        for key, value in settings.items():
+            if key in {"muted", "loop"}:
+                valid = type(value) is bool
+            elif key == "performance_profile":
+                valid = isinstance(value, str) and value in {"auto", "eco", "balanced", "quality"}
+            else:
+                low, high = (0, 100) if key == "volume" else (.1, 5)
+                valid = type(value) in {int, float} and math.isfinite(value) and low <= value <= high
+            if not valid:
+                raise RPCError("invalid_params", f"Invalid {key}")
+        candidate = load_config(self.paths)
+        if candidate.load_error:
+            raise RPCError("config_error", candidate.load_error)
+        candidate.outputs[output] = {**candidate.outputs.get(output, {}), **settings}
+        save_config(candidate, self.paths)
+        self.config.outputs[output] = dict(candidate.outputs[output])
+        return {"saved": True, "output": output, "settings": settings}
 
     def _configure_hud(self, params):
         if set(params) != {"settings"} or not isinstance(params["settings"], dict):
@@ -241,6 +269,9 @@ class EngineService:
     def _restart(self, params):
         output = self._output(params)
         if output == "*":
+            if self.playback.systemd.unit_status("*") == "active":
+                self._invoke(self.playback.restart, "*")
+                return {"restarted": True}
             return self._invoke(self.runtimes.apply_all)
         intent = self.config.outputs.get(output, {})
         if not intent.get("wallpaper"):

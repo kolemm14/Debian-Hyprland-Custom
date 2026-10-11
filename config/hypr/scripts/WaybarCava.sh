@@ -45,10 +45,14 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+relay="$(dirname "${BASH_SOURCE[0]}")/waybar-cava-relay.py"
+bars=8
+if command -v python3 >/dev/null 2>&1 && [[ -f "$relay" ]]; then bars=40; fi
+
 cat >"$config_file" <<EOF
 [general]
 framerate = 30
-bars = 8
+bars = $bars
 
 [input]
 method = pulse
@@ -62,4 +66,9 @@ ascii_max_range = 7
 EOF
 
 # Stream cava output and translate digits 0..7 to bar glyphs.
-cava -p "$config_file" | sed -u "$dict"
+relay="$(dirname "${BASH_SOURCE[0]}")/waybar-cava-relay.py"
+if command -v python3 >/dev/null 2>&1 && [[ -f "$relay" ]]; then
+  cava -p "$config_file" | sed -u "$dict" | python3 "$relay" "$runtime_root/${instance}.bars"
+else
+  cava -p "$config_file" | sed -u "$dict"
+fi

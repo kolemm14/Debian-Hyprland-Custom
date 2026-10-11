@@ -105,6 +105,16 @@ class GuiBackendTests(unittest.TestCase):
         )
         self.assertTrue(saved["outputs"]["DP-1"]["autostart"])
 
+    def test_failed_apply_is_not_saved_or_reported_as_success(self):
+        self.backend.monitor_detector = lambda: [MonitorInfo("DP-1")]
+        self.client.play.return_value = {"persisted": True, "outputs": {"DP-1": {"ok": False, "error": "blocked"}}}
+        with self.assertRaisesRegex(RuntimeError, "Aucun fond appliqué.*blocked"):
+            self.backend.apply(self.wallpaper.id, "*")
+        self.assertFalse(self.backend.history.list(output="DP-1"))
+        saved = json.loads(self.paths.config_file.read_text())
+        self.assertNotIn("*", saved["outputs"])
+        self.theme_sync.apply.assert_not_called()
+
     def test_individual_apply_removes_stale_wildcard(self):
         self.backend.monitor_detector = lambda: [MonitorInfo("DP-1"), MonitorInfo("DP-2")]
         self.client.play.return_value = {}
@@ -120,6 +130,39 @@ class GuiBackendTests(unittest.TestCase):
         self.backend.playback("profile", "DP-1", "eco")
         self.client.set_volume.assert_called_once_with("DP-1", 33)
         self.client.set_performance_profile.assert_called_once_with("DP-1", "eco")
+
+    def test_all_outputs_controls_report_partial_errors(self):
+        self.backend.monitor_detector = lambda: [MonitorInfo("DP-1"), MonitorInfo("DP-2")]
+        self.client.pause.side_effect = [RuntimeError("scene unsupported"), {"paused": True}]
+        result = self.backend.playback("pause", "*")
+        self.assertFalse(result["outputs"]["DP-1"]["ok"])
+        self.assertTrue(result["outputs"]["DP-2"]["ok"])
+        self.assertEqual(self.client.pause.call_args_list, [mock.call("DP-1"), mock.call("DP-2")])
+
+    def test_shared_legacy_player_keeps_wildcard_controls(self):
+        with mock.patch("mpvpaper_engine.playback.mpv_socket_candidates", return_value=[mock.Mock()]), \
+             mock.patch("mpvpaper_engine.playback.MpvClient") as mpv:
+            mpv.return_value.get_property.return_value = "/live.mp4"
+            self.backend.playback("pause", "*")
+        self.client.pause.assert_called_once_with("*")
+
+    def test_control_matrix(self):
+        controls = [("pause", "pause", None), ("resume", "resume", None),
+                    ("stop", "stop", None), ("restart", "restart", None),
+                    ("speed", "set_speed", 1.25), ("volume", "set_volume", 40),
+                    ("mute", "set_mute", False), ("loop", "set_loop", False),
+                    ("profile", "set_performance_profile", "quality"),
+                    ("fit", "set_fit", "cover"), ("color", "set_color", {"saturation": 20})]
+        for action, method, value in controls:
+            with self.subTest(action=action):
+                self.client.reset_mock()
+                self.backend.playback(action, "DP-1", value)
+                getattr(self.client, method).assert_called_once_with(*(["DP-1"] if value is None else ["DP-1", value]))
+
+    def test_save_uses_service_for_memory_and_disk_consistency(self):
+        self.backend.playback("save", "DP-1", {"speed": 1.25})
+        self.client.request.assert_called_once_with("save_playback_settings",
+            {"output": "DP-1", "settings": {"speed": 1.25}})
 
     def test_hud_settings_are_saved_and_sent_to_engine(self):
         settings = {

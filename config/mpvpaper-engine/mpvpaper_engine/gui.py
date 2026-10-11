@@ -48,6 +48,10 @@ ADBLOCK_CSS = """
 """
 PAGES = (
     ("library", "Bibliothèque", "folder-pictures-symbolic"),
+    ("live", "Live · vidéos", "video-x-generic-symbolic"),
+    ("images", "Images", "image-x-generic-symbolic"),
+    ("scenes", "Scènes · moteur externe", "applications-graphics-symbolic"),
+    ("web", "Projets Web · indisponibles", "web-browser-symbolic"),
     ("discover", "Découvrir", "system-search-symbolic"),
     ("favorites", "Favoris", "emblem-favorite-symbolic"),
     ("playlists", "Playlists", "view-list-symbolic"),
@@ -103,8 +107,8 @@ switch:checked { background: #ff5277; }
 
 
 class AsyncTasks:
-    def __init__(self):
-        self.pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="mpvpaper-gui")
+    def __init__(self, workers=3):
+        self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="mpvpaper-gui")
 
     def run(self, operation, success, failure):
         future = self.pool.submit(operation)
@@ -226,6 +230,7 @@ class EngineWindow(Adw.ApplicationWindow):
         super().__init__(application=app, title="MPVpaper Engine 2")
         self.backend = backend or GuiBackend()
         self.tasks = AsyncTasks()
+        self.commands = AsyncTasks(workers=1)
         self.selected: Wallpaper | None = None
         self.cards: list[WallpaperCard] = []
         self.thumbnail_requests: set[int] = set()
@@ -280,6 +285,13 @@ class EngineWindow(Adw.ApplicationWindow):
     def _build(self):
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.library_flow = self._grid_page("library", "Votre bibliothèque")
+        self.type_flows = {
+            kind: self._grid_page(name, title)
+            for name, kind, title in (("live", "video", "Live · fonds vidéo"),
+                                      ("images", "image", "Images"),
+                                      ("scenes", "scene", "Scènes · linux-wallpaperengine requis"),
+                                      ("web", "web", "Projets Web · exécution indisponible"))
+        }
         self.favorite_flow = self._grid_page("favorites", "Vos favoris")
         self.pages.add_named(self._discover_page(), "discover")
         self.pages.add_named(self._playlists_page(), "playlists")
@@ -295,9 +307,9 @@ class EngineWindow(Adw.ApplicationWindow):
         self.search.connect("search-changed", lambda _entry: self.reload(scan=False))
         header.set_title_widget(self.search)
         self.media_filter = Gtk.DropDown.new_from_strings(
-            ["Tous les médias", "Vidéos", "Images"]
+            ["Tous les médias", "Live · vidéos", "Images", "Scènes", "Projets Web"]
         )
-        self.media_filter.set_tooltip_text("Séparer les vidéos et les images")
+        self.media_filter.set_tooltip_text("Filtrer les types de fonds et projets")
         self.media_filter.connect("notify::selected", lambda *_args: self.reload(scan=False))
         header.pack_start(self.media_filter)
         refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Actualiser")
@@ -326,6 +338,31 @@ class EngineWindow(Adw.ApplicationWindow):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
                       margin_top=12, margin_bottom=12, margin_start=8, margin_end=8)
         box.add_css_class("app-sidebar")
+        # The supplied artwork includes an outer square margin. Crop that
+        # margin in the widget and clip the artwork to its rounded tile.
+        logo = Gtk.Box()
+        logo.set_size_request(64, 64)
+        logo.set_halign(Gtk.Align.START)
+        logo.set_valign(Gtk.Align.START)
+        logo.set_margin_start(8)
+        logo.set_tooltip_text("MPVpaper Engine")
+        logo.add_css_class("engine-brand-icon")
+        icon_file = Path(__file__).resolve().parents[1] / "icons/mpvpaper-engine.png"
+        if not icon_file.is_file():
+            icon_file = Path.home() / ".local/share/icons/mpvpaper-engine.png"
+        if icon_file.is_file():
+            icon_style = Gtk.CssProvider()
+            icon_style.load_from_string(
+                '.engine-brand-icon { min-width: 64px; min-height: 64px; '
+                'border-radius: 12px; border: none; box-shadow: none; '
+                'background-color: transparent; background-image: url("'
+                + icon_file.as_uri() + '"); background-size: 125% 125%; '
+                'background-position: center; background-repeat: no-repeat; }'
+            )
+            logo.get_style_context().add_provider(
+                icon_style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1
+            )
+        box.append(logo)
         title = Gtk.Label(label="MPVpaper Engine", xalign=0, margin_start=8,
                           css_classes=["title-2"])
         box.append(title)
@@ -379,6 +416,13 @@ class EngineWindow(Adw.ApplicationWindow):
         )
         switcher = Gtk.StackSwitcher(stack=self.discover_stack)
         heading.append(switcher)
+        self.hub_button = Gtk.Button(label="Hub avec mes goûts")
+        self.hub_button.set_tooltip_text(
+            "Ouvrir le Hub dans le navigateur et partager un résumé des thèmes de "
+            "la bibliothèque, des favoris et des fonds utilisés. Aucun chemin ni historique détaillé."
+        )
+        self.hub_button.connect("clicked", self._open_hub)
+        heading.append(self.hub_button)
         outer.append(heading)
         self.discover_stack.add_titled(
             self._browser_page(), "browser", "Navigateur intégré"
@@ -386,8 +430,30 @@ class EngineWindow(Adw.ApplicationWindow):
         self.discover_stack.add_titled(
             self._suggestions_page(), "suggestions", "Suggestions IA"
         )
+        self.hub_status = Gtk.Label(label="", xalign=0, wrap=True)
+        outer.append(self.hub_status)
         outer.append(self.discover_stack)
         return outer
+
+    def _open_hub(self, _button):
+        self.hub_button.set_sensitive(False)
+        self.hub_status.set_text("Préparation du résumé de tes goûts…")
+
+        def failed(error):
+            self.hub_button.set_sensitive(True)
+            self.hub_status.set_text(f"Connexion Hub impossible : {error}")
+            return False
+
+        def ready(uri):
+            self.hub_button.set_sensitive(True)
+            try:
+                Gio.AppInfo.launch_default_for_uri(uri, None)
+                self.hub_status.set_text("Hub ouvert dans le navigateur avec tes goûts")
+            except GLib.Error as error:
+                return failed(error)
+            return False
+
+        self.tasks.run(self.backend.hub_url, ready, failed)
 
     def _browser_page(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -1621,8 +1687,10 @@ class EngineWindow(Adw.ApplicationWindow):
         box.append(self._section("Écran", self.output))
         apply_button = Gtk.Button(label="Appliquer le fond",
                                   css_classes=["suggested-action", "pill"])
+        self.apply_button = apply_button
         apply_button.connect("clicked", self._action_clicked, "apply")
         box.append(apply_button)
+        box.append(Gtk.Label(label="Lecture du fond actif sur l’écran choisi", xalign=0, wrap=True))
         buttons = Gtk.Box(spacing=6, homogeneous=True)
         for label, action in (("Pause", "pause"), ("Reprendre", "resume"),
                               ("Relancer", "restart"), ("Arrêter", "stop")):
@@ -1661,6 +1729,10 @@ class EngineWindow(Adw.ApplicationWindow):
         self.saturation = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -100, 100, 1)
         self.saturation.connect("change-value", self._color_changed)
         box.append(self._section("Couleurs · saturation", self.saturation))
+        save = Gtk.Button(label="Enregistrer les réglages de lecture")
+        save.set_tooltip_text("Mémoriser volume, muet, vitesse, boucle et performance pour les prochaines lectures")
+        save.connect("clicked", self._save_playback_settings)
+        box.append(save)
         self.status = Gtk.Label(label="", xalign=0, wrap=True, css_classes=["dim-label"])
         box.append(self.status)
         scroll.set_child(box)
@@ -1679,12 +1751,12 @@ class EngineWindow(Adw.ApplicationWindow):
         if row is None:
             return
         self.pages.set_visible_child_name(row.page_name)
-        self.search.set_visible(row.page_name in {"library", "favorites"})
+        self.search.set_visible(row.page_name in {"library", "favorites", "live", "images", "scenes", "web"})
         self.media_filter.set_visible(row.page_name in {"library", "favorites"})
         self.inspector_split.set_show_sidebar(
-            row.page_name in {"library", "favorites"}
+            row.page_name in {"library", "favorites", "live", "images", "scenes", "web"}
         )
-        if row.page_name == "favorites":
+        if row.page_name in {"library", "favorites", "live", "images", "scenes", "web"}:
             self.reload(scan=False)
         elif row.page_name == "discover" and not self.recommendations_loaded:
             self._load_recommendations()
@@ -1701,7 +1773,7 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def reload(self, *, scan):
         query = self.search.get_text() if hasattr(self, "search") else ""
-        kinds = ("all", "video", "image")
+        kinds = ("all", "video", "image", "scene", "web")
         kind = kinds[self.media_filter.get_selected()] if hasattr(self, "media_filter") else "all"
         self._busy("Chargement de la bibliothèque…")
         self.tasks.run(
@@ -1713,10 +1785,13 @@ class EngineWindow(Adw.ApplicationWindow):
         if scan:
             self.backend.refresh_library(scan=True)
         return (self.backend.search(query, kind=kind),
-                self.backend.search(query, kind=kind, favorites=True))
+                self.backend.search(query, kind=kind, favorites=True),
+                {media: self.backend.search(query, kind=media) for media in self.type_flows})
 
     def _library_loaded(self, result):
-        items, favorites = result
+        items, favorites, sections = result
+        for kind, items_by_type in sections.items():
+            self._fill_flow(self.type_flows[kind], items_by_type)
         self._fill_flow(self.library_flow, items)
         self._fill_flow(self.favorite_flow, favorites)
         self.library_count.set_text(f"{len(items)} média(s)")
@@ -1731,6 +1806,7 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def select(self, item):
         self.selected = item
+        self.apply_button.set_sensitive(item.media_type.value in {"video", "image"})
         self.delete_button.set_sensitive(True)
         self.selected_label.set_text(item.title)
         self.media_details.set_text(_details(item))
@@ -1772,6 +1848,7 @@ class EngineWindow(Adw.ApplicationWindow):
     def _runtime_diagnostic_loaded(self, wallpaper_id, result):
         if self.selected is None or self.selected.id != wallpaper_id:
             return False
+        self.apply_button.set_sensitive(bool(result.get("runtime_ready")))
         self.runtime_details.set_text(
             f"Type : {result.get('type', 'unknown')}\n"
             f"Moteur : {result.get('runtime') or 'indéterminé'}\n"
@@ -1792,12 +1869,11 @@ class EngineWindow(Adw.ApplicationWindow):
         self.select(item)
         theme_modes = ("off", "on_apply", "always")
         profiles = ("auto", "eco", "balanced", "quality")
+        output = self._output()
+        theme = theme_modes[self.theme_mode.get_selected()]
+        profile = profiles[self.profile.get_selected()]
         self._dispatch(
-            lambda: self.backend.apply(
-                item.id, self._output(),
-                theme_mode=theme_modes[self.theme_mode.get_selected()],
-                performance_profile=profiles[self.profile.get_selected()],
-            ),
+            lambda: self.backend.apply(item.id, output, theme_mode=theme, performance_profile=profile),
             "Demande traitée — consultez les résultats par écran",
         )
 
@@ -1847,37 +1923,46 @@ class EngineWindow(Adw.ApplicationWindow):
             if self.selected:
                 self.apply_item(self.selected)
             return
-        self._dispatch(lambda: self.backend.playback(action, self._output()), f"{action} envoyé")
+        self._playback_action(action, message=f"{action} envoyé")
 
     def _favorite_changed(self, button):
         if not self.selected:
             return
         value = button.get_active()
-        self._dispatch(lambda: self.backend.set_favorite(self.selected.id, value),
+        wallpaper_id = self.selected.id
+        self._dispatch(lambda: self.backend.set_favorite(wallpaper_id, value),
                        "Favori enregistré", refresh=True)
 
     def _scale_changed(self, _scale, _scroll, value, action):
-        self._dispatch(lambda: self.backend.playback(action, self._output(), value), "Réglage appliqué")
+        self._playback_action(action, value)
         return False
 
     def _speed_changed(self, dropdown, _param):
         values = (0.5, 0.75, 1.0, 1.25, 1.5)
-        self._dispatch(lambda: self.backend.playback("speed", self._output(), values[dropdown.get_selected()]),
-                       "Vitesse appliquée")
+        self._playback_action("speed", values[dropdown.get_selected()], "Vitesse appliquée")
 
     def _switch_changed(self, switch, _param, action):
-        self._dispatch(lambda: self.backend.playback(action, self._output(), switch.get_active()),
-                       "Réglage appliqué")
+        self._playback_action(action, switch.get_active())
 
     def _profile_changed(self, dropdown, _param):
         values = ("auto", "eco", "balanced", "quality")
-        self._dispatch(lambda: self.backend.playback("profile", self._output(), values[dropdown.get_selected()]),
-                       "Profil appliqué")
+        self._playback_action("profile", values[dropdown.get_selected()], "Profil appliqué")
 
     def _color_changed(self, _scale, _scroll, value):
         color = {"name": "GUI", "saturation": int(value)}
-        self._dispatch(lambda: self.backend.playback("color", self._output(), color), "Couleurs appliquées")
+        self._playback_action("color", color, "Couleurs appliquées")
         return False
+
+    def _save_playback_settings(self, _button):
+        settings = {"volume": int(self.volume.get_value()), "muted": self.mute.get_active(),
+                    "speed": (0.5, 0.75, 1.0, 1.25, 1.5)[self.speed.get_selected()],
+                    "loop": self.loop.get_active(),
+                    "performance_profile": ("auto", "eco", "balanced", "quality")[self.profile.get_selected()]}
+        self._playback_action("save", settings, "Réglages enregistrés pour les prochaines lectures")
+
+    def _playback_action(self, action, value=None, message="Réglage appliqué"):
+        output = self._output()
+        self._dispatch(lambda: self.backend.playback(action, output, value), message)
 
     def _output(self):
         index = self.output.get_selected()
@@ -2012,7 +2097,7 @@ class EngineWindow(Adw.ApplicationWindow):
                 after()
             return False
 
-        self.tasks.run(operation, done, self._failed)
+        self.commands.run(operation, done, self._failed)
 
     def _busy(self, text):
         self.status.set_text(text)
@@ -2032,6 +2117,7 @@ class EngineWindow(Adw.ApplicationWindow):
                 self.backend.clear_hud_preview(self._hud_editor_active_output)
             except Exception:
                 pass
+        self.commands.close()
         self.tasks.close()
         return False
 
@@ -2042,6 +2128,7 @@ class EngineApplication(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
+        Gtk.Window.set_default_icon_name("mpvpaper-engine")
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         provider = Gtk.CssProvider()
         provider.load_from_string(STYLE)

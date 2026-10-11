@@ -117,6 +117,10 @@ install -m 0644 "$source_dir/mpvpaper-engine-prefetch.timer" \
     "$systemd_dir/mpvpaper-engine-prefetch.timer"
 install -m 0644 "$source_dir/mpvpaper-engine.service" \
     "$systemd_dir/mpvpaper-engine.service"
+# GTK resolves application icons from the user icon search path.
+mkdir -p "$HOME/.local/share/icons"
+install -m 0644 "$source_dir/icons/mpvpaper-engine.png" "$HOME/.local/share/icons/mpvpaper-engine.png"
+install -m 0644 "$source_dir/icons/mpvpaper-engine.png" "$HOME/.local/share/icons/io.github.kebemouhamet08.MPVpaperEngine.V2.png"
 ln -sfn "$install_dir/mpvpaper-engine-launcher" "$bin_dir/mpvpaper-engine"
 ln -sfn "$install_dir/mpvpaper-enginectl.py" "$bin_dir/mpvpaper-enginectl"
 ln -sfn "$install_dir/mpvpaper-engine-toggle" "$bin_dir/mpvpaper-engine-toggle"

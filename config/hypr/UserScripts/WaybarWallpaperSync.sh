@@ -96,4 +96,8 @@ if [ "$no_start" -eq 1 ] || [ "$reload_waybars" -eq 1 ]; then
     exit 0
 fi
 
+if [ "$(basename "$(readlink -f "$HOME/.config/waybar/config")")" = '[Deblestia] Nova 2' ] &&
+   [ -x "$HOME/.config/waybar/nova-mini/launch.sh" ]; then
+    exec "$HOME/.config/waybar/nova-mini/launch.sh"
+fi
 exec waybar

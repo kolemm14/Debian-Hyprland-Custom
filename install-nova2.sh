@@ -38,6 +38,15 @@ check_dependencies() {
         printf 'MANQUANT python3-gi ou gir1.2-gtk-3.0\n' >&2
         failed=1
     fi
+    if [ "$variant" = nova2 ]; then
+        if command -v cc >/dev/null && command -v pkg-config >/dev/null &&
+           pkg-config --exists gtk+-3.0 gtk-layer-shell-0; then
+            printf 'OK       module GTK Nova Mini\n'
+        else
+            printf 'MANQUANT build-essential pkg-config libgtk-3-dev libgtk-layer-shell-dev\n' >&2
+            failed=1
+        fi
+    fi
     [ "$variant" = bar ] && return "$failed"
     for command_name in brightnessctl cliphist grim hyprpicker powerprofilesctl slurp swaync-client wl-copy; do
         if command -v "$command_name" >/dev/null 2>&1; then
@@ -115,7 +124,16 @@ for path in "$hypr_main" "$input_include" "$workspace_include" "$ui_include"; do
     fi
 done
 
+if [ -f "$waybar_dir/nova-mini/settings.json" ]; then
+    cp -a "$waybar_dir/nova-mini/settings.json" "$backup_dir/nova-mini-settings.json"
+fi
 cp -a "$repo_dir/config/waybar/." "$waybar_dir/"
+if [ -f "$backup_dir/nova-mini-settings.json" ]; then
+    cp -a "$backup_dir/nova-mini-settings.json" "$waybar_dir/nova-mini/settings.json"
+fi
+if [ "$variant" = nova2 ]; then
+    bash "$waybar_dir/nova-mini/build.sh"
+fi
 rm -f \
     "$waybar_dir/configs/[CUSTOM] Debian Glass" \
     "$waybar_dir/styles/[CUSTOM] Debian Glass.css" \

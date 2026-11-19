@@ -1,0 +1,149 @@
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("app_registry", ROOT / "scripts/apps/registry.py")
+assert SPEC and SPEC.loader
+registry = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(registry)
+sys.path.insert(0, str(ROOT / "core/update"))
+import files as updater_files
+import main as updater_main
+
+
+class ApplicationRegistryTests(unittest.TestCase):
+    def test_discovers_valid_manifests(self):
+        apps = registry.load_manifests(ROOT)
+        self.assertEqual([app["id"] for app in apps], ["mirrorbridge", "mpvpaper-engine"])
+
+    def test_reports_available_and_incompatible(self):
+        app = next(item for item in registry.load_manifests(ROOT) if item["id"] == "mirrorbridge")
+        app["dependencies"]["runtime"] = []
+        app["installation"]["installed_marker"] = "/path/that/does/not/exist/mirrorbridge"
+        state, _ = registry.app_status(
+            app, system_debian="13", profile="FULL", disabled=set(), installed_versions={}
+        )
+        self.assertEqual(state, "Available")
+        state, _ = registry.app_status(
+            app, system_debian="12", profile="FULL", disabled=set(), installed_versions={}
+        )
+        self.assertEqual(state, "Incompatible")
+
+    def test_installed_disabled_and_update_states(self):
+        app = next(item for item in registry.load_manifests(ROOT) if item["id"] == "mirrorbridge")
+        with tempfile.TemporaryDirectory() as temporary:
+            marker = Path(temporary) / "mirrorbridge"
+            marker.touch()
+            app["installation"]["installed_marker"] = str(marker)
+            common = dict(system_debian="13", profile="FULL", installed_versions={})
+            state, _ = registry.app_status(app, disabled=set(), **common)
+            self.assertEqual(state, "Installed")
+            state, _ = registry.app_status(app, disabled={"mirrorbridge"}, **common)
+            self.assertEqual(state, "Disabled")
+            state, details = registry.app_status(
+                app,
+                system_debian="13",
+                profile="FULL",
+                disabled=set(),
+                installed_versions={"mirrorbridge": "0.0.9"},
+            )
+            self.assertEqual(state, "Update available")
+            self.assertIn("0.1.0", details[0])
+
+    def test_manifest_is_json_compatible_yaml(self):
+        path = ROOT / "apps/system-apps/mirrorbridge/manifest.yaml"
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(parsed["id"], "mirrorbridge")
+
+    def test_mirrorbridge_manifest_matches_cargo_and_updater_version_record(self):
+        app = registry.load_manifests(ROOT)[0]
+        cargo = (ROOT / "apps/system-apps/mirrorbridge/Cargo.toml").read_text(encoding="utf-8")
+        cargo_version = next(
+            line.split('"')[1]
+            for line in cargo.splitlines()
+            if line.startswith("version = ")
+        )
+        self.assertEqual(app["version"], cargo_version)
+
+        update_manifest = json.loads((ROOT / "manifests/update-files.json").read_text(encoding="utf-8"))
+        version_file = app["installation"]["version_file"].removeprefix("${XDG_STATE_HOME}/")
+        rules = [rule for rule in update_manifest["rules"] if rule["component"] == app["id"]]
+        self.assertTrue(any(
+            rule.get("destination") == "state:" + version_file
+            and rule.get("source") == app["_manifest"]
+            and rule.get("generate_app_version") is True
+            for rule in rules
+        ))
+        self.assertTrue(any(
+            rule.get("destination") == "data:applications/{name}"
+            and rule.get("source") == "apps/system-apps/mirrorbridge/*.desktop"
+            for rule in rules
+        ))
+
+    def test_record_component_claims_mirrorbridge_desktop_and_version(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = root / ".local/state/deblestia/apps/mirrorbridge.version"
+            state.parent.mkdir(parents=True)
+            state.write_text("0.1.0\n")
+            state.chmod(0o644)
+            desktop = root / ".local/share/applications/io.github.kebemouhamet08.MirrorBridge.desktop"
+            desktop.parent.mkdir(parents=True)
+            source = ROOT / "apps/system-apps/mirrorbridge/io.github.kebemouhamet08.MirrorBridge.desktop"
+            desktop.write_bytes(source.read_bytes())
+            desktop.chmod(0o644)
+            env = {
+                **os.environ,
+                "HOME": str(root),
+                "XDG_DATA_HOME": str(root / ".local/share"),
+                "XDG_STATE_HOME": str(root / ".local/state"),
+                "PYTHONDONTWRITEBYTECODE": "1",
+            }
+            locations = updater_files.Locations(ROOT, env)
+            with mock.patch.object(
+                updater_main,
+                "run",
+                return_value=mock.Mock(stdout="a" * 40),
+            ), mock.patch.object(updater_main.install_state, "migrate"):
+                updater_main.record(ROOT, locations, "mirrorbridge")
+            recorded = json.loads((root / ".local/share/debian-hyprland-custom/installed-files.json").read_text())
+            self.assertIn("data:applications/io.github.kebemouhamet08.MirrorBridge.desktop", recorded["files"])
+            self.assertIn("state:deblestia/apps/mirrorbridge.version", recorded["files"])
+
+    def test_mpvpaper_engine_manifest_matches_runtime_and_updater_destinations(self):
+        app = next(item for item in registry.load_manifests(ROOT) if item["id"] == "mpvpaper-engine")
+        module = (ROOT / "apps/system-apps/mpvpaper-engine/mpvpaper_engine/__init__.py").read_text(encoding="utf-8")
+        runtime_version = next(line.split('"')[1] for line in module.splitlines() if line.startswith("__version__"))
+        self.assertEqual(app["version"], runtime_version.removesuffix(".dev1"))
+        self.assertTrue((ROOT / "apps/system-apps/mpvpaper-engine" / app["app_entry"]).is_file())
+        self.assertTrue((ROOT / "apps/system-apps/mpvpaper-engine" / app["ui_entry"]).is_file())
+
+        update_manifest = json.loads((ROOT / "manifests/update-files.json").read_text(encoding="utf-8"))
+        rules = [rule for rule in update_manifest["rules"] if rule["component"] == app["id"]]
+        self.assertTrue(any(
+            rule.get("source") == "apps/system-apps/mpvpaper-engine/manifest.yaml"
+            and rule.get("destination") == "state:deblestia/apps/mpvpaper-engine.version"
+            and rule.get("generate_app_version") is True
+            for rule in rules
+        ))
+        self.assertTrue(any(
+            rule.get("source") == "apps/system-apps/mpvpaper-engine/mpvpaper_engine/**/*.py"
+            and rule.get("strip") == "apps/system-apps/mpvpaper-engine/"
+            for rule in rules
+        ))
+        self.assertTrue(any(
+            rule.get("source") == "apps/system-apps/mpvpaper-engine/io.github.kebemouhamet08.MPVpaperEngine.Hub.desktop"
+            and rule.get("generate_mpvpaper_hub_desktop") is True
+            for rule in rules
+        ))
+
+
+if __name__ == "__main__":
+    unittest.main()

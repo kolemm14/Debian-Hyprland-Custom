@@ -4,7 +4,22 @@
 
 Deblestia provides a modular Debian and Hyprland desktop with Deblestia Bar,
 Nova, Nova Lite, Nova Shell, MPVpaper Engine, PeriphX and MirrorBridge. Existing
-component installers remain available.
+component installers remain available. The repository is migrating applications
+incrementally: MPVpaper Engine and MirrorBridge now live under `apps/`, while
+other components remain at the paths listed in the [application catalog](docs/architecture/applications.md).
+
+## Applications and architecture
+
+The repository is moving toward a monorepo of independent applications.
+**Waybars** (system bars) and **Workspaces** (complete desktop environments) are
+distinct categories; a Workspace may select a compatible Waybar without
+depending on one. System applications remain independent, and Custom Manager is
+optional. [MirrorBridge](apps/system-apps/mirrorbridge/README.md) is the migrated
+pilot. MPVpaper Engine is also migrated, with its root installer and updater
+facades retained. Other applications remain at their legacy paths until their
+installation and update flows are validated. See the [application catalog](docs/architecture/applications.md),
+[monorepo architecture](docs/architecture/monorepo.md), [migration guide](docs/development/migration-guide.md),
+and [contributor guide](CONTRIBUTING.md).
 
 ## Screenshots
 
@@ -83,7 +98,14 @@ upstream project.
 - `./install.sh --lang en --dry-run` prints the installation plan without changing the system.
 - `./install.sh --lang en uninstall` restores files recorded by the unified installer.
 
-## Individual components
+## Download and install individual components
+
+The GitHub Release workflow publishes the Debian package for the central setup
+installer and its checksum. It does not package each application separately.
+Download application sources from this repository using the component guide or
+a sparse checkout. Keep that checkout if you need update or restore commands.
+The [MPVpaper Engine guide](apps/system-apps/mpvpaper-engine/README.md) includes
+the exact source checkout command and optional Hub setup.
 
 The legacy entry points remain available:
 
@@ -97,7 +119,7 @@ install-deblestia-nova-shell.sh
 install-custom-debian-v2.sh
 install-mpvpaper-engine.sh
 install-periphx.sh
-install-mirrorbridge.sh
+install-mirrorbridge.sh (sources: apps/system-apps/mirrorbridge/)
 ```
 
 Run an installer with `check` before `install`, for example:

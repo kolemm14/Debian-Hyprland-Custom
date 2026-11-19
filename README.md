@@ -2,10 +2,48 @@
 
 **Français** · [English](README.en.md)
 
+## Catalogue des composants
+
+Les chemins ci-dessous sont les emplacements présents dans ce checkout ; la
+migration vers `apps/` reste progressive. Chaque lien pointe vers le guide du
+composant ou de sa zone de configuration actuelle.
+
+| Composant | Catégorie | Dossier réel | Documentation |
+| --- | --- | --- | --- |
+| Deblestia Bar, Nova/Nova Lite, Nova 2 / Nova Mini | Waybar | [`config/waybar/`](config/waybar/) | [Guide Waybar](config/waybar/README.md) |
+| Custom Debian V2 Immersive | Desktop Shell | [`config/v2/`](config/v2/) | [Guide V2](config/v2/README.md) |
+| Caelestia | Desktop Shell | [`config/caelestia/`](config/caelestia/) | [Guide Caelestia](config/caelestia/README.md) |
+| Nova Shell | Desktop Shell | [`config/nova-shell/`](config/nova-shell/) | [Guide Nova Shell](config/nova-shell/README.md) |
+| HyprScape | Desktop Shell / outil Hyprland | [`hyprscape/`](hyprscape/) | [Guide HyprScape](hyprscape/README.md) |
+| MPVpaper Engine | Application système | [`apps/system-apps/mpvpaper-engine/`](apps/system-apps/mpvpaper-engine/) | [Guide MPVpaper Engine](apps/system-apps/mpvpaper-engine/README.md) |
+| MirrorBridge | Application système | [`apps/system-apps/mirrorbridge/`](apps/system-apps/mirrorbridge/) | [Guide MirrorBridge](apps/system-apps/mirrorbridge/README.md) |
+| MPVpaper Hub | Application web | [`mpvpaper-hub/`](mpvpaper-hub/) | [Guide MPVpaper Hub](mpvpaper-hub/README.md) |
+| PeriphX | Application système | [`config/v3/`](config/v3/) | [Guide PeriphX](config/v3/README.md) |
+| Aurora | Profil de bureau | [`config/aurora/`](config/aurora/) | [Guide Aurora](config/aurora/README.md) |
+| Custom Manager | Gestionnaire optionnel | [`manager/`](manager/) | [Guide Manager](manager/README.md) |
+
+Vue des catégories : [apps/README.md](apps/README.md). Les répertoires
+`apps/waybars/` et `apps/workspaces/` ne sont pas encore présents ; les
+composants concernés restent dans les chemins indiqués ci-dessus.
+
 Ce dépôt regroupe **Deblestia Bar**, **Deblestia Nova**, **Deblestia Nova Lite**,
 **Deblestia Shell**, **MPVpaper Engine**, **PeriphX** et **MirrorBridge**. Les
 commandes historiques, dont Deblestia Nova 2, restent disponibles pour préserver
 les installations existantes.
+
+## Applications et architecture
+
+Le dépôt évolue vers un monorepo à applications indépendantes. Les **Waybars**
+(barres système) et les **Workspaces** (environnements de bureau complets) sont
+des catégories distinctes ; un Workspace peut choisir une Waybar compatible sans
+en dépendre. Les applications système restent indépendantes, et le Custom
+Manager demeure facultatif. [MirrorBridge](apps/system-apps/mirrorbridge/README.md)
+et [MPVpaper Engine](apps/system-apps/mpvpaper-engine/README.md) ont été déplacés
+sous `apps/system-apps/`; leurs installateurs à la racine sont conservés.
+Les autres applications restent à leurs chemins historiques tant que leurs
+installations et mises à jour ne sont pas validées. Consultez la [cartographie des applications](docs/architecture/applications.md),
+la [vue monorepo](docs/architecture/monorepo.md), le [guide de migration](docs/development/migration-guide.md)
+et [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 🎬 Démonstration Deblestia
 
@@ -89,8 +127,24 @@ continue de mettre à jour son propre projet amont.
 
 ## Télécharger et installer un seul composant
 
+Le workflow de release publie le paquet Debian de l’installateur central et
+son checksum; il ne génère pas de paquet autonome pour chaque application.
+Téléchargez donc les sources de chaque application depuis ce dépôt et suivez son
+guide. La page des [releases](https://github.com/kolemm14/Debian-Hyprland-Custom/releases)
+ne proposera des binaires qu’après publication d’un tag et réussite du workflow.
+
+Depuis un clone complet, l'entrée centrale accepte aussi `./install.sh
+--component ID` (par exemple `deblestia-bar` ou `mirrorbridge`) ; elle délègue
+aux installateurs canoniques et à leurs contrôles existants. `./install.sh`
+installe les prérequis partagés du profil sélectionné, pas tous les extras de
+toutes les applications. Les composants qui ont des prérequis amont ou de
+compilation spécifiques doivent encore réussir leur propre action `check` avant
+installation. Il n'existe pas encore de catalogue unifié/d'installation
+automatique pour toutes les dépendances facultatives.
+
 Chaque bloc ci-dessous crée son propre dossier et utilise le clonage partiel de
-Git. Il télécharge le script racine et uniquement la partie de `config/` nécessaire.
+Git. Il télécharge le script racine et les chemins `config/` ou `apps/` requis,
+ainsi que les fichiers partagés nécessaires à l'installation et aux mises à jour.
 Exécutez un bloc à la fois depuis le dossier dans lequel vous souhaitez conserver
 les sources.
 
@@ -119,7 +173,7 @@ les sources.
 ### Deblestia Shell
 
 ```bash
-a./install-deblestia-shell.sh check
+./install-deblestia-shell.sh check
 ./install-deblestia-shell.sh install
 ```
 
@@ -183,7 +237,7 @@ Hugo Santos (@hugo-sants) :
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/kolemm14/Debian-Hyprland-Custom.git mpvpaper-engine
 cd mpvpaper-engine
-git sparse-checkout set config/mpvpaper-engine core/update manifests
+git sparse-checkout set apps/system-apps/mpvpaper-engine core/update manifests update.sh
 ./install-mpvpaper-engine.sh check
 ./install-mpvpaper-engine.sh install
 ```
@@ -204,7 +258,7 @@ git sparse-checkout set config/v3 core/update manifests
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/kolemm14/Debian-Hyprland-Custom.git mirrorbridge
 cd mirrorbridge
-git sparse-checkout set config/mirrorbridge core/update manifests
+git sparse-checkout set apps/system-apps/mirrorbridge core/update manifests update.sh
 ./install-mirrorbridge.sh check
 ./install-mirrorbridge.sh install
 ./install-mirrorbridge.sh launch

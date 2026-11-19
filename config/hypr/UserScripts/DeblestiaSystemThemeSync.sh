@@ -195,5 +195,8 @@ for pid in $(pidof ghostty 2>/dev/null || true); do
 done
 command -v swaync-client >/dev/null 2>&1 && swaync-client -rs >/dev/null 2>&1 || true
 if [ "${1:-}" != --no-waybar-reload ]; then
-    command -v pkill >/dev/null 2>&1 && pkill -SIGUSR2 -x waybar >/dev/null 2>&1 || true
+    waybar_manager="$waybar_dir/deblestia-waybar-switch.sh"
+    if [ -x "$waybar_manager" ]; then
+        "$waybar_manager" --reload >/dev/null 2>&1 || true
+    fi
 fi

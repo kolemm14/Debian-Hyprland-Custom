@@ -1,5 +1,11 @@
 build/
 target/
+**/target/
+**/node_modules/
+**/.sites-runtime/
+**/.next/
+**/.vinext/
+*.tsbuildinfo
 Install-Logs/
 *.log
 *.bak

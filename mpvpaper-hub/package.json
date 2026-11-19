@@ -12,7 +12,10 @@
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
-    "test:recommendations": "node scripts/check-recommendations.mjs"
+    "test:recommendations": "node scripts/check-recommendations.mjs",
+    "test:local": "node scripts/check-local-hub.mjs",
+    "test:ipc": "node scripts/check-ipc.mjs",
+    "test": "node scripts/check-recommendations.mjs && node scripts/check-hub.mjs && node scripts/check-local-hub.mjs && node scripts/check-ipc.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

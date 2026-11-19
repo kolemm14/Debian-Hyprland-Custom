@@ -177,10 +177,11 @@ def record(repo, locations, component):
         if actual == entry['reference']:
             own['files'][key] = {**entry, 'installed': actual, 'commit': commit}
     for key, entry in inventory(source, locations, {component}).items():
-        if 'build' in entry:
-            actual = snapshot(locations.path(key))
-            if actual is not None:
-                own['files'][key] = {**entry, 'reference': actual, 'installed': actual, 'commit': commit}
+        actual = snapshot(locations.path(key))
+        if 'build' in entry and actual is not None:
+            own['files'][key] = {**entry, 'reference': actual, 'installed': actual, 'commit': commit}
+        elif actual is not None and actual == entry['reference']:
+            own['files'][key] = {**entry, 'installed': actual, 'commit': commit}
     for key, item in own['files'].items():
         current['files'][key] = item
     current['components'] = sorted(set(current['components']) | {component})
@@ -198,6 +199,7 @@ def main(argv=None):
         group.add_argument('--' + name, action='store_true')
     group.add_argument('--record-component', metavar='ID', help=argparse.SUPPRESS)
     group.add_argument('--forget-component', metavar='ID', help=argparse.SUPPRESS)
+    group.add_argument('--restore-component', metavar='ID', help=argparse.SUPPRESS)
     group.add_argument('--state', action='store_true', help='migrer/lire InstallState (INI)')
     group.add_argument('--inspect', action='store_true', help='santé locale structurée (INI)')
     group.add_argument('--repair', metavar='COMPONENT', help='réparer les fichiers possédés, sans réseau')
@@ -243,6 +245,38 @@ def main(argv=None):
                 state['files'] = {k: v for k, v in state['files'].items() if v['component'] != args.forget_component}
                 json_write(locations.manifest, state)
             return 0
+        if args.restore_component:
+            state = read_json(locations.manifest, None)
+            if not state or args.restore_component not in state.get('components', []):
+                print(f"Composant non suivi : {args.restore_component}")
+                return 0
+            owned = {key: entry for key, entry in state.get('files', {}).items()
+                     if entry.get('component') == args.restore_component}
+            operations, names, unit_changed = [], set(), False
+            preserved = []
+            for key, entry in owned.items():
+                actual = snapshot(locations.path(key))
+                if actual is None:
+                    continue
+                if actual != entry.get('installed'):
+                    preserved.append(key)
+                    continue
+                operations.append({'key': key, 'before': actual, 'after': None, 'action': 'D'})
+                if 'systemd/user/' in key and key.endswith(('.service', '.timer')):
+                    names.add(Path(key).name)
+                    unit_changed = True
+            updated = {**state,
+                       'components': [item for item in state.get('components', []) if item != args.restore_component],
+                       'disabled_components': sorted(set(state.get('disabled_components', [])) | {args.restore_component}),
+                       'files': {key: entry for key, entry in state.get('files', {}).items()
+                                 if entry.get('component') != args.restore_component}}
+            services = Services(names, names)
+            apply(locations, operations, updated, services, unit_changed,
+                  state['commit'], state['commit'], False)
+            for key in preserved:
+                print(f"Fichier modifié conservé hors suivi : {locations.path(key)}")
+            print(f"Composant restauré : {args.restore_component}")
+            return 0
         if args.rollback:
             backups = sorted((locations.data / 'backups').glob('*/journal.json'))
             candidates = [p.parent for p in backups if read_json(p, {}).get('status') == 'committed']
@@ -262,6 +296,12 @@ def main(argv=None):
             raise UpdateError('InstallState et manifest installé incohérents ; diagnostic requis')
         with tempfile.TemporaryDirectory(prefix='deblestia-update-') as directory:
             git_dir, latest, old_tree, new_tree, diff, renames = prepare(repo, url, target_branch, head, installed, Path(directory))
+            fast_forward = run(
+                ['git', '--git-dir', str(git_dir), 'merge-base', '--is-ancestor', installed, latest],
+                check=False,
+            ).returncode == 0
+            if not fast_forward and not args.check:
+                raise UpdateError('Historique distant divergent ; aucune mise à jour automatique possible.')
             version_label = identity['installed_version'] + ' / ' + installed[:12]
             print(f'Debian-Hyprland-Custom Updater\n\nVersion installée : {version_label}\nVersion distante   : {latest[:12]}')
             if args.check and args.cache_result:
@@ -271,7 +311,7 @@ def main(argv=None):
             if args.check:
                 if installed == latest:
                     print('Debian-Hyprland-Custom est déjà à jour.')
-                elif run(['git', '--git-dir', str(git_dir), 'merge-base', '--is-ancestor', installed, latest], check=False).returncode == 0:
+                elif fast_forward:
                     print('Mise à jour disponible.')
                 else:
                     print('Version locale en avance ou divergente ; aucune mise à jour automatique possible.')

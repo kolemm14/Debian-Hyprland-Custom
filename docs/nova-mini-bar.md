@@ -1,5 +1,9 @@
 # Nova 2 Liquid Flow
 
+> Mise à jour storyboard : voir [horloge et validation](nova-storyboard-validation.md).
+> Le défaut est désormais point rouge, horloge et chevron ; les descriptions
+> des trois commandes et du fond presque opaque ci-dessous décrivent la version antérieure.
+
 Nova 2 utilise les widgets Waybar existants et un module GTK3/Cairo léger. Aucun
 moteur Qt, shader propriétaire ou nouveau service de rendu n'est nécessaire.
 Le contrôleur Python existant conserve une Waybar par moniteur et écoute l'IPC
@@ -224,3 +228,28 @@ les marges réservées sont contrôlées avant et après le cycle.
 Les tests GTK sont désormais lancés sur une sortie virtuelle dédiée pour que
 l'horloge graphique continue même si la fenêtre du compositeur imbriqué est
 recouverte par l'éditeur. Aucune seconde barre compacte n'est créée.
+
+### Priorité en plein écran
+
+Nova peut apparaître au-dessus d'une application ordinaire en plein écran.
+Les sorties avec une vidéo ou un jeu plein écran reconnu restent masquées.
+La détection utilise `contentType` quand le client le fournit, les classes des
+lecteurs vidéo, Steam/gamescope, les exécutables Windows et les titres des
+principaux sites vidéo. Ce sont des heuristiques : un navigateur ne signale
+pas systématiquement une vidéo et les jeux natifs peuvent avoir une classe
+inconnue. Une application Windows non ludique peut aussi être exclue.
+
+### Panneau Liquid Flow et dock
+
+Le contrôleur lance `nova-mini/panel.py` par sortie. Le module natif envoie la
+progression via un socket Unix local ; le panneau n’effectue aucun polling quand
+il est masqué. Pendant l’ouverture, l’état complet et la fusion, il affiche des
+cartes GTK à trois colonnes. Le dock inférieur est une surface layer-shell
+distincte, non exclusive, avec lanceur, terminal, fichiers et navigateur. Les
+zones d’entrée sont limitées aux surfaces visibles.
+
+Les préférences afficher/masquer sont enregistrées dans
+`~/.config/waybar/nova-panel.json`. Focus et notes réutilisent leurs scripts
+locaux. Le presse-papiers conserve l’activation explicite. La carte météo
+signale qu’aucune ville/source n’est configurée et n’invente aucune donnée.
+Python doit fournir PyGObject, Pycairo et le typelib `GtkLayerShell-0.1`.

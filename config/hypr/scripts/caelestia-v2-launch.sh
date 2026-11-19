@@ -2,10 +2,6 @@
 
 set -u
 
-# Caelestia replaces Waybar in the v2 session. Stop only the running process;
-# the v1 files stay installed and can be selected again at any time.
-pkill -x waybar 2>/dev/null || true
-
 # On Debian, Nix applications cannot use the host Mesa driver directly.
 # nixGLIntel bridges the Nix Qt/Quickshell runtime to the Intel GPU driver.
 if [ -x "$HOME/.nix-profile/bin/nixGLIntel" ] && \

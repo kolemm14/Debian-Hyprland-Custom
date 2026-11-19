@@ -7,9 +7,10 @@ source "$repo_dir/core/i18n.sh"
 case "${1:-menu}" in
     report|hardware-report) python3 "$repo_dir/core/hardware.py" --json ;;
     test)
+        python3 "$repo_dir/scripts/apps/registry.py" --validate
         PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "$repo_dir/tests"
-        if [ -d "$repo_dir/config/mpvpaper-engine/tests" ]; then
-            PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "$repo_dir/config/mpvpaper-engine/tests"
+        if [ -d "$repo_dir/apps/system-apps/mpvpaper-engine/tests" ]; then
+            PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s "$repo_dir/apps/system-apps/mpvpaper-engine/tests"
         fi
         ;;
     menu)

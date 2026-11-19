@@ -1,7 +1,9 @@
 # Deblestia Nova 2
 
-Nova 2 est le profil Waybar horizontal de Deblestia. Il coexiste uniquement avec
-Custom Debian V2 Immersive et Nova Shell Custom Debian.
+Nova 2 est le profil Waybar horizontal de Deblestia, avec Nova Mini comme
+contrôleur de panneau interactif. Il garde un cycle de vie séparé des Desktop
+Shells Custom Debian V2, Nova Shell et HyprScape. La compatibilité de chaque
+combinaison dépend de la session réelle et doit être vérifiée.
 
 ## Liquid Flow
 
@@ -34,13 +36,16 @@ dans `~/.cache/deblestia/workspaces.log`.
 
 ```bash
 ~/.config/waybar/deblestia-waybar-switch.sh nova2
-~/.config/waybar/deblestia-waybar-switch.sh debian-v2
-~/.config/waybar/deblestia-waybar-switch.sh nova-shell
+~/.config/waybar/deblestia-waybar-switch.sh --stop
+~/.config/hypr/scripts/desktop-shell-mode.sh debian-v2
+~/.config/hypr/scripts/desktop-shell-mode.sh nova-shell
 ```
 
-Le mode courant est enregistré dans
-`~/.local/state/deblestia/ui-mode`. Passer à une interface Waybar arrête
-uniquement Nova Shell ; passer à Nova Shell arrête Waybar.
+Waybar est mémorisée dans `~/.local/state/deblestia/active_waybar` et le
+Desktop Shell dans `~/.local/state/deblestia/active_desktop`. L'ancien
+`ui-mode` sert uniquement à migrer les deux valeurs historiques si leur
+nouvel état individuel n'existe pas. Un changement Desktop ne stoppe ni ne
+sélectionne Waybar ; un changement Waybar ne stoppe ni ne sélectionne le shell.
 
 `Super+Alt+B` (Win+Alt+B) active et mémorise Custom Debian V2 Immersive.
 

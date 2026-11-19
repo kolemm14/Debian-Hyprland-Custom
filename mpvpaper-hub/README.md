@@ -7,9 +7,11 @@ Catalogue de fonds d’écran pour Linux, construit pour Kolemm14. Les crédits 
 - Catalogue de 12 publications réelles, vérifiées le 7 octobre 2026 : MotionBGS, LivelyWallpaper.app, MyLiveWallpapers, MoeWalls, Wallsflow et Backiee.
 - Connexion explicite depuis MPVpaper Engine : profil agrégé local, mélange visant 50 % de goûts et 50 % de découverte. Le ratio réel est affiché ; aucun profil n’est envoyé aux API du Hub.
 - Recherche, catégories, source, résolution, filtres pour PC modeste, téléchargement direct et tris.
+- Recherche à la demande sur Wallhaven SFW et la NASA Image and Video Library, fusionnée avec les fiches locales. Chaque résultat conserve son lien source ; les indisponibilités et limites de débit s’affichent par source.
 - Quatre liens MP4 publics vérifiés : deux MotionBGS, deux LivelyWallpaper.app. Le bouton du Hub redirige vers le fichier officiel. Les autres fiches ouvrent le parcours de téléchargement de leur source.
 - Aperçu vidéo à la demande, sans lecture continue dans le catalogue.
 - Favoris et notes durables dans D1, associés à l’identité transmise par la plateforme Sites. Connexion ChatGPT pour voter et enregistrer des favoris.
+- Collections locales persistantes dans le navigateur ; seules les références, miniatures distantes et métadonnées sont conservées, jamais les médias.
 - Compteurs du Hub distincts des statistiques des sources. Un lancement de téléchargement n’est pas présenté comme un téléchargement terminé.
 - Une note par compte, modifiable. Un événement par visiteur, fond, type et jour.
 - Score commun : notes bayésiennes 50 %, lancements logarithmiques normalisés 25 %, favoris logarithmiques normalisés 15 %, lancements récents sur 7 jours 10 %. Aucune activité = aucun score.
@@ -26,7 +28,11 @@ Catalogue de fonds d’écran pour Linux, construit pour Kolemm14. Les crédits 
 
 ## Limites de cette première version
 
-Le catalogue est une sélection vérifiée ; il ne prétend pas contenir l’ensemble des catalogues sources. Il n’effectue pas encore d’aspiration régulière de leurs publications. Aucun scraper ne contourne les étapes publicitaires, comptes ou restrictions. Les capacités de chaque fiche sont explicites. Les champs inconnus restent inconnus.
+Le catalogue local reste une sélection vérifiée ; il ne prétend pas contenir l’ensemble des catalogues sources. La recherche externe est lancée uniquement quand une requête contient au moins deux caractères : Wallhaven SFW et les images NASA sont interrogés en direct. Elle n’effectue pas d’aspiration régulière. Les limites des sources peuvent produire des résultats partiels. Aucun scraper ne contourne les étapes publicitaires, comptes ou restrictions. Les capacités de chaque fiche sont explicites. Les champs inconnus restent inconnus.
+
+Les résultats Wallhaven et NASA ne sont pas ajoutés au catalogue communautaire : leurs favoris et notes MPVpaper ne sont pas persistés, et le bouton ouvre la publication d’origine. Les miniatures sont affichées depuis les hôtes officiels, sans copie côté Hub. Le téléchargement direct, la compatibilité Engine et l’application au bureau ne sont pas déclarés pour ces résultats dynamiques.
+
+Les collections sont enregistrées dans le stockage local du navigateur sur l’appareil courant. Les favoris/notes communautaires D1 restent distincts et nécessitent une connexion.
 
 L’import automatique du fichier JSON nécessite un adaptateur dans MPVpaper Engine. Aucun gestionnaire du protocole `mpvp://` n’est supposé installé. Steam local et VSThemes apparaissent comme sources à connecter ; aucune intégration fonctionnelle n’est simulée. Pinterest n’est pas indexé. La durée d’utilisation, les installations réelles et les performances CPU/GPU ne sont pas collectées.
 
@@ -39,9 +45,9 @@ Les aperçus sont des liens vers les images publiées par les sources, sans copi
 Le navigateur ne détecte pas automatiquement une application installée ou ouverte. La version Engine avec l’adaptateur propose **Découvrir → Hub avec mes goûts**, ou :
 
 ```bash
-python3 ~/.config/mpvpaper-engine/mpvpaper-enginectl.py hub
+mpvpaper-enginectl hub
 # Repli si la connexion ou la redirection de connexion ChatGPT perd le fragment :
-python3 ~/.config/mpvpaper-engine/mpvpaper-enginectl.py hub --json > mpvp-profile.json
+mpvpaper-enginectl hub --json > mpvp-profile.json
 ```
 
 Importer ce JSON dans **Connecter Engine** sur le Hub. Le transfert automatique utilise `#mpvp_profile=` avec du JSON encodé par `encodeURIComponent` (Python `quote`). Le fragment ne part pas dans les requêtes HTTP et est retiré de l’adresse dès consommation. Le profil reste seulement dans l’état de cet onglet, sans serveur, cookie, stockage navigateur ni bibliothèque brute. Il est effacé au rechargement ou à la déconnexion du profil.
@@ -62,6 +68,9 @@ Dans **Mes goûts + découverte**, les filtres sont appliqués avant le mélange
 | `data/source-review.json` | Vérifications des conditions des sources |
 | `lib/recommendations.ts`, `components/engine-connection.tsx` | Contrat Engine, transfert local et mélange des propositions |
 | `lib/hub.ts` | Identité, accès D1, événements et classement |
+| `lib/local-collections.ts` | Validation et stockage local des collections et fiches source |
+| `lib/sources/wallpaper-search.ts` | Connecteurs Wallhaven/NASA, normalisation, cache borné et isolement des erreurs |
+| `app/api/search/route.ts` | Recherche unifiée catalogue local et sources live |
 | `app/api/catalog/route.ts` | Catalogue et statistiques communes |
 | `app/api/interactions/route.ts` | Vues, favoris et notes |
 | `app/api/download/route.ts` | Redirection vers un fichier public répertorié |

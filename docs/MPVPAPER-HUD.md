@@ -84,7 +84,7 @@ Voir la [documentation GTK Layer Shell](https://github.com/wmww/gtk-layer-shell)
 Tests automatisés (aucune fenêtre réelle ni modification de la session) :
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s config/mpvpaper-engine/tests
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/system-apps/mpvpaper-engine/tests
 ```
 
 À vérifier dans une vraie session Hyprland : appliquer X=0,5/Y=0,5 avec ancrage

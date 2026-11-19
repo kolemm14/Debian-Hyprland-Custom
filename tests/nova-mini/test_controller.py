@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = ROOT / 'config/waybar/nova-mini/controller.py'
@@ -49,6 +49,37 @@ class Configuration(unittest.TestCase):
 
 
 class Lifecycle(unittest.IsolatedAsyncioTestCase):
+    async def test_exit_recovery_is_bounded_and_stops_with_controller(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(m,'runtime_dir',return_value=Path(directory)):
+            c=m.Controller(MODULE.parent/'settings.json',MODULE.parent.parent,Path('/module.so'))
+            with patch.object(m.asyncio, 'sleep', new_callable=AsyncMock) as delay:
+                for attempt in range(3):
+                    child=Mock(wait=AsyncMock(return_value=-11))
+                    c.children['eDP-1']=child
+                    c.dirty.clear()
+                    await c.watch('eDP-1', child)
+                    self.assertTrue(c.dirty.is_set())
+                    self.assertNotIn('eDP-1', c.failed_outputs)
+                    delay.assert_awaited_with(2 ** attempt)
+                child=Mock(wait=AsyncMock(return_value=1))
+                c.children['eDP-1']=child
+                c.dirty.clear()
+                await c.watch('eDP-1', child)
+                self.assertFalse(c.dirty.is_set())
+                self.assertIn('eDP-1', c.failed_outputs)
+                self.assertEqual(delay.await_count, 3)
+                c.stopping.set()
+                c.children['DP-1']=child
+                await c.watch('DP-1', child)
+                self.assertEqual(delay.await_count, 3)
+
+    async def test_intentional_removal_does_not_restart(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(m,'runtime_dir',return_value=Path(directory)):
+            c=m.Controller(MODULE.parent/'settings.json',MODULE.parent.parent,Path('/module.so'))
+            await c.watch('eDP-1', Mock(wait=AsyncMock(return_value=0)))
+            self.assertFalse(c.dirty.is_set())
+            self.assertFalse(c.restart_counts)
+
     async def test_hotplug_no_duplicates_scale_change_and_menu_movement(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(m,'runtime_dir',return_value=Path(directory)):
             controller=m.Controller(MODULE.parent/'settings.json',MODULE.parent.parent,Path('/module.so'))

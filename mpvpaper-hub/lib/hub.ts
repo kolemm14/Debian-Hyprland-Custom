@@ -4,7 +4,7 @@ export type Wallpaper = {
  id:string;title:string;source:string;sourceUrl:string;author:string|null;authorRole:string|null;thumbnail:string;category:string;tags:string[];
  resolution:string|null;width:number|null;height:number|null;sizeMB:number|null;duration:number|null;
  type:"video"|"image"|"scene"|"web";downloadUrl:string|null;downloadMode:"direct"|"source"|"steam";
- checkedAt:string;sourcePolicy:string;sourcePolicyUrl:string;previewUrl:string|null;
+ checkedAt:string|null;sourcePolicy:string;sourcePolicyUrl:string;previewUrl:string|null;previewEmbedUrl?:string|null;external?:boolean;
 };
 export const wallpapers=catalogData as Wallpaper[];
 export function database(){if(!env.DB)throw new Error("Database unavailable");return env.DB;}

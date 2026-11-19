@@ -17,6 +17,7 @@ workspace_include="$hypr_dir/deblestia-workspaces.conf"
 ui_include="$hypr_dir/deblestia-ui.conf"
 launch_target="$hypr_dir/scripts/deblestia-nova-shell-launch.sh"
 mode_target="$hypr_dir/scripts/desktop-shell-mode.sh"
+waybar_manager_target="$waybar_dir/deblestia-waybar-switch.sh"
 palette_target="$hypr_dir/UserScripts/WaybarWallpaperSync.sh"
 lock_target="$hypr_dir/scripts/deblestia-nova-lock.sh"
 backup_root="$config_home/deblestia-nova-backups"
@@ -137,7 +138,7 @@ install_shell() {
     done
 
     mkdir -p "$backup_dir/files" "$state_dir" "$hypr_dir/scripts" \
-        "$(dirname "$target")" "$waybar_dir/configs" "$hypr_dir/UserScripts"
+        "$(dirname "$target")" "$waybar_dir" "$waybar_dir/configs" "$hypr_dir/UserScripts"
     : >"$backup_dir/manifest.tsv"
     record_file "$target" quickshell "$backup_dir"
     record_file "$settings_file" settings.json "$backup_dir"
@@ -147,6 +148,7 @@ install_shell() {
     record_file "$ui_include" ui-include.conf "$backup_dir"
     record_file "$launch_target" launch.sh "$backup_dir"
     record_file "$mode_target" desktop-shell-mode.sh "$backup_dir"
+    record_file "$waybar_manager_target" waybar-manager.sh "$backup_dir"
     record_file "$palette_target" waybar-wallpaper-sync.sh "$backup_dir"
     record_file "$lock_target" lock.sh "$backup_dir"
     record_file "$hypr_main" hyprland.conf "$backup_dir"
@@ -162,6 +164,7 @@ install_shell() {
     install -m 0644 "$repo_dir/config/hypr/deblestia-ui.conf" "$ui_include"
     install -m 0755 "$repo_dir/config/hypr/scripts/deblestia-nova-shell-launch.sh" "$launch_target"
     install -m 0755 "$repo_dir/config/hypr/scripts/desktop-shell-mode.sh" "$mode_target"
+    install -m 0755 "$repo_dir/config/waybar/deblestia-waybar-switch.sh" "$waybar_manager_target"
     install -m 0755 "$repo_dir/config/hypr/UserScripts/WaybarWallpaperSync.sh" \
         "$palette_target"
     install -m 0755 "$repo_dir/config/hypr/scripts/deblestia-nova-lock.sh" "$lock_target"
@@ -203,8 +206,6 @@ launch_shell() {
         return 1
     fi
     if [ -x "$mode_target" ]; then
-        mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/deblestia"
-        printf 'nova-shell\n' >"${XDG_STATE_HOME:-$HOME/.local/state}/deblestia/ui-mode"
         "$mode_target" nova-shell
     else
         "$launch_target" --force

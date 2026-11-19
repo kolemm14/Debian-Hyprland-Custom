@@ -104,9 +104,17 @@ component() {
     local id="${1:-}" label
     label="$(deblestia_component_field "$id" 2)"
     [ -n "$label" ] || { deblestia_t unknown_component "$id" >&2; printf '\n' >&2; return 2; }
+    local installer
+    installer="$(deblestia_component_field "$id" 3)"
     deblestia_t component "$label"; printf '\n'
     confirm || { deblestia_t cancelled; printf '\n'; return 0; }
-    deblestia_install_component "$id"
+    # Keep one central entrypoint while delegating exact dependency checks and
+    # installation behavior to the component's existing canonical installer.
+    if [ "$id" = deblestia-nova ]; then
+        "$repo_dir/$installer" install
+    else
+        deblestia_install_component "$id"
+    fi
 }
 
 manual() {
@@ -230,7 +238,8 @@ case "$action" in
         if [ "$json_mode" = 1 ]; then plan_json; else DEBLESTIA_PLAN_ONLY=1 automatic; fi;;
     verify) verify;;
     automatic|auto) automatic;; manual) manual ;;
-    component) component "${1:-}";; contribute) exec "$repo_dir/contribute.sh" "$@" ;;
+    component|--component) component "${1:-}";;
+    contribute) exec "$repo_dir/contribute.sh" "$@" ;;
     uninstall|restore) exec "$repo_dir/uninstall.sh" "$action" "$@" ;;
     help|-h|--help) usage;; *) usage >&2; exit 2 ;;
 esac

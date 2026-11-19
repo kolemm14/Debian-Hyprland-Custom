@@ -1,0 +1,8 @@
+# Copiez les lignes voulues dans ~/.config/hypr/hyprland.conf après installation.
+# Laisser commenté tant que vous ne souhaitez pas démarrer HyprScape à la session.
+# exec-once = /home/UTILISATEUR/Debian-Hyprland-Custom/hyprscape/launch.sh
+
+# Flou facultatif : nécessite le support blur du compositeur Hyprland.
+# La règle de fenêtre utilise le namespace GTK layer-shell `hyprscape`.
+# Sur les versions récentes de Hyprland :
+# layerrule = match:namespace hyprscape, blur on

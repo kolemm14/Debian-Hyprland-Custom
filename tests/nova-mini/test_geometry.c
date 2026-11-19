@@ -17,6 +17,13 @@ int main(void) {
         cairo_destroy(cr); cairo_surface_destroy(s); cairo_region_destroy(r);
         r=input_region(w,TRUE,TRUE); assert(cairo_region_is_empty(r)); cairo_region_destroy(r);
     }
+    /* The early shape must fall vertically before widening to a capsule. */
+    show.x=.4;
+    cairo_surface_t *drop=cairo_image_surface_create(CAIRO_FORMAT_A8,1920,64);
+    cairo_t *dc=cairo_create(drop);path(dc,1920);
+    double x1,y1,x2,y2;cairo_path_extents(dc,&x1,&y1,&x2,&y2);
+    assert(y2-y1>x2-x1);assert(y1==0);
+    cairo_destroy(dc);cairo_surface_destroy(drop);
     fullscreen=TRUE;show.x=0;
     cairo_region_t *r=input_region(1920,FALSE,FALSE);
     assert(cairo_region_is_empty(r)); cairo_region_destroy(r);

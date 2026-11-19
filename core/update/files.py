@@ -153,6 +153,23 @@ def inventory(tree, locations, components):
                 import shlex
                 text = '#!/bin/sh\nif [ "$#" -gt 0 ]; then\n    exec python3 ' + shlex.quote(str(root / 'periphx.py')) + ' "$@"\nfi\nexec python3 ' + shlex.quote(str(root / 'device-center.py')) + ' "$@"\n'
                 value = {'kind': 'file', 'value': base64.b64encode(text.encode()).decode(), 'mode': 0o755}
+            elif rule.get('generate_app_version'):
+                try:
+                    app_manifest = json.loads(source.read_text(encoding='utf-8'))
+                    app_version = app_manifest.get('version') if isinstance(app_manifest, dict) else None
+                except (KeyError, json.JSONDecodeError, UnicodeError) as error:
+                    raise UpdateError(f'Manifest de version applicative invalide : {relative}') from error
+                if not isinstance(app_version, str) or not app_version or any(c in app_version for c in '\r\n\x00'):
+                    raise UpdateError(f'Version applicative invalide : {relative}')
+                value = {'kind': 'file', 'value': base64.b64encode((app_version + '\n').encode()).decode(), 'mode': 0o644}
+            elif rule.get('generate_mpvpaper_hub_desktop'):
+                cli = str(locations.path('home:.local/bin/mpvpaper-enginectl'))
+                try:
+                    text = source.read_text(encoding='utf-8')
+                except (OSError, UnicodeError) as error:
+                    raise UpdateError(f'Entrée desktop MPVpaper Hub invalide : {relative}') from error
+                text = text.replace('mpvpaper-enginectl', cli)
+                value = {'kind': 'file', 'value': base64.b64encode(text.encode()).decode(), 'mode': 0o644}
             elif value and value['kind'] == 'link':
                 # Only relative, in-tree asset symlinks are accepted from Git.
                 target = source.parent / value['value']
@@ -186,7 +203,7 @@ def detect_components(locations, recorded):
     sentinels = {
         'mpvpaper-engine': 'home:.local/lib/mpvpaper-engine/mpvpaper-engine.py',
         'periphx': 'home:.local/lib/debian-next-v3/device-center.py',
-        'mirrorbridge': 'home:.local/share/applications/io.github.kebemouhamet08.MirrorBridge.desktop',
+        'mirrorbridge': 'data:applications/io.github.kebemouhamet08.MirrorBridge.desktop',
         'deblestia-shell': 'config:debian-immersive-v2/state',
         'deblestia-nova': 'state:deblestia-nova/last-backup',
         'aurora-core': 'home:.local/bin/aurora',
@@ -207,11 +224,30 @@ def detect_components(locations, recorded):
         if component == 'aurora-core' and (not path.is_symlink() or path.resolve() != locations.path('repo:bin/aurora')):
             continue
         selected.add(component)
+    waybar_state = locations.path('state:deblestia/active_waybar')
+    if waybar_state.exists():
+        selected.update({'bar': ['deblestia-bar'], 'nova': ['deblestia-nova-lite'],
+                         'nova-lite': ['deblestia-nova-lite'], 'nova2': ['nova2']}.get(
+                             waybar_state.read_text().strip(), []))
+    desktop_state = locations.path('state:deblestia/active_desktop')
+    if desktop_state.exists():
+        selected.update({'nova-shell': ['deblestia-nova'],
+                         'Nova Shell Custom Debian · Quickshell': ['deblestia-nova'],
+                         'debian-v2': ['deblestia-shell'], 'immersive': ['deblestia-shell'],
+                         '[CUSTOM] Debian Glass V2 - Immersive': ['deblestia-shell'],
+                         'Custom Debian V2 · Caelestia': ['deblestia-shell']}.get(
+                             desktop_state.read_text().strip(), []))
+    # Older installs used one shared selector; continue recognizing it during migration.
     mode = locations.path('state:deblestia/ui-mode')
     if mode.exists():
-        selected.update({'bar': ['deblestia-bar'], 'nova-lite': ['deblestia-nova-lite'],
-                         'nova2': ['nova2'], 'nova-shell': ['deblestia-nova'],
-                         'immersive': ['deblestia-shell']}.get(mode.read_text().strip(), []))
+        legacy_mode = mode.read_text().strip()
+        if not waybar_state.exists():
+            selected.update({'bar': ['deblestia-bar'], 'nova': ['deblestia-nova-lite'],
+                             'nova-lite': ['deblestia-nova-lite'], 'nova2': ['nova2']}.get(
+                                 legacy_mode, []))
+        if not desktop_state.exists():
+            selected.update({'nova-shell': ['deblestia-nova'], 'debian-v2': ['deblestia-shell'],
+                             'immersive': ['deblestia-shell']}.get(legacy_mode, []))
     return selected
 
 

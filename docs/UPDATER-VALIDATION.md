@@ -14,9 +14,9 @@
 ## Files modified
 
 `update.sh` remplace le précédent simple pull par le point d’entrée de l’updater.
-Les installateurs `install-mpvpaper-engine.sh`, `install-nova2.sh`,
+Les installateurs `install-mpvpaper-engine.sh` (sources dans `apps/system-apps/mpvpaper-engine/`), `install-nova2.sh`,
 `install-v2.sh`, `install-v3.sh`, `install-nova-shell.sh`,
-`install-mirrorbridge.sh` et `install-aurora.sh` enregistrent leurs fichiers après
+`install-mirrorbridge.sh` (sources dans `apps/system-apps/mirrorbridge/`) et `install-aurora.sh` enregistrent leurs fichiers après
 succès ; les restaurations disponibles retirent le composant du suivi.
 
 `tests/test_repository_update.py` réutilise le nouveau point d’entrée dans ses

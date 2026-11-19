@@ -10,7 +10,7 @@ hypr_main="$hypr_dir/hyprland.conf"
 state_dir="$config_home/debian-immersive-v2"
 state_file="$state_dir/state"
 ui_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/deblestia"
-ui_state_file="$ui_state_dir/ui-mode"
+desktop_state_file="$ui_state_dir/active_desktop"
 history_file="$state_dir/history.log"
 backup_root="$config_home/debian-immersive-v2-backups"
 component_manifest="$repo_dir/config/v2/components.tsv"
@@ -30,6 +30,7 @@ sources=(
     "$repo_dir/config/hypr/scripts/caelestia-v2-lock.sh"
     "$repo_dir/config/hypr/scripts/caelestia-v2-display-profile.sh"
     "$repo_dir/config/hypr/scripts/desktop-shell-mode.sh"
+    "$repo_dir/config/waybar/deblestia-waybar-switch.sh"
     "$repo_dir/config/hypr/deblestia-ui.conf"
 )
 targets=(
@@ -39,9 +40,10 @@ targets=(
     "$hypr_dir/scripts/caelestia-v2-lock.sh"
     "$hypr_dir/scripts/caelestia-v2-display-profile.sh"
     "$hypr_dir/scripts/desktop-shell-mode.sh"
+    "$config_home/waybar/deblestia-waybar-switch.sh"
     "$ui_include"
 )
-modes=(0644 0644 0755 0755 0755 0755 0644)
+modes=(0644 0644 0755 0755 0755 0755 0755 0644)
 
 usage() {
     cat <<'EOF'
@@ -357,7 +359,7 @@ install_v2() {
         printf 'installed_at=%s\n' "$timestamp"
         printf 'last_backup=%s\n' "$backup_dir"
     } >"$state_file"
-    printf 'debian-v2\n' >"$ui_state_file"
+    printf 'debian-v2\n' >"$desktop_state_file"
     printf '%s\tinstall\t%s\n' "$timestamp" "$backup_dir" >>"$history_file"
     hyprctl reload >/dev/null 2>&1 || true
     printf 'Custom Debian V2 Immersive installé. Sauvegarde : %s\n' "$backup_dir"

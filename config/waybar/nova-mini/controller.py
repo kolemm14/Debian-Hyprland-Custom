@@ -148,10 +148,12 @@ class Controller:
         self.module = module
         self.root = runtime_dir()
         self.children = {}
+        self.panel_children = {}
         self.monitors = []
         self.menus = {}
         self.fullscreen = set()
         self.failed_outputs = set()
+        self.restart_counts = {}
         self.stopping = asyncio.Event()
         self.dirty = asyncio.Event()
         self.tasks = set()
@@ -173,13 +175,16 @@ class Controller:
         env = dict(os.environ)
         env['GTK_MODULES'] = ':'.join(filter(None, [env.get('GTK_MODULES'), str(self.module)]))
         env['NOVA_MINI_SOCKET'] = str(self.root / (output_key(name) + '.sock'))
+        panel_socket = self.root / (output_key(name) + '.panel.sock')
+        env['NOVA_PANEL_SOCKET'] = str(panel_socket)
+        panel_env = dict(os.environ, NOVA_MINI_SOCKET=env['NOVA_MINI_SOCKET'])
         for key, setting in [('BAND', 'band_height'), ('DEPTH', 'notch_depth'),
                              ('WIDTH', 'notch_width'), ('DELAY', 'collapse_delay_ms'),
                              ('TRANSITION', 'transition_ms'), ('HIDE_DELAY', 'hide_delay_ms')]:
             env['NOVA_MINI_' + key] = str(self.settings[setting])
         env.update(liquid_config.environment(self.settings['nova_liquid_flow']))
         env['NOVA_MINI_ALWAYS'] = '0' if self.settings['enabled'] else '1'
-        log = (self.root / (output_key(name) + '.log')).open('w')
+        log = (self.root / (output_key(name) + '.log')).open('a')
         try:
             child = await asyncio.create_subprocess_exec('waybar', '-c', str(path), '-s',
                 str(self.config_root / 'styles/[Deblestia] Nova 2.css'), env=env,
@@ -189,6 +194,10 @@ class Controller:
         self.children[name] = child
         self.task(self.watch(name, child))
         self.ready_tasks[name] = self.task(self.wait_ready(name, child))
+        panel = await asyncio.create_subprocess_exec(sys.executable, str(HERE/'panel.py'), name,
+            str(panel_socket), env=panel_env, stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL, start_new_session=True)
+        self.panel_children[name] = panel
 
     async def wait_ready(self, name, child):
         # Bounded startup handshake only; there is no idle polling loop.
@@ -204,26 +213,48 @@ class Controller:
         print(f'Nova mini: module non prêt sur {name}; consulter {self.root}', file=sys.stderr)
 
     async def watch(self, name, child):
+        started = asyncio.get_running_loop().time()
         code = await child.wait()
         if self.children.get(name) is child:
             self.children.pop(name, None)
             self.failed_outputs.add(name)
-            print(f'Waybar {name} arrêté ({code}). Pas de boucle de relance.', file=sys.stderr)
+            panel = self.panel_children.pop(name, None)
+            await self.stop_process_group(panel, 2)
+            if self.stopping.is_set(): return
+            if asyncio.get_running_loop().time() - started >= 60:
+                self.restart_counts[name] = 0
+            attempts = self.restart_counts.get(name, 0)
+            if attempts >= 3:
+                print(f'Waybar {name} arrêté ({code}). Trois relances échouées; consulter {self.root}.', file=sys.stderr)
+                return
+            self.restart_counts[name] = attempts + 1
+            print(f'Waybar {name} arrêté ({code}); relance {attempts + 1}/3.', file=sys.stderr)
+            # One bounded retry timer after exit, never an idle polling loop.
+            await asyncio.sleep(2 ** attempts)
+            if not self.stopping.is_set():
+                self.failed_outputs.discard(name)
+                self.dirty.set()
+
+    async def stop_process_group(self, child, timeout):
+        if child and child.returncode is None:
+            try: os.killpg(child.pid, signal.SIGTERM)
+            except ProcessLookupError: pass
+            try: await asyncio.wait_for(child.wait(), timeout)
+            except asyncio.TimeoutError:
+                try: os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+                await child.wait()
 
     async def remove(self, name):
         pending = self.ready_tasks.pop(name, None)
         if pending and not pending.done(): pending.cancel()
         self.failed_outputs.discard(name)
         child = self.children.pop(name, None)
-        if child and child.returncode is None:
-            try: os.killpg(child.pid, signal.SIGTERM)
-            except ProcessLookupError: pass
-            try: await asyncio.wait_for(child.wait(), 3)
-            except asyncio.TimeoutError:
-                try: os.killpg(child.pid, signal.SIGKILL)
-                except ProcessLookupError: pass
-                await child.wait()
+        await self.stop_process_group(child, 3)
+        panel = self.panel_children.pop(name, None)
+        await self.stop_process_group(panel, 2)
         (self.root / (output_key(name) + '.sock')).unlink(missing_ok=True)
+        (self.root / (output_key(name) + '.panel.sock')).unlink(missing_ok=True)
 
     async def reconcile(self):
         try:
@@ -235,7 +266,7 @@ class Controller:
             for name in list(self.children):
                 if name not in wanted: await self.remove(name)
             self.monitors = monitors
-            fullscreen = liquid_config.fullscreen_outputs(monitors, clients)
+            fullscreen = liquid_config.immersive_outputs(monitors, clients)
             for name in self.fullscreen ^ fullscreen:
                 await module_request(self.root, name, 'fullscreen ' + str(int(name in fullscreen)))
             self.fullscreen = fullscreen
@@ -272,7 +303,7 @@ class Controller:
                 if not line: break
                 event = line.split(b'>>', 1)[0]
                 if event in {b'monitoradded', b'monitorremoved', b'configreloaded',
-                             b'openlayer', b'closelayer', b'openwindow', b'closewindow', b'movewindowv2', b'fullscreen', b'activewindowv2', b'workspace',
+                             b'openlayer', b'closelayer', b'openwindow', b'closewindow', b'movewindowv2', b'fullscreen', b'activewindowv2', b'windowtitle', b'windowtitlev2', b'workspace',
                              b'focusedmon', b'activespecial', b'monitoraddedv2'}:
                     if event == b'configreloaded': await self.bind_shortcut()
                     self.dirty.set()
@@ -387,6 +418,8 @@ async def main(args):
                 await asyncio.sleep(.1)
         print(json.dumps(answer, ensure_ascii=False, indent=2))
         if 'error' in answer: raise RuntimeError(answer['error'])
+        if args.action == 'status' and not answer:
+            raise RuntimeError('contrôleur actif mais aucune barre Waybar en cours')
 
 
 if __name__ == '__main__':

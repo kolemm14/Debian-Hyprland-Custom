@@ -85,19 +85,23 @@ fi
 
 system_theme_sync="$HOME/.config/hypr/UserScripts/DeblestiaSystemThemeSync.sh"
 if [ -x "$system_theme_sync" ]; then
-    "$system_theme_sync" >/dev/null 2>&1 || true
+    "$system_theme_sync" --no-waybar-reload >/dev/null 2>&1 || true
 fi
 
 if [ "$reload_waybars" -eq 1 ]; then
-    pkill -SIGUSR2 -x waybar >/dev/null 2>&1 || true
+    waybar_manager="$HOME/.config/waybar/deblestia-waybar-switch.sh"
+    if [ -x "$waybar_manager" ]; then
+        "$waybar_manager" --reload >/dev/null 2>&1 || true
+    fi
 fi
 
 if [ "$no_start" -eq 1 ] || [ "$reload_waybars" -eq 1 ]; then
     exit 0
 fi
 
-if [ "$(basename "$(readlink -f "$HOME/.config/waybar/config")")" = '[Deblestia] Nova 2' ] &&
-   [ -x "$HOME/.config/waybar/nova-mini/launch.sh" ]; then
-    exec "$HOME/.config/waybar/nova-mini/launch.sh"
+waybar_manager="$HOME/.config/waybar/deblestia-waybar-switch.sh"
+if [ -x "$waybar_manager" ]; then
+    exec "$waybar_manager" --start
 fi
-exec waybar
+printf 'Gestionnaire Waybar absent : %s\n' "$waybar_manager" >&2
+exit 1

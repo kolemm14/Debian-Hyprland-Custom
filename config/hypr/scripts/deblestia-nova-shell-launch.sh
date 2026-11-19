@@ -7,20 +7,24 @@ force_launch=false
 
 # Au démarrage de Hyprland, Nova ne s'ouvre que s'il est le profil mémorisé.
 # `--force` est utilisé par le sélecteur lors d'un changement explicite.
-state_file="${XDG_STATE_HOME:-$HOME/.local/state}/deblestia/ui-mode"
+state_file="${XDG_STATE_HOME:-$HOME/.local/state}/deblestia/active_desktop"
 active_mode="$(cat "$state_file" 2>/dev/null || true)"
+if [ -z "$active_mode" ]; then
+    active_mode="$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/deblestia/ui-mode" 2>/dev/null || true)"
+fi
 if ! $force_launch && [ "$active_mode" != nova-shell ]; then
     exit 0
 fi
 
-stop_legacy_panels() {
-    local suite="$HOME/.config/waybar/debian-glass-suite.sh" caelestia_pid
+stop_legacy_shells() {
+    local caelestia_pid suite="$HOME/.config/waybar/debian-glass-suite.sh"
 
-    # Arrêter les contrôleurs avant Waybar : ils peuvent sinon recréer le rail
-    # latéral ou les panneaux auxiliaires après la fermeture du processus.
+    # Preserve the legacy auxiliary-panel cleanup without stopping Waybar.
     if [ -x "$suite" ]; then
         "$suite" off >/dev/null 2>&1 || true
     fi
+
+    # Arrêter l'ancien shell Caelestia après exclusion de Waybar par le gestionnaire.
     if command -v caelestia >/dev/null 2>&1; then
         caelestia shell -k >/dev/null 2>&1 || true
     elif [ -x "$HOME/.nix-profile/bin/caelestia" ]; then
@@ -42,7 +46,6 @@ stop_legacy_panels() {
         )
     fi
 
-    pkill -x waybar 2>/dev/null || true
 }
 
 nova_is_running() {
@@ -54,13 +57,13 @@ nova_is_running() {
 
 # Laisser finir les autres exec-once, puis garder le shell Nova complet.
 sleep 2
-stop_legacy_panels
+stop_legacy_shells
 
 # Certaines configurations KooL lancent leur profil un peu après les autres
 # applications de session. Un second passage ferme aussi leurs contrôleurs.
 (
     sleep 3
-    stop_legacy_panels
+    stop_legacy_shells
 ) &
 
 if ! command -v qs >/dev/null 2>&1; then

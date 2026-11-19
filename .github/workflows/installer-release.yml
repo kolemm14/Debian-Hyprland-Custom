@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     container:
       image: debian:trixie
     
@@ -50,6 +52,7 @@ jobs:
 
       - name: Create Debian Package
         run: |
+          cp -a installer/packaging/debian installer/debian
           cd installer
           dpkg-buildpackage -us -uc -b
 
@@ -62,5 +65,13 @@ jobs:
         with:
           name: deblestia-installer-packages
           path: |
+            deblestia-installer*.deb
+            sha256sums.txt
+
+      - name: Publish GitHub Release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
             deblestia-installer*.deb
             sha256sums.txt

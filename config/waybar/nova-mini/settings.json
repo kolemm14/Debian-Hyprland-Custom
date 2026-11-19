@@ -51,7 +51,7 @@
       "normal_windows": "overlay",
       "maximized_windows": "temporary_overlay",
       "fullscreen_auto_reveal": false,
-      "fullscreen_manual_reveal": true
+      "fullscreen_manual_reveal": false
     },
     "performance": {
       "profile": "auto",
@@ -63,9 +63,7 @@
       "width_px": 190,
       "height_px": 32,
       "modules": [
-        "workspaces",
-        "clock",
-        "custom-media-play-pause"
+        "clock"
       ]
     }
   }

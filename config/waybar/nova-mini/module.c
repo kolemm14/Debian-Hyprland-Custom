@@ -24,6 +24,8 @@ static char *socket_name;
 static int band=6,depth=32,notch=190,delay=4000,hide_delay=2000,trigger_delay=100;
 static int appearance=380,expansion=450,collapse_ms=400,retraction=350,stagger=18,settling=180;
 static int fps=60,overshoot=4;
+static char *panel_socket;
+static int panel_fd=-1;
 static gboolean inside_full,inside_mini,always,fullscreen,auto_fullscreen,manual_fullscreen=TRUE;
 static gboolean edge_enabled=TRUE,accent_auto=TRUE,adaptive;
 static double render_cost_us;
@@ -34,10 +36,22 @@ static void schedule_close(void);
 static void shape_input(void);
 static void request_target(int next);
 static void cancel(guint *source) { if (*source) { g_source_remove(*source); *source=0; } }
+static void panel_state(void) {
+    if (!panel_socket||!*panel_socket) return;
+    if(panel_fd<0)panel_fd=socket(AF_UNIX,SOCK_DGRAM|SOCK_CLOEXEC|SOCK_NONBLOCK,0);
+    if(panel_fd<0)return;
+    struct sockaddr_un address={.sun_family=AF_UNIX};
+    if(strlen(panel_socket)<sizeof(address.sun_path)) {
+        strcpy(address.sun_path,panel_socket);
+        char message[96];g_snprintf(message,sizeof(message),"state %s %.4f",liquid_names[state],spread.x);
+        sendto(panel_fd,message,strlen(message),MSG_DONTWAIT,(struct sockaddr*)&address,sizeof(address));
+    }
+}
 static gboolean held(void) {
     return always||inside_full||inside_mini||dragging||key_focus||
         g_hash_table_size(holds)||g_hash_table_size(popups)||gtk_grab_get_current()!=NULL;
 }
+#include "clock.h"
 static double visibility(void) { return CLAMP(show.x,0.,1.); }
 static double expansion_value(void) { return CLAMP(spread.x,0.,1.); }
 /* The neck stays attached to y=0 until the droplet widens into the capsule. */
@@ -45,7 +59,27 @@ static void path(cairo_t *cr,int width) {
     cairo_set_tolerance(cr,fps<=30?.35:fps<=60?.04:.01);
     double p=visibility(), c=width/2., h=band+depth;
     if (p<=0) return;
-    double w=MAX(1,MIN(notch,width-2))*(.045+.955*p*p), y=h*p;
+    if (clock_label&&expansion_value()>0) {
+        int lx=0,ly=0;gtk_widget_translate_coordinates(clock_label,full,0,0,&lx,&ly);
+        double q=expansion_value();
+        double left=gtk_layer_get_margin(GTK_WINDOW(full),GTK_LAYER_SHELL_EDGE_LEFT);
+        double top=gtk_layer_get_margin(GTK_WINDOW(full),GTK_LAYER_SHELL_EDGE_TOP);
+        double x=(c-notch/2.)*(1-q)+(left+lx)*q;
+        double y=2*(1-q)+(top+ly)*q;
+        double w=notch*(1-q)+gtk_widget_get_allocated_width(clock_label)*q;
+        double h=depth*(1-q)+gtk_widget_get_allocated_height(clock_label)*q;
+        double press=(!reduced&&liquid)?sin(G_PI*CLAMP(q/.18,0.,1.)):0;
+        x+=2*press;w-=4*press;y+=.5*press;h-=press;
+        double r=MIN(w,h)/2.;
+        cairo_arc(cr,x+w-r,y+r,r,-G_PI/2,0);cairo_arc(cr,x+w-r,y+h-r,r,0,G_PI/2);
+        cairo_arc(cr,x+r,y+h-r,r,G_PI/2,G_PI);cairo_arc(cr,x+r,y+r,r,G_PI,3*G_PI/2);
+        cairo_close_path(cr);return;
+    }
+    double squeeze=(!reduced&&liquid)?sin(G_PI*CLAMP(expansion_value()/.18,0.,1.)):0;
+    double widen=CLAMP((p-.35)/.65,0.,1.);
+    widen=widen*widen*(3-2*widen);
+    double w=MAX(1,MIN(notch,width-2))*(.045+.955*widen*widen)*(1-.025*squeeze);
+    double y=h*sin(p*G_PI/2.);
     if (!slime || reduced || !liquid) {
         double top=2*p, bottom=y-(band-2)*p*p, cy=(top+bottom)/2.;
         double r=MIN((bottom-top)/2,w/2);
@@ -73,7 +107,7 @@ static GdkRGBA background(void) {
      * through the compact surface, including light/maximized applications. */
     double peak=MAX(c.red,MAX(c.green,c.blue));
     if (peak>.13) { c.red*=.13/peak;c.green*=.13/peak;c.blue*=.13/peak; }
-    c.alpha=glass?CLAMP(c.alpha,.975,.99):1;
+    c.alpha=glass?CLAMP(c.alpha,.80,.88):1;
     return c;
 }
 static void fill_glass(cairo_t *cr,GdkRGBA c) {
@@ -83,9 +117,23 @@ static void fill_glass(cairo_t *cr,GdkRGBA c) {
         cairo_pattern_add_color_stop_rgba(gradient,1,c.red,c.green,c.blue,c.alpha);
         cairo_set_source(cr,gradient);cairo_fill_preserve(cr);cairo_pattern_destroy(gradient);
     } else { cairo_set_source_rgba(cr,c.red,c.green,c.blue,c.alpha); cairo_fill_preserve(cr); }
+    /* Thin spectral rim, independent of theme opacity. No screen-wide line. */
+    double x1,y1,x2,y2;cairo_path_extents(cr,&x1,&y1,&x2,&y2);
+    if (glass) {
+        cairo_save(cr);cairo_clip_preserve(cr);
+        cairo_pattern_t *shine=cairo_pattern_create_radial(x2-8,y2-2,0,x2-8,y2-2,MAX(12,(x2-x1)*.35));
+        cairo_pattern_add_color_stop_rgba(shine,0,1,.28,.38,.40);
+        cairo_pattern_add_color_stop_rgba(shine,1,.7,.2,.5,0);
+        cairo_set_source(cr,shine);cairo_paint(cr);cairo_pattern_destroy(shine);cairo_restore(cr);
+    }
     GdkRGBA edge=accent;
     if (dynamic&&accent_auto&&full) gtk_style_context_lookup_color(gtk_widget_get_style_context(full),"nova_accent",&edge);
-    cairo_set_source_rgba(cr,edge.red,edge.green,edge.blue,MIN(edge.alpha,.32));
+    cairo_pattern_t *rim=cairo_pattern_create_linear(x1,y1,x2,y2);
+    cairo_pattern_add_color_stop_rgba(rim,0,.94,.91,1,.8);
+    cairo_pattern_add_color_stop_rgba(rim,.42,edge.red,edge.green,edge.blue,.38);
+    cairo_pattern_add_color_stop_rgba(rim,.8,.87,.55,.9,.65);
+    cairo_pattern_add_color_stop_rgba(rim,1,1,.65,.64,.85);
+    cairo_set_source(cr,rim);cairo_pattern_destroy(rim);
     cairo_set_line_width(cr,.8); cairo_stroke(cr);
 }
 static void collect(GtkWidget *widget,gpointer data) {
@@ -137,6 +185,7 @@ static gboolean draw_full(GtkWidget *widget,cairo_t *cr,gpointer data) {
     for (guint k=0;k<islands->len;k++) {
         Island *i=g_ptr_array_index(islands,k);
         if (!gtk_widget_get_visible(i->widget)||i->w<=1||i->h<=1) continue;
+        if (clock_label&&(clock_label==i->widget||gtk_widget_is_ancestor(clock_label,i->widget))) continue;
         double p=i->motion.x, q=CLAMP(p,0.,1.);
         if (q<.001) continue;
         double scale=MAX(p,0.), x=center+(i->x+i->w/2.-center)*p-i->w*scale/2.;
@@ -166,10 +215,11 @@ static gboolean draw_full(GtkWidget *widget,cairo_t *cr,gpointer data) {
         }
         cairo_new_sub_path(cr); capsule(cr,x,i->y,i->w*scale,h);
     }
-    cairo_set_source_rgba(cr,color.red,color.green,color.blue,color.alpha); cairo_fill(cr);
+    fill_glass(cr,color);
     for (guint k=0;k<islands->len;k++) {
         Island *i=g_ptr_array_index(islands,k);
         if (!gtk_widget_get_visible(i->widget)||i->w<=1||i->h<=1) continue;
+        if (clock_label&&(clock_label==i->widget||gtk_widget_is_ancestor(clock_label,i->widget))) continue;
         double p=i->motion.x, q=CLAMP(p,0.,1.), scale=MAX(p,0.);
         if (q<.001) continue;
         double x=center+(i->x+i->w/2.-center)*p-i->w*scale/2.;
@@ -179,12 +229,21 @@ static gboolean draw_full(GtkWidget *widget,cairo_t *cr,gpointer data) {
             i->snapshot=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,i->w*scale_factor,i->h*scale_factor);
             cairo_surface_set_device_scale(i->snapshot,scale_factor,scale_factor);
             cairo_t *snapshot_cr=cairo_create(i->snapshot);
-            gtk_widget_draw(i->widget,snapshot_cr); cairo_destroy(snapshot_cr);
+            clock_snapshot=TRUE;gtk_widget_draw(i->widget,snapshot_cr);clock_snapshot=FALSE; cairo_destroy(snapshot_cr);
         }
         if (cairo_surface_status(i->snapshot)==CAIRO_STATUS_SUCCESS) {
             cairo_set_source_surface(cr,i->snapshot,0,0); cairo_paint(cr);
         } else gtk_widget_draw(i->widget,cr);
         cairo_restore(cr);
+    }
+    /* Draw on both layer surfaces during handoff: layer ordering can differ
+     * between compositors. Both use the same clock state and global position. */
+    if (clock_label) {
+        int lx=0,ly=0;gtk_widget_translate_coordinates(clock_label,full,0,0,&lx,&ly);
+        double q=expansion_value(), top=gtk_layer_get_margin(GTK_WINDOW(full),GTK_LAYER_SHELL_EDGE_TOP);
+        double cy=2+depth/2.-top;
+        clock_paint(cr,center+(lx+gtk_widget_get_allocated_width(clock_label)/2.-center)*q,
+            cy+(ly+gtk_widget_get_allocated_height(clock_label)/2.-cy)*q,16,visibility());
     }
     /* Unknown Waybar widget tree: keep the original bar accessible. */
     if (!islands->len && spread.x>0) return FALSE;
@@ -208,14 +267,37 @@ static GtkWidget *named(GtkWidget *widget,const char *name) {
 static gboolean draw(GtkWidget *widget,cairo_t *cr,gpointer data) {
     cairo_set_operator(cr,CAIRO_OPERATOR_SOURCE); cairo_set_source_rgba(cr,0,0,0,0); cairo_paint(cr);
     cairo_set_operator(cr,CAIRO_OPERATOR_OVER);
-    if (visibility()<=0||always) return TRUE;
+    if (visibility()<=0||always||state==NOVA_FULL) return TRUE;
     cairo_push_group(cr); path(cr,gtk_widget_get_allocated_width(widget)); fill_glass(cr,background());
-    if (compact_box&&state==MINI_BAR) {
-        cairo_save(cr);path(cr,gtk_widget_get_allocated_width(widget));cairo_clip(cr);
-        gtk_container_propagate_draw(GTK_CONTAINER(mini),compact_box,cr);cairo_restore(cr);
-    }
     cairo_pop_group_to_source(cr); double fade=CLAMP((expansion_value()-.48)/.48,0.,1.);
-    cairo_paint_with_alpha(cr,1-fade*fade*(3-2*fade)); return TRUE;
+    cairo_paint_with_alpha(cr,clock_label?1:1-fade*fade*(3-2*fade));
+    if ((state==NOVA_EXPANDING||state==NOVA_COLLAPSING)&&clock_label) {
+        int lx=0,ly=0;gtk_widget_translate_coordinates(clock_label,full,0,0,&lx,&ly);
+        double q=expansion_value(),cx=gtk_widget_get_allocated_width(widget)/2.,cy=2+depth/2.;
+        double top=gtk_layer_get_margin(GTK_WINDOW(full),GTK_LAYER_SHELL_EDGE_TOP);
+        double left=gtk_layer_get_margin(GTK_WINDOW(full),GTK_LAYER_SHELL_EDGE_LEFT);
+        clock_paint(cr,cx+(left+lx+gtk_widget_get_allocated_width(clock_label)/2.-cx)*q,
+            cy+(top+ly+gtk_widget_get_allocated_height(clock_label)/2.-cy)*q,16,visibility());
+    }
+    double emerge=CLAMP((visibility()-.66)/.34,0.,1.);
+    emerge=emerge*emerge*(3-2*emerge);
+    if (state!=NOVA_EXPANDING&&state!=NOVA_COLLAPSING&&state!=NOVA_FULL) {
+        double cx=gtk_widget_get_allocated_width(widget)/2.,cy=2+depth/2.;
+        cairo_save(cr);path(cr,gtk_widget_get_allocated_width(widget));cairo_clip(cr);
+        cairo_pattern_t *dot=cairo_pattern_create_radial(cx-notch/2.+22,cy,1,cx-notch/2.+22,cy,9);
+        cairo_pattern_add_color_stop_rgba(dot,0,1,.15,.32,emerge);
+        cairo_pattern_add_color_stop_rgba(dot,.55,.96,.1,.25,.9*emerge);
+        cairo_pattern_add_color_stop_rgba(dot,1,1,.1,.25,0);
+        cairo_set_source(cr,dot);cairo_paint(cr);cairo_pattern_destroy(dot);
+        if (compact_count<=1) {
+            clock_paint(cr,cx,cy+(1-emerge)*6,16,emerge);
+            cairo_set_source_rgba(cr,.98,.96,1,emerge);cairo_set_line_width(cr,1.5);
+            cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
+            cairo_move_to(cr,cx+notch/2.-27,cy-2);cairo_line_to(cr,cx+notch/2.-22,cy+3);cairo_line_to(cr,cx+notch/2.-17,cy-2);cairo_stroke(cr);
+        } else if (compact_box&&state==MINI_BAR) gtk_container_propagate_draw(GTK_CONTAINER(mini),compact_box,cr);
+        cairo_restore(cr);
+    }
+    return TRUE;
 }
 static cairo_region_t *input_region(int width,gboolean expanded,gboolean pinned) {
     cairo_region_t *region=cairo_region_create();
@@ -241,8 +323,17 @@ static cairo_region_t *input_region(int width,gboolean expanded,gboolean pinned)
     }
     cairo_destroy(cr); cairo_surface_destroy(surface); return region;
 }
+/* Nova is an overlay: neither surface reserves workspace or window geometry. */
+static void reserve_space(void) {
+    if (!mini||!full) return;
+    if (gtk_layer_get_exclusive_zone(GTK_WINDOW(mini))!=-1)
+        gtk_layer_set_exclusive_zone(GTK_WINDOW(mini),-1);
+    if (gtk_layer_get_exclusive_zone(GTK_WINDOW(full))!=-1)
+        gtk_layer_set_exclusive_zone(GTK_WINDOW(full),-1);
+}
 static void shape_input(void) {
     if (!mini||!full) return;
+    reserve_space();
     if (compact_box) gtk_widget_set_sensitive(compact_box,state==MINI_BAR);
     if (state!=NOVA_FULL&&!always) inside_full=FALSE;
     cairo_region_t *r=input_region(gtk_widget_get_allocated_width(mini),state==NOVA_FULL,always);
@@ -273,6 +364,7 @@ static gboolean tick(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
     gboolean a=liquid_step(&show,dt), b=liquid_step(&spread,dt);
     for (guint k=0;k<islands->len;k++) b|=liquid_spring_step(&((Island*)g_ptr_array_index(islands,k))->motion,dt);
     state=liquid_state(show.x,spread.x,a,b,target);
+    panel_state();
     gtk_widget_queue_draw(mini); gtk_widget_queue_draw(full); shape_input();
     render_cost_us=.8*render_cost_us+.2*(g_get_monotonic_time()-cpu_start);
     if (adaptive&&fps>30) {
@@ -284,13 +376,17 @@ static gboolean tick(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
 }
 static void request_target(int next) {
     if (!mini) return;
+    /* Reassert priority before the first appearance/expansion frame, including
+     * after Waybar reloads its layer configuration. Do not take keyboard focus. */
+    gtk_layer_set_layer(GTK_WINDOW(mini),GTK_LAYER_SHELL_LAYER_OVERLAY);
+    gtk_layer_set_layer(GTK_WINDOW(full),GTK_LAYER_SHELL_LAYER_OVERLAY);
     cancel(&deadline); cancel(&hide_deadline); cancel(&trigger);
     if (always) next=2;
     if (next==target && (frame || state==NOVA_FULL || state==MINI_BAR || state==HIDDEN)) {
-        if (always) gtk_layer_auto_exclusive_zone_enable(GTK_WINDOW(full));
+        reserve_space();
         schedule_close(); return;
     }
-    target=next; geometry();
+    clock_update();target=next; geometry();
     double factor=reduced||!liquid?0:1;
     liquid_target(&show,next>0, factor*(next?appearance:retraction)/1000.);
     liquid_target(&spread,next==2,factor*(next==2?expansion:collapse_ms)/1000.);
@@ -302,9 +398,8 @@ static void request_target(int next) {
             factor*wait,spring?overshoot/MAX(distance+i->w/2.,1):0);
     }
     state=next==2?NOVA_EXPANDING:spread.x>0?NOVA_COLLAPSING:next?SLIME_APPEARING:SLIME_RETRACTING;
-    gtk_layer_set_exclusive_zone(GTK_WINDOW(mini),-1);
-    if (always) gtk_layer_auto_exclusive_zone_enable(GTK_WINDOW(full));
-    else gtk_layer_set_exclusive_zone(GTK_WINDOW(full),-1);
+    panel_state();
+    reserve_space();
     if (!frame) { last_frame=0; frame=gtk_widget_add_tick_callback(mini,tick,NULL,NULL); }
     shape_input();
 }
@@ -353,7 +448,7 @@ static void resize(GtkWidget *widget,GtkAllocation *allocation,gpointer data) { 
 static void restyle(GtkWidget *widget,gpointer data) { clear_snapshots(); compact_style(); if (mini) gtk_widget_queue_draw(mini); }
 static void destroyed(GtkWidget *widget,gpointer data) {
     cancel(&deadline); cancel(&hide_deadline); cancel(&trigger); cancel(&setup_source);
-    compact_destroy();
+    clock_stop();compact_destroy();
     if (mini) { if (frame) gtk_widget_remove_tick_callback(mini,frame); frame=0;
         GtkWidget *old=mini; mini=NULL; gtk_widget_destroy(old); }
     full=NULL; g_ptr_array_set_size(islands,0); g_hash_table_remove_all(popups);
@@ -376,14 +471,16 @@ static gboolean setup(gpointer data) {
     gtk_layer_set_anchor(GTK_WINDOW(mini),GTK_LAYER_SHELL_EDGE_LEFT,TRUE);
     gtk_layer_set_anchor(GTK_WINDOW(mini),GTK_LAYER_SHELL_EDGE_RIGHT,TRUE);
     gtk_layer_set_exclusive_zone(GTK_WINDOW(mini),-1); gtk_layer_set_exclusive_zone(GTK_WINDOW(full),-1);
-    gtk_widget_set_size_request(mini,-1,band+depth);
+    gtk_widget_set_size_request(mini,-1,MAX(band+depth,gtk_widget_get_allocated_height(full)+gtk_layer_get_margin(GTK_WINDOW(full),GTK_LAYER_SHELL_EDGE_TOP)));
     gtk_widget_add_events(mini,GDK_ENTER_NOTIFY_MASK|GDK_LEAVE_NOTIFY_MASK|GDK_BUTTON_PRESS_MASK|GDK_BUTTON_RELEASE_MASK|GDK_KEY_PRESS_MASK|GDK_FOCUS_CHANGE_MASK);
     g_signal_connect(mini,"draw",G_CALLBACK(draw),NULL);
     g_signal_connect(mini,"size-allocate",G_CALLBACK(resize),NULL);
     g_signal_connect(mini,"enter-notify-event",G_CALLBACK(crossing),NULL);
     g_signal_connect(mini,"leave-notify-event",G_CALLBACK(crossing),NULL);
     g_signal_connect(mini,"event",G_CALLBACK(activity),NULL);
-    compact_build();gtk_widget_show_all(mini); geometry(); shape_input();
+    GtkWidget *source=named(full,"clock");clock_label=source?find_clock(source):NULL;
+    if (clock_label) g_signal_connect(clock_label,"draw",G_CALLBACK(clock_label_draw),NULL);
+    clock_start();compact_build();gtk_widget_show_all(mini); geometry(); shape_input();
     if (always) request_target(2);
     return G_SOURCE_REMOVE;
 }
@@ -424,9 +521,10 @@ static gboolean control(gint fd,GIOCondition condition,gpointer data) {
     if (count<=0) return G_SOURCE_CONTINUE;
     buf[count]=0;
     if (!strcmp(buf,"open")) { if (!fullscreen||manual_fullscreen) request_target(2); }
+    else if (!strcmp(buf,"collapse")) { always=FALSE; request_target(1); }
     else if (!strcmp(buf,"always")) { always=TRUE; request_target(2); }
     else if (!strcmp(buf,"mini")) { always=FALSE; if (full) gtk_layer_set_exclusive_zone(GTK_WINDOW(full),-1); schedule_close(); shape_input(); }
-    else if (g_str_has_prefix(buf,"fullscreen ")) { fullscreen=atoi(buf+11)!=0; if (fullscreen&&!auto_fullscreen) cancel(&trigger); shape_input(); }
+    else if (g_str_has_prefix(buf,"fullscreen ")) { fullscreen=atoi(buf+11)!=0; if (fullscreen&&!auto_fullscreen) { cancel(&trigger); always=FALSE; request_target(0); } shape_input(); }
     else if (!strcmp(buf,"notify")) { if (!fullscreen) request_target(MAX(1,target)); }
     else if (g_str_has_prefix(buf,"hold ")) { g_hash_table_add(holds,g_strdup(buf+5)); request_target(2); }
     else if (g_str_has_prefix(buf,"release ")) { g_hash_table_remove(holds,buf+8); schedule_close(); }
@@ -468,6 +566,7 @@ G_MODULE_EXPORT void gtk_module_init(gint *argc,gchar ***argv) {
     gboolean animations=TRUE; g_object_get(gtk_settings_get_default(),"gtk-enable-animations",&animations,NULL);
     reduced=setting("NOVA_LIQUID_REDUCED",!animations,0,1);
     always=setting("NOVA_MINI_ALWAYS",0,0,1);
+    panel_socket=g_strdup(g_getenv("NOVA_PANEL_SOCKET"));
     control_fd=socket(AF_UNIX,SOCK_DGRAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0);
     struct sockaddr_un addr={.sun_family=AF_UNIX};
     if (strlen(socket_path)>=sizeof(addr.sun_path)) return;
@@ -484,5 +583,7 @@ G_MODULE_EXPORT void gtk_module_init(gint *argc,gchar ***argv) {
 __attribute__((destructor)) static void cleanup(void) {
     if (control_source) g_source_remove(control_source);
     if (control_fd>=0) close(control_fd);
+    if (panel_fd>=0) close(panel_fd);
     if (socket_name) { unlink(socket_name); g_free(socket_name); }
+    g_free(panel_socket);panel_socket=NULL;
 }

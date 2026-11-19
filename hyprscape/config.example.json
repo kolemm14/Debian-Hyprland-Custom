@@ -1,0 +1,23 @@
+{
+  "monitor": null,
+  "top_margin": 0,
+  "width": 327,
+  "height": 36,
+  "hover_width": 447,
+  "hover_height": 207,
+  "hover_delay_ms": 180,
+  "hover_detail_delay_ms": 550,
+  "hover_peek": true,
+  "two_stage_hover": true,
+  "auto_close_seconds": 0,
+  "panel_width": 526,
+  "panel_max_height": 417,
+  "panel_padding": 32,
+  "shape": "notch",
+  "weather": {
+    "city": "Dakar",
+    "latitude": 14.69,
+    "longitude": -17.44,
+    "refresh_minutes": 20
+  }
+}

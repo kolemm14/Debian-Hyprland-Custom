@@ -51,12 +51,24 @@ class LiquidConfiguration(unittest.TestCase):
             with self.assertRaises(ValueError):m.validate({'compact':{'modules':modules}})
     def test_compact_dimensions_are_independent_of_legacy_notch(self):
         config=m.validate({})
-        self.assertEqual(config['compact']['modules'],['workspaces','clock','custom-media-play-pause'])
+        self.assertEqual(config['compact']['modules'],['clock'])
         env=m.environment(config,{'cpu_count':2,'memory_mb':4000,'gpu_vendors':[]})
         self.assertEqual(env['NOVA_LIQUID_COMPACT_WIDTH'],'190')
         self.assertEqual(env['NOVA_LIQUID_COMPACT_HEIGHT'],'32')
         for values in [{'width_px':159},{'width_px':211},{'height_px':29},{'height_px':37}]:
             with self.assertRaises(ValueError):m.validate({'compact':values})
+    def test_immersive_exceptions_do_not_block_ordinary_fullscreen(self):
+        monitors=[{'id':0,'name':'a','activeWorkspace':{'id':1}}]
+        client={'monitor':0,'workspace':{'id':1},'fullscreen':2}
+        for app,title,blocked in [('code','Editor',False),('firefox','Documentation',False),
+                                  ('vlc','Movie',True),('steam_app_730','Game',True),
+                                  ('firefox','Video - YouTube',True),('gamescope','Game',True)]:
+            with self.subTest(app=app,title=title):
+                client.update({'class':app,'title':title})
+                self.assertEqual(m.immersive_outputs(monitors,[client]),{'a'} if blocked else set())
+        client['workspace']={'id':2}
+        self.assertEqual(m.immersive_outputs(monitors,[client]),set())
+
     def test_fullscreen_only_visible_workspace_and_per_output(self):
         monitors=[{'id':0,'name':'a','activeWorkspace':{'id':1}}, {'id':1,'name':'b','activeWorkspace':{'id':2}}]
         client={'monitor':0,'workspace':{'id':1},'fullscreen':0}

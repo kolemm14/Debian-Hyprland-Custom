@@ -12,6 +12,10 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter \
     tests/nova-mini/test_geometry.c -o "$build/geometry" \
     $(pkg-config --cflags --libs gtk+-3.0 gtk-layer-shell-0) -lm
 "$build/geometry"
+cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter \
+    tests/nova-mini/test_clock.c -o "$build/clock" \
+    $(pkg-config --cflags --libs gtk+-3.0 gtk-layer-shell-0) -lm
+"$build/clock"
 if [[ -n "${NOVA_TEST_RUNTIME:-}" ]]; then
     cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-parameter \
         tests/nova-mini/test_interactions.c -o "$build/interactions" \

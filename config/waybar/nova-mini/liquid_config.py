@@ -6,7 +6,7 @@ import re
 
 DEFAULTS = {
     'enabled': True,
-    'compact': {'width_px': 190, 'height_px': 32, 'modules': ['workspaces','clock','custom-media-play-pause']},
+    'compact': {'width_px': 190, 'height_px': 32, 'modules': ['clock']},
     'activation': {'mode': 'top_edge', 'edge_size_px': 6, 'trigger_delay_ms': 100},
     'appearance': {'slime_effect': True, 'glass_effect': True, 'dynamic_colors': True, 'accent_color': 'auto'},
     'animation': {'appearance_duration_ms': 380, 'expansion_duration_ms': 450,
@@ -115,3 +115,17 @@ def fullscreen_outputs(monitors, clients):
                c.get('workspace',{}).get('id') in visible and not c.get('hidden',False) for c in clients):
             result.add(monitor['name'])
     return result
+
+
+def immersive_client(client):
+    """Best-effort local window metadata; never classify every browser as video."""
+    app = (client.get('class', '') + ' ' + client.get('initialClass', '')).lower()
+    title = client.get('title', '').lower()
+    return bool(client.get('contentType') in ('video', 'game')
+                or re.search(r'steam_app_|gamescope|\b(mpv|vlc|celluloid|totem|haruna|dragonplayer|kodi)\b', app)
+                or re.search(r'\.(exe)\b', app)
+                or any(site in title for site in ('youtube', 'netflix', 'twitch', 'vimeo', 'prime video', 'disney+')))
+
+
+def immersive_outputs(monitors, clients):
+    return fullscreen_outputs(monitors, [c for c in clients if immersive_client(c)])

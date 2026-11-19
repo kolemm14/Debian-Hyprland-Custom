@@ -3,11 +3,13 @@
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source_dir="$repo_dir/config/mirrorbridge"
+source_dir="$repo_dir/apps/system-apps/mirrorbridge"
 manifest="$source_dir/Cargo.toml"
 release_binary="$source_dir/target/release/mirrorbridge"
 bin_dir="${HOME}/.local/bin"
 desktop_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/deblestia/apps"
+version_file="$state_dir/mirrorbridge.version"
 binary_target="$bin_dir/mirrorbridge"
 desktop_target="$desktop_dir/io.github.kebemouhamet08.MirrorBridge.desktop"
 
@@ -48,7 +50,7 @@ check() {
 
 build() {
     check
-    cargo build --release --manifest-path "$manifest"
+    cargo build --release --locked --manifest-path "$manifest"
 }
 
 install_app() {
@@ -56,6 +58,9 @@ install_app() {
     mkdir -p "$bin_dir" "$desktop_dir"
     install -m 0755 "$release_binary" "$binary_target"
     install -m 0644 "$source_dir/io.github.kebemouhamet08.MirrorBridge.desktop" "$desktop_target"
+    mkdir -p "$state_dir"
+    sed -n 's/^version = "\([^"]*\)"$/\1/p' "$manifest" | head -n 1 >"$version_file"
+    chmod 0644 "$version_file"
     update-desktop-database "$desktop_dir" >/dev/null 2>&1 || true
     printf 'MirrorBridge installé. Lancez : %s\n' "$binary_target"
 }
@@ -64,11 +69,12 @@ launch() {
     if [ -x "$binary_target" ]; then
         exec "$binary_target"
     fi
-    cargo run --manifest-path "$manifest"
+    cargo run --locked --manifest-path "$manifest"
 }
 
 restore() {
     rm -f "$binary_target" "$desktop_target"
+    rm -f "$version_file"
     update-desktop-database "$desktop_dir" >/dev/null 2>&1 || true
     printf 'MirrorBridge a été retiré du compte utilisateur.\n'
 }
@@ -84,9 +90,9 @@ esac
 
 # Record exact ownership for subsequent incremental updates.
 source "$repo_dir/core/update/record.sh"
-if [ "${1:-install}" = install ]; then
+action="${1:-install}"
+if [ "$action" = install ]; then
     deblestia_update_record "mirrorbridge"
-fi
-if [ "${1:-install}" = restore ] && [ "${dry_run:-0}" = 0 ]; then
+elif [ "$action" = restore ] && [ "${dry_run:-0}" = 0 ]; then
     deblestia_update_record "mirrorbridge" forget
 fi

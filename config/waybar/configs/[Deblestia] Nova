@@ -323,7 +323,7 @@
   "custom/rail-dashboard": {
     "format": "󰕮",
     "tooltip-format": "Tableau de bord Caelestia",
-    "on-click": "hyprctl dispatch global caelestia:dashboard"
+    "on-click": "$HOME/.config/hypr/scripts/caelestia-v2-dashboard.sh"
   },
   "custom/rail-focus": {
     "exec": "DEBLESTIA_FOCUS_COMPACT=1 $HOME/.config/waybar/deblestia-focus.py",

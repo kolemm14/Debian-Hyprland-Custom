@@ -12,7 +12,7 @@ from unittest import mock
 
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / 'core/update'))
-from files import Locations, UpdateError, fingerprint, json_write, snapshot
+from files import Locations, UpdateError, detect_components, fingerprint, json_write, snapshot
 from transaction import Lock, Services, apply, recover, rollback
 
 
@@ -96,6 +96,30 @@ class UpdateSystemTests(unittest.TestCase):
     def tree(self):
         return {str(p.relative_to(self.home)): snapshot(p) for p in self.home.rglob('*')
                 if p.is_file() or p.is_symlink()}
+
+    def test_desktop_and_waybar_states_detect_components_independently(self):
+        state = self.home / '.local/state/deblestia'
+        state.mkdir(parents=True, exist_ok=True)
+        (state / 'active_waybar').write_text('nova2\n')
+        components = detect_components(self.locations, set())
+        self.assertIn('nova2', components)
+        self.assertNotIn('deblestia-shell', components)
+        self.assertNotIn('deblestia-nova', components)
+
+        (state / 'active_desktop').write_text('debian-v2\n')
+        (state / 'ui-mode').write_text('nova-shell\n')
+        components = detect_components(self.locations, set())
+        self.assertIn('nova2', components)
+        self.assertIn('deblestia-shell', components)
+        self.assertNotIn('deblestia-nova', components)
+
+        (state / 'active_desktop').write_text('[CUSTOM] Debian Glass V2 - Immersive\n')
+        self.assertIn('deblestia-shell', detect_components(self.locations, set()))
+
+        (state / 'active_waybar').unlink()
+        (state / 'active_desktop').unlink()
+        components = detect_components(self.locations, set())
+        self.assertIn('deblestia-nova', components)
 
     def test_no_update_and_five_runs_are_idempotent(self):
         before = self.tool.stat().st_mtime_ns
@@ -205,6 +229,26 @@ class UpdateSystemTests(unittest.TestCase):
         self.assertEqual(self.git('rev-parse', 'HEAD'), self.initial)
         self.assertEqual(json.loads(self.locations.manifest.read_text())['commit'], self.initial)
 
+    def test_generated_app_version_updates_and_rolls_back_transactionally(self):
+        version_file = self.locations.roots['state'] / 'deblestia/apps/sample.version'
+        rule = {'component': 'sample', 'source': 'apps/sample/manifest.json',
+                'destination': 'state:deblestia/apps/sample.version',
+                'generate_app_version': True, 'mode': '0644'}
+        self.write(self.upstream, 'apps/sample/manifest.json', '{"version":"1.0.0"}\n')
+        self.write(self.upstream, 'manifests/update-files.json', json.dumps({
+            'schema': 1, 'rules': self.rules + [rule], 'services': {}, 'packages': {},
+        }))
+        self.publish()
+        self.update()
+        self.assertEqual(version_file.read_text(), '1.0.0\n')
+
+        self.write(self.upstream, 'apps/sample/manifest.json', '{"version":"1.1.0"}\n')
+        self.publish()
+        self.update()
+        self.assertEqual(version_file.read_text(), '1.1.0\n')
+        self.update('--rollback')
+        self.assertEqual(version_file.read_text(), '1.0.0\n')
+
     def test_rollback_refuses_later_user_edit(self):
         self.write(self.upstream, 'config/sample/tool.py', 'print("two")\n')
         self.publish()
@@ -294,10 +338,10 @@ class UpdateSystemTests(unittest.TestCase):
         mapping = {'schema': 1, 'rules': self.rules + [r for r in production['rules'] if r['component'] == 'mpvpaper-engine'],
                    'services': {'mpvpaper-engine': ['mpvpaper-engine.service']}, 'packages': {}}
         self.write(self.upstream, 'manifests/update-files.json', json.dumps(mapping))
-        self.write(self.upstream, 'config/mpvpaper-engine/mpvpaper-engine.py', 'print("engine v2")\n')
-        self.write(self.upstream, 'config/mpvpaper-engine/mpvpaper_engine/module.py', 'VALUE = 2\n')
-        self.write(self.upstream, 'config/mpvpaper-engine/tests/test_engine.py', 'VALUE = 2\n')
-        self.write(self.upstream, 'config/mpvpaper-engine/mpvpaper-engine.service', '[Service]\nExecStart=/bin/true\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.py', 'print("engine v2")\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper_engine/module.py', 'VALUE = 2\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/tests/test_engine.py', 'VALUE = 2\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.service', '[Service]\nExecStart=/bin/true\n')
         self.write(self.home, '.local/lib/mpvpaper-engine/mpvpaper-engine.py', 'print("engine v2")\n', 0o755)
         self.write(self.home, '.local/bin/mpvpaper-engine', '#!/bin/sh\n', 0o755)
         state = self.write(self.home, '.config/mpvpaper-engine/config.json', '{"outputs":{"DP-1":{"wallpaper":"personal.mp4"}}}')
@@ -320,7 +364,7 @@ class UpdateSystemTests(unittest.TestCase):
         trace = self.fake_systemd()
         production = json.loads((ROOT / 'manifests/update-files.json').read_text())
         self.write(self.upstream, 'manifests/update-files.json', json.dumps(production))
-        self.write(self.upstream, 'config/mpvpaper-engine/mpvpaper-engine.py', 'print("engine")\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.py', 'print("engine")\n')
         self.publish()
         self.update()
         self.assertFalse((self.home / '.local/lib/mpvpaper-engine').exists())

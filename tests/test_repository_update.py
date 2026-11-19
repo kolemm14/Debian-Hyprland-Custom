@@ -86,7 +86,7 @@ class RepositoryUpdateTests(unittest.TestCase):
         self.assertEqual(self.run_update('--unknown').returncode, 2)
         self.assertEqual(self.git('remote', 'get-url', 'origin'), old)
 
-    def test_real_pull_fast_forwards_and_refuses_divergence(self):
+    def test_updates_installed_runtime_without_rewriting_divergent_checkout(self):
         remote = self.root / 'remote.git'
         upstream = self.root / 'upstream'
         self.git('init', '--bare', str(remote))
@@ -97,6 +97,7 @@ class RepositoryUpdateTests(unittest.TestCase):
         self.git('clone', '-b', 'main', str(remote), str(upstream))
         self.git('config', 'user.name', 'Migration test', cwd=upstream)
         self.git('config', 'user.email', 'test@example.invalid', cwd=upstream)
+        runtime = self.root / 'home/.local/share/debian-hyprland-custom/runtime'
         for index in (1, 2):
             (upstream / 'version').write_text(str(index))
             self.git('add', 'version', cwd=upstream)
@@ -105,12 +106,52 @@ class RepositoryUpdateTests(unittest.TestCase):
             if index == 1:
                 result = self.run_update()
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual((self.checkout / 'version').read_text(), '1')
+                self.assertEqual((runtime / 'version').read_text(), '1')
                 (self.checkout / 'local').write_text('local changes')
                 self.git('add', 'local')
                 self.git('commit', '-m', 'local work')
             else:
                 before = self.git('rev-parse', 'HEAD')
-                self.assertNotEqual(self.run_update().returncode, 0)
+                result = self.run_update()
+                self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.git('rev-parse', 'HEAD'), before)
                 self.assertEqual((self.checkout / 'local').read_text(), 'local changes')
+                self.assertEqual((runtime / 'version').read_text(), '2')
+
+    def test_check_reports_divergent_installed_history_without_changes(self):
+        remote = self.root / 'remote.git'
+        upstream = self.root / 'upstream'
+        self.git('init', '--bare', str(remote))
+        self.git('add', '.')
+        self.git('commit', '-m', 'initial')
+        initial = self.git('rev-parse', 'HEAD')
+        self.git('remote', 'add', 'origin', str(remote))
+        self.git('push', '-u', 'origin', 'main')
+        self.git('clone', '-b', 'main', str(remote), str(upstream))
+        self.git('config', 'user.name', 'Migration test', cwd=upstream)
+        self.git('config', 'user.email', 'test@example.invalid', cwd=upstream)
+        (upstream / 'version').write_text('installed\n')
+        self.git('add', 'version', cwd=upstream)
+        self.git('commit', '-m', 'installed release', cwd=upstream)
+        self.git('push', cwd=upstream)
+        result = self.run_update()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        runtime = self.root / 'home/.local/share/debian-hyprland-custom/runtime'
+        installed_runtime = runtime.resolve()
+        installed_commit = self.git('rev-parse', 'HEAD')
+        self.git('reset', '--hard', initial, cwd=upstream)
+        (upstream / 'version').write_text('divergent release\n')
+        self.git('add', 'version', cwd=upstream)
+        self.git('commit', '-m', 'divergent release', cwd=upstream)
+        self.git('push', '--force', cwd=upstream)
+
+        result = self.run_update('--check')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Version locale en avance ou divergente', result.stdout)
+        result = self.run_update()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Historique distant divergent', result.stderr)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), installed_commit)
+        self.assertEqual(runtime.resolve(), installed_runtime)
+        self.assertEqual((runtime / 'version').read_text(), 'installed\n')

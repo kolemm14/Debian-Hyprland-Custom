@@ -10,6 +10,7 @@ typedef struct { const char *name,*title,*fallback; int chars; } CompactSpec;
 static const CompactSpec compact_specs[]={
     {"custom-debian-menu","Applications","≡",2},
     {"workspaces","Bureau actif · molette : changer de bureau","●",3},
+    {"mpris#primary","Média en cours · ouvrir Nova","♫",16},
     {"custom-media-play-pause","Lecture / pause","▶",2},
     {"clock","Date et heure · ouvrir Nova","◷",5},
     {"pulseaudio","Volume · clic et molette : commandes audio","♪",6},
@@ -31,17 +32,11 @@ static void compact_refresh(GtkWidget *button) {
     if (!source||!spec) return;
     GtkWidget *display=!strcmp(spec->name,"workspaces")?active_workspace(source):source;
     GtkWidget *label=display?find_clock(display):NULL;
-    const char *text=label?gtk_label_get_text(GTK_LABEL(label)):spec->fallback;
+    /* The compact clock is Nova's live local clock, never a copied/stale Waybar label. */
+    const char *text=!strcmp(spec->name,"clock")&&clock_text[0]?clock_text:
+        (label?gtk_label_get_text(GTK_LABEL(label)):spec->fallback);
     if (!text||!*text) text=spec->fallback;
     char *short_text=NULL;
-    if (!strcmp(spec->name,"clock")) {
-        /* Keep the actual Waybar time (including its timezone), not a second clock. */
-        for (const char *p=text;strlen(p)>=5;p++) {
-            if (g_ascii_isdigit(p[0])&&g_ascii_isdigit(p[1])&&p[2]==':'&&g_ascii_isdigit(p[3])&&g_ascii_isdigit(p[4])) {
-                short_text=g_strndup(p,5);break;
-            }
-        }
-    }
     if (!strcmp(spec->name,"workspaces")) {
         /* Workspace labels may append window icons; keep only its short name. */
         const char *end=strchr(text,' ');
@@ -135,23 +130,26 @@ static void compact_style(void) {
 static void compact_build(void) {
     compact_box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,2);compact_count=0;
     gtk_style_context_add_class(gtk_widget_get_style_context(compact_box),"nova-compact");
-    gtk_widget_set_halign(compact_box,GTK_ALIGN_CENTER);gtk_widget_set_valign(compact_box,GTK_ALIGN_CENTER);
+    gtk_widget_set_halign(compact_box,GTK_ALIGN_CENTER);gtk_widget_set_valign(compact_box,GTK_ALIGN_START);
     gtk_widget_set_margin_top(compact_box,0);
     gtk_widget_set_margin_bottom(compact_box,MAX(0,band-4));
-    gtk_widget_set_size_request(compact_box,MAX(60,notch-32),-1);
+    gtk_widget_set_size_request(compact_box,MAX(60,notch-32),band+depth-2);
     gtk_container_add(GTK_CONTAINER(mini),compact_box);
     compact_css=gtk_css_provider_new();compact_style();
     gtk_style_context_add_provider_for_screen(gtk_widget_get_screen(mini),GTK_STYLE_PROVIDER(compact_css),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION+1);
     const char *selected=g_getenv("NOVA_LIQUID_COMPACT_MODULES");
-    gchar **names=g_strsplit(selected?selected:"workspaces,clock,custom-media-play-pause",",",-1);
+    gchar **names=g_strsplit(selected?selected:"clock,mpris#primary,custom-media-play-pause",",",-1);
     for (guint n=0;names[n]&&compact_count<3;n++) for (guint k=0;k<G_N_ELEMENTS(compact_specs);k++) {
         const CompactSpec *spec=&compact_specs[k];if (strcmp(names[n],spec->name)) continue;
         GtkWidget *source=named(full,spec->name);if (!source) continue;
         GtkWidget *button=gtk_button_new();GtkWidget *label=gtk_label_new(spec->fallback);
         gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);
         gtk_label_set_max_width_chars(GTK_LABEL(label),spec->chars);
-        gtk_label_set_width_chars(GTK_LABEL(label),spec->chars);
+        if (!strcmp(spec->name,"mpris#primary")) gtk_label_set_width_chars(GTK_LABEL(label),-1);
+        else gtk_label_set_width_chars(GTK_LABEL(label),spec->chars);
+        if (!strcmp(spec->name,"mpris#primary")) gtk_widget_set_size_request(button,78,-1);
         gtk_container_add(GTK_CONTAINER(button),label);
+        if (!strcmp(spec->name,"clock")) g_signal_connect(label,"draw",G_CALLBACK(clock_label_draw),NULL);
         g_object_set_data_full(G_OBJECT(button),"nova-source",g_object_ref(source),g_object_unref);
         g_object_set_data(G_OBJECT(button),"nova-spec",(gpointer)spec);
         atk_object_set_name(gtk_widget_get_accessible(button),spec->title);

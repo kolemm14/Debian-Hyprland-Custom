@@ -59,6 +59,9 @@ DISCOVER_SOURCES = (
     ("Alpha Coders", "https://wall.alphacoders.com/"),
     ("Wallpaper MOB", "https://fr.wallpaper.mob.org/pc/"),
     ("HDQwalls", "https://hdqwalls.com/"),
+    ("MotionBGS", "https://motionbgs.com/"),
+    ("MoeWalls", "https://moewalls.com/"),
+    ("Steam Workshop", "https://steamcommunity.com/app/431960/workshop/"),
 )
 AD_DOMAINS = (
     "doubleclick.net", "googlesyndication.com", "googleadservices.com",

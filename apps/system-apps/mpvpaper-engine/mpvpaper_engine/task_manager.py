@@ -1,19 +1,22 @@
 """Asynchronous Task Manager for MPVpaper Engine.
 
-Handles background media optimization tasks (FFmpeg / Image conversion)
-with thread safety, real progress reporting, clean cancellation,
-disk space pre-checks, temporary file isolation, and strict preservation
-of original files.
+Handles background media optimization and download tasks with thread safety,
+bounded queue/worker pool, atomic persistent journal, startup reconciliation
+of interrupted jobs, real progress reporting, clean process-group cancellation,
+temporary file isolation, and strict preservation of original files.
 """
 
 from __future__ import annotations
 
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import json
+import logging
 import os
 from pathlib import Path
-import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -38,6 +41,40 @@ from .media_optimizer import (
     OptimizationError,
 )
 from .paths import EnginePaths
+
+
+LOGGER = logging.getLogger(__name__)
+JOURNAL_SCHEMA_VERSION = 1
+MAX_PERSISTED_TASKS = 50
+DEFAULT_MAX_QUEUE = 32
+ACTIVE_STATES = {"queued", "running"}
+TERMINAL_STATES = {"completed", "failed", "cancelled"}
+
+
+def terminate_process_group(process: subprocess.Popen | None, *, term_timeout: float = 1.5) -> None:
+    """Terminate a child process and its process group safely."""
+    if process is None or process.poll() is not None:
+        return
+    try:
+        pgid = os.getpgid(process.pid)
+    except OSError:
+        pgid = None
+    same_group = pgid is None or pgid == os.getpgrp()
+    try:
+        if same_group:
+            process.terminate()
+        else:
+            os.killpg(pgid, signal.SIGTERM)
+        try:
+            process.wait(timeout=term_timeout)
+        except subprocess.TimeoutExpired:
+            if same_group:
+                process.kill()
+            else:
+                os.killpg(pgid, signal.SIGKILL)
+            process.wait(timeout=1.0)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 @dataclass
@@ -77,14 +114,149 @@ class TaskRecord:
             "phase": self.phase,
         }
 
+    def to_journal_dict(self) -> dict[str, Any]:
+        payload = self.to_dict()
+        payload["temp_file"] = str(self._temp_file) if self._temp_file else None
+        return payload
+
 
 class TaskManager:
-    def __init__(self, paths: EnginePaths, max_workers: int = 2):
+    def __init__(self, paths: EnginePaths, max_workers: int = 2, max_queue: int = DEFAULT_MAX_QUEUE):
         self.paths = paths
-        self.max_workers = max_workers
+        self.max_workers = max(1, int(max_workers))
+        self.max_queue = max(1, int(max_queue))
+        self.journal_file = self.paths.data_home / "tasks.json"
         self.tasks: dict[str, TaskRecord] = {}
+        self._futures: dict[str, Future] = {}
         self._lock = threading.Lock()
-        self._semaphore = threading.Semaphore(max_workers)
+        self._persist_lock = threading.Lock()
+        self._closing = False
+        self._executor = ThreadPoolExecutor(
+            max_workers=self.max_workers,
+            thread_name_prefix="mpvpaper-task",
+        )
+        self._reconcile_on_startup()
+
+    def _safe_temp_cleanup(self, candidate: Path | None) -> None:
+        if candidate is None:
+            return
+        try:
+            resolved = candidate.resolve(strict=False)
+            temp_root = self.paths.temp_dir.resolve(strict=False)
+            is_temp_artifact = (
+                resolved.is_relative_to(temp_root)
+                or resolved.name.endswith(".part")
+                or resolved.name.endswith(".tmp")
+                or resolved.name.endswith(".ytdl")
+            )
+            if is_temp_artifact and resolved.is_file():
+                resolved.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _cleanup_orphan_temp_files(self) -> None:
+        if not self.paths.temp_dir.is_dir():
+            return
+        try:
+            for item in self.paths.temp_dir.iterdir():
+                if item.is_file() and (item.name.startswith("opt_") or item.name.endswith((".tmp", ".part", ".ytdl"))):
+                    item.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _reconcile_on_startup(self) -> None:
+        self._cleanup_orphan_temp_files()
+        if not self.journal_file.is_file():
+            return
+        try:
+            raw = self.journal_file.read_text(encoding="utf-8")
+            payload = json.loads(raw)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+            LOGGER.warning("Journal des tâches corrompu ignoré (%s): %s", self.journal_file, error)
+            return
+        if not isinstance(payload, dict) or payload.get("schema_version") != JOURNAL_SCHEMA_VERSION:
+            LOGGER.warning("Version du journal des tâches incompatible (%s)", self.journal_file)
+            return
+        entries = payload.get("tasks")
+        if not isinstance(entries, list):
+            LOGGER.warning("Contenu du journal des tâches invalide (%s)", self.journal_file)
+            return
+
+        now = datetime.now(timezone.utc).isoformat()
+        dirty = False
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            task_id = entry.get("id")
+            task_type = entry.get("type")
+            state = entry.get("state")
+            created_at = entry.get("created_at")
+            if (
+                not isinstance(task_id, str)
+                or not task_id
+                or not isinstance(task_type, str)
+                or not isinstance(state, str)
+                or not isinstance(created_at, str)
+            ):
+                continue
+            temp_raw = entry.get("temp_file")
+            temp_path = Path(temp_raw) if isinstance(temp_raw, str) and temp_raw else None
+            record = TaskRecord(
+                task_id=task_id,
+                task_type=task_type,
+                state=state if state in ACTIVE_STATES | TERMINAL_STATES else "failed",
+                progress=float(entry.get("progress") or 0.0),
+                created_at=created_at,
+                started_at=entry.get("started_at") if isinstance(entry.get("started_at"), str) else None,
+                completed_at=entry.get("completed_at") if isinstance(entry.get("completed_at"), str) else None,
+                result=entry.get("result") if isinstance(entry.get("result"), dict) else None,
+                error=entry.get("error") if isinstance(entry.get("error"), dict) else None,
+                bytes_downloaded=int(entry.get("bytes_downloaded") or 0),
+                total_bytes=int(entry.get("total_bytes") or 0),
+                phase=str(entry.get("phase") or "Terminé"),
+            )
+            if record.state in ACTIVE_STATES:
+                record.state = "failed"
+                record.phase = "Interrompue"
+                record.completed_at = now
+                record.error = {
+                    "code": "interrupted",
+                    "message": "Tâche interrompue lors d'un arrêt précédent du service.",
+                }
+                self._safe_temp_cleanup(temp_path)
+                dirty = True
+            self.tasks[task_id] = record
+        if dirty:
+            self._persist_journal()
+
+    def _snapshot_journal_records(self) -> list[dict[str, Any]]:
+        with self._lock:
+            records = sorted(self.tasks.values(), key=lambda t: t.created_at, reverse=True)
+            selected = records[:MAX_PERSISTED_TASKS]
+            return [t.to_journal_dict() for t in selected]
+
+    def _persist_journal(self) -> None:
+        snapshot = self._snapshot_journal_records()
+        payload = {
+            "schema_version": JOURNAL_SCHEMA_VERSION,
+            "tasks": snapshot,
+        }
+        with self._persist_lock:
+            try:
+                self.journal_file.parent.mkdir(parents=True, exist_ok=True)
+                temp_path = self.journal_file.with_suffix(".tmp")
+                temp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                temp_path.chmod(0o600)
+                os.replace(temp_path, self.journal_file)
+            except OSError as error:
+                LOGGER.warning("Impossible d'enregistrer le journal des tâches: %s", error)
+
+    def _ensure_capacity_locked(self) -> None:
+        if self._closing:
+            raise RPCError("service_stopping", "Le service est en cours d'arrêt.")
+        active_count = sum(1 for t in self.tasks.values() if t.state in ACTIVE_STATES)
+        if active_count >= self.max_workers + self.max_queue:
+            raise RPCError("queue_full", "La file de tâches est pleine.")
 
     def list_tasks(self, limit: int = 20) -> list[dict[str, Any]]:
         with self._lock:
@@ -99,13 +271,24 @@ class TaskManager:
             raise RPCError("task_not_found", f"Tâche inconnue : {task_id}")
         return task.to_dict()
 
+    def register_process(self, task_id: str, process: subprocess.Popen | None) -> None:
+        cancel_now = False
+        with self._lock:
+            task = self.tasks.get(task_id)
+            if not task:
+                return
+            task._process = process
+            cancel_now = task._cancel_event.is_set()
+        if cancel_now and process is not None:
+            terminate_process_group(process)
+
     def cancel_task(self, task_id: str) -> dict[str, Any]:
         with self._lock:
             task = self.tasks.get(task_id)
             if not task:
                 raise RPCError("task_not_found", f"Tâche inconnue : {task_id}")
 
-            if task.state in {"completed", "failed", "cancelled"}:
+            if task.state in TERMINAL_STATES:
                 return task.to_dict()
             if task._uncancellable:
                 return task.to_dict()
@@ -117,18 +300,14 @@ class TaskManager:
             process = task._process
             temp_file = task._temp_file
             cancel_callback = task._cancel_callback
+            future = self._futures.get(task_id)
+            snapshot = task.to_dict()
 
-        # Terminate subprocess outside the main lock
-        if process is not None and process.poll() is None:
-            try:
-                process.terminate()
-                try:
-                    process.wait(timeout=1.5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=1.0)
-            except OSError:
-                pass
+        if future is not None:
+            future.cancel()
+
+        # Terminate subprocess group outside the main lock
+        terminate_process_group(process)
 
         if cancel_callback is not None:
             try:
@@ -136,14 +315,9 @@ class TaskManager:
             except OSError:
                 pass
 
-        # Clean up temp file
-        if temp_file is not None and temp_file.exists():
-            try:
-                temp_file.unlink()
-            except OSError:
-                pass
-
-        return task.to_dict()
+        self._safe_temp_cleanup(temp_file)
+        self._persist_journal()
+        return snapshot
 
     def start_background(self, task_type: str,
                          worker: Callable[[TaskRecord], dict[str, Any]]) -> dict[str, str]:
@@ -157,29 +331,35 @@ class TaskManager:
             created_at=datetime.now(timezone.utc).isoformat(),
         )
         with self._lock:
+            self._ensure_capacity_locked()
             self.tasks[task_id] = task
-        thread = threading.Thread(
-            target=self._run_background,
-            args=(task, worker),
-            name=f"task-{task_type}-{task_id}",
-            daemon=True,
-        )
-        thread.start()
+            try:
+                future = self._executor.submit(self._run_background, task, worker)
+            except RuntimeError as error:
+                self.tasks.pop(task_id, None)
+                raise RPCError("service_stopping", "Le service est en cours d'arrêt.") from error
+            self._futures[task_id] = future
+        self._persist_journal()
         return {"task_id": task_id, "state": task.state}
 
     def _run_background(self, task: TaskRecord,
                         worker: Callable[[TaskRecord], dict[str, Any]]) -> None:
-        with self._semaphore:
+        try:
             with self._lock:
-                if task.state == "cancelled":
+                if task.state == "cancelled" or task._cancel_event.is_set():
+                    task.state = "cancelled"
+                    task.completed_at = task.completed_at or datetime.now(timezone.utc).isoformat()
                     return
                 task.state = "running"
                 task.phase = "Démarrage…"
                 task.started_at = datetime.now(timezone.utc).isoformat()
+            self._persist_journal()
             try:
                 result = worker(task)
                 with self._lock:
-                    if task.state == "cancelled":
+                    if task.state == "cancelled" or (not task._uncancellable and task._cancel_event.is_set()):
+                        task.state = "cancelled"
+                        task.completed_at = task.completed_at or datetime.now(timezone.utc).isoformat()
                         return
                     task.state = "completed"
                     task.phase = "Terminé"
@@ -187,6 +367,7 @@ class TaskManager:
                     task.completed_at = datetime.now(timezone.utc).isoformat()
                     task.result = result
                     task._cancel_callback = None
+                    task._process = None
             except Exception as error:
                 with self._lock:
                     if task.state == "cancelled" or task._cancel_event.is_set():
@@ -198,11 +379,16 @@ class TaskManager:
                         task.completed_at = datetime.now(timezone.utc).isoformat()
                         task.error = {"code": "task_failed", "message": str(error)}
                     task._cancel_callback = None
+                    task._process = None
+            self._persist_journal()
+        finally:
+            with self._lock:
+                self._futures.pop(task.task_id, None)
 
     def update_download_progress(self, task_id: str, downloaded: int, total: int) -> None:
         with self._lock:
             task = self.tasks.get(task_id)
-            if not task or task.state not in {"queued", "running"}:
+            if not task or task.state not in ACTIVE_STATES:
                 return
             task.bytes_downloaded = max(0, int(downloaded))
             task.total_bytes = max(0, int(total))
@@ -212,7 +398,7 @@ class TaskManager:
     def set_phase(self, task_id: str, phase: str) -> None:
         with self._lock:
             task = self.tasks.get(task_id)
-            if task and task.state in {"queued", "running"}:
+            if task and task.state in ACTIVE_STATES:
                 task.phase = str(phase)[:120]
 
     def set_cancel_callback(self, task_id: str, callback: Callable[[], None]) -> None:
@@ -237,6 +423,56 @@ class TaskManager:
             task._uncancellable = True
             task._cancel_callback = None
             return True
+
+    def shutdown(self, timeout: float = 5.0) -> None:
+        """Cancel pending/running tasks, stop subprocess groups, and close the worker pool."""
+        with self._lock:
+            self._closing = True
+            active_ids = [
+                tid for tid, t in self.tasks.items() if t.state in ACTIVE_STATES
+            ]
+            uncancellable_futures = [
+                self._futures[tid]
+                for tid in active_ids
+                if tid in self._futures and self.tasks[tid]._uncancellable
+            ]
+
+        # Give committing tasks a short grace window before forcing cancellation.
+        deadline = time.monotonic() + max(0.2, float(timeout))
+        for future in uncancellable_futures:
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                try:
+                    future.result(timeout=min(1.5, remaining))
+                except Exception:
+                    pass
+
+        for tid in active_ids:
+            try:
+                self.cancel_task(tid)
+            except RPCError:
+                pass
+
+        with self._lock:
+            remaining_futures = list(self._futures.values())
+            remaining_processes = [
+                t._process for t in self.tasks.values() if t._process is not None
+            ]
+
+        self._executor.shutdown(wait=False, cancel_futures=True)
+        for future in remaining_futures:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                future.result(timeout=remaining)
+            except Exception:
+                pass
+
+        for proc in remaining_processes:
+            terminate_process_group(proc, term_timeout=0.5)
+
+        self._persist_journal()
 
     def estimate(self, params: dict[str, Any]) -> dict[str, Any]:
         file_path = params.get("file_path")
@@ -343,17 +579,24 @@ class TaskManager:
         )
 
         with self._lock:
+            self._ensure_capacity_locked()
             self.tasks[task_id] = record
+            try:
+                future = self._executor.submit(
+                    self._run_optimize_worker,
+                    record,
+                    path,
+                    output_file,
+                    est_result["media_type"],
+                    params,
+                    est_result,
+                )
+            except RuntimeError as error:
+                self.tasks.pop(task_id, None)
+                raise RPCError("service_stopping", "Le service est en cours d'arrêt.") from error
+            self._futures[task_id] = future
 
-        # Dispatch background worker thread
-        thread = threading.Thread(
-            target=self._run_optimize_worker,
-            args=(record, path, output_file, est_result["media_type"], params, est),
-            name=f"task-opt-{task_id}",
-            daemon=True,
-        )
-        thread.start()
-
+        self._persist_journal()
         return {"task_id": task_id, "state": "queued", "output_path": str(output_file)}
 
     def _run_optimize_worker(
@@ -363,28 +606,32 @@ class TaskManager:
         output_path: Path,
         media_type: str,
         params: dict[str, Any],
-        est: dict[str, Any],
+        est_result: dict[str, Any],
     ) -> None:
-        with self._semaphore:
+        try:
             with self._lock:
-                if task.state == "cancelled":
+                if task.state == "cancelled" or task._cancel_event.is_set():
+                    task.state = "cancelled"
+                    task.completed_at = task.completed_at or datetime.now(timezone.utc).isoformat()
                     return
                 task.state = "running"
+                task.phase = "Optimisation…"
                 task.started_at = datetime.now(timezone.utc).isoformat()
 
             self.paths.temp_dir.mkdir(parents=True, exist_ok=True)
-            temp_file = self.paths.temp_dir / f"opt_{task.task_id}_{output_path.name}.tmp"
-            task._temp_file = temp_file
+            temp_file = self.paths.temp_dir / f"opt_{task.task_id}_{output_path.stem}.tmp{output_path.suffix}"
+            with self._lock:
+                task._temp_file = temp_file
+            self._persist_journal()
 
             try:
                 if media_type == "image":
                     self._execute_image_optimization(task, input_path, temp_file, params)
                 else:
-                    self._execute_video_optimization(task, input_path, temp_file, params, est)
+                    self._execute_video_optimization(task, input_path, temp_file, params, est_result)
 
-                if task.state == "cancelled":
-                    if temp_file.exists():
-                        temp_file.unlink()
+                if task.state == "cancelled" or task._cancel_event.is_set():
+                    self._safe_temp_cleanup(temp_file)
                     return
 
                 # Verify result
@@ -397,26 +644,34 @@ class TaskManager:
                 final_size_mb = round(output_path.stat().st_size / (1024 * 1024), 2)
                 with self._lock:
                     task.state = "completed"
+                    task.phase = "Terminé"
                     task.progress = 1.0
                     task.completed_at = datetime.now(timezone.utc).isoformat()
+                    task._process = None
+                    task._temp_file = None
                     task.result = {
                         "input_path": str(input_path),
                         "output_path": str(output_path),
                         "final_size_mb": final_size_mb,
                         "saved_size_mb": max(0.0, round(input_path.stat().st_size / (1024 * 1024) - final_size_mb, 2)),
                     }
-
             except Exception as error:
-                if temp_file.exists():
-                    try:
-                        temp_file.unlink()
-                    except OSError:
-                        pass
+                self._safe_temp_cleanup(temp_file)
                 with self._lock:
-                    if task.state != "cancelled":
+                    task._process = None
+                    task._temp_file = None
+                    if task.state == "cancelled" or task._cancel_event.is_set():
+                        task.state = "cancelled"
+                        task.completed_at = task.completed_at or datetime.now(timezone.utc).isoformat()
+                    else:
                         task.state = "failed"
+                        task.phase = "Échec"
                         task.completed_at = datetime.now(timezone.utc).isoformat()
                         task.error = {"code": "optimization_error", "message": str(error)}
+            self._persist_journal()
+        finally:
+            with self._lock:
+                self._futures.pop(task.task_id, None)
 
     def _execute_image_optimization(
         self, task: TaskRecord, input_path: Path, temp_file: Path, params: dict[str, Any]
@@ -428,7 +683,7 @@ class TaskManager:
 
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg:
-            cmd = ["ffmpeg", "-y", "-i", str(input_path)]
+            cmd = [ffmpeg, "-y", "-i", str(input_path)]
             if res:
                 cmd.extend(["-vf", f"scale={res[0]}:{res[1]}:force_original_aspect_ratio=decrease"])
             if fmt == "webp":
@@ -438,10 +693,21 @@ class TaskManager:
             cmd.append(str(temp_file))
 
             task.progress = 0.3
-            res_p = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+            )
+            self.register_process(task.task_id, proc)
+            _stdout, stderr_output = proc.communicate()
+            ret = proc.wait()
             task.progress = 0.9
-            if res_p.returncode != 0:
-                raise OptimizationError(f"Échec conversion FFmpeg image : {res_p.stderr.strip()[:200]}")
+            if task.state == "cancelled" or task._cancel_event.is_set():
+                return
+            if ret != 0:
+                raise OptimizationError(f"Échec conversion FFmpeg image : {(stderr_output or '').strip()[:200]}")
         else:
             # Fallback to PIL if ffmpeg not in path
             from PIL import Image
@@ -457,7 +723,7 @@ class TaskManager:
         input_path: Path,
         temp_file: Path,
         params: dict[str, Any],
-        est: dict[str, Any],
+        est_result: dict[str, Any],
     ) -> None:
         cfg = VideoOptimizationConfig(
             resolution=params.get("resolution", DEFAULT_INITIAL_RESOLUTION),
@@ -469,8 +735,7 @@ class TaskManager:
         )
 
         base_cmd = build_ffmpeg_video_command(str(input_path), str(temp_file), cfg)
-        # Add real progress reporting
-        # insert progress flags after -i <input>
+        # Add real progress reporting after -i <input>
         idx = base_cmd.index(str(input_path)) + 1
         cmd = base_cmd[:idx] + ["-progress", "pipe:1", "-nostats"] + base_cmd[idx:]
 
@@ -480,33 +745,42 @@ class TaskManager:
             stderr=subprocess.PIPE,
             text=True,
             bufsize=1,
+            start_new_session=True,
         )
-        task._process = proc
+        self.register_process(task.task_id, proc)
 
-        total_duration = est.get("metadata", {}).get("duration") or 30.0
+        total_duration = est_result.get("metadata", {}).get("duration") or 30.0
+        stderr_lines: list[str] = []
+
+        def _drain_stderr() -> None:
+            if proc.stderr:
+                stderr_lines.append(proc.stderr.read())
+
+        stderr_thread = threading.Thread(target=_drain_stderr, name=f"ffmpeg-err-{task.task_id}", daemon=True)
+        stderr_thread.start()
 
         # Read progress output lines
         if proc.stdout:
             for line in proc.stdout:
-                if task.state == "cancelled":
+                if task.state == "cancelled" or task._cancel_event.is_set():
                     break
                 line = line.strip()
                 if line.startswith("out_time_us="):
                     try:
-                        us = int(line.split("=")[1])
+                        us = int(line.split("=", 1)[1])
                         curr_sec = us / 1_000_000.0
-                        ratio = min(0.98, curr_sec / max(1.0, total_duration))
+                        ratio = min(0.98, max(0.0, curr_sec / max(1.0, total_duration)))
                         task.progress = ratio
                     except (ValueError, IndexError):
                         pass
 
-        stderr_output = ""
-        if proc.stderr:
-            stderr_output = proc.stderr.read()
-
+        if task.state == "cancelled" or task._cancel_event.is_set():
+            terminate_process_group(proc)
         ret = proc.wait()
-        if task.state == "cancelled":
+        stderr_thread.join(timeout=1.0)
+        if task.state == "cancelled" or task._cancel_event.is_set():
             return
 
+        stderr_output = "".join(stderr_lines)
         if ret != 0:
             raise OptimizationError(f"Erreur FFmpeg ({ret}) : {stderr_output.strip()[-300:]}")

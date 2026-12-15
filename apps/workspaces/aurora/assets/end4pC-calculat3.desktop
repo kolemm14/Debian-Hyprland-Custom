@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Calculat3
+GenericName=Calculator
+Comment=A calculator with scientific, programming and unit modes
+# @DIR@ is the folder of the shell (~/.config/end4pC); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
+Exec=@DIR@/build/end4pC-calculat3
+Icon=@DIR@/assets/calculat3.svg
+Terminal=false
+Categories=Utility;Calculator;
+StartupWMClass=end4pC-calculat3
+Keywords=calculator;calculate;math;scientific;convert;

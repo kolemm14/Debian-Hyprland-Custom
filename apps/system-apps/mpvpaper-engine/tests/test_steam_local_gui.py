@@ -65,5 +65,258 @@ class SteamWaitTests(unittest.TestCase):
         self.assertEqual(self.window._steam_wait_timer, 0)
 
 
+class BrowserChallengeTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            from mpvpaper_engine.gui import EngineWindow, _load_webkit
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+        try:
+            self.webkit = _load_webkit()
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+        import mpvpaper_engine.gui as gui
+        gui.WebKit = self.webkit
+        self.addCleanup(setattr, gui, "WebKit", None)
+        self.window = SimpleNamespace(
+            _is_cloudflare_challenge=EngineWindow._is_cloudflare_challenge,
+            _is_youtube_uri=EngineWindow._is_youtube_uri,
+            browser_import_button=mock.Mock(),
+            browser_firefox_retry=mock.Mock(),
+            download_button=mock.Mock(),
+            browser_status=mock.Mock(),
+        )
+        self.window._browser_load_changed = MethodType(
+            EngineWindow._browser_load_changed, self.window
+        )
+        self.window._browser_uri_changed = MethodType(
+            EngineWindow._browser_uri_changed, self.window
+        )
+
+    def test_cloudflare_page_offers_file_import_instead_of_page_download(self):
+        webview = SimpleNamespace(
+            get_uri=lambda: "https://fr.wallpaper.mob.org/pc/",
+            get_title=lambda: "Performing security verification",
+        )
+
+        self.window._browser_load_changed(
+            webview, self.webkit.LoadEvent.FINISHED
+        )
+
+        self.window.browser_import_button.set_visible.assert_called_once_with(True)
+        self.window.browser_firefox_retry.set_visible.assert_called_once_with(False)
+        self.window.download_button.set_sensitive.assert_called_once_with(False)
+        self.assertIn(
+            "cookies ne sont pas partagés",
+            self.window.browser_status.set_text.call_args.args[0],
+        )
+
+    def test_youtube_disables_download_but_explains_local_import(self):
+        webview = SimpleNamespace(
+            get_uri=lambda: "https://www.youtube.com/watch?v=example",
+            get_title=lambda: "Wallpaper video",
+        )
+
+        self.window._browser_load_changed(
+            webview, self.webkit.LoadEvent.FINISHED
+        )
+
+        self.window.download_button.set_sensitive.assert_called_once_with(False)
+        self.window.browser_import_button.set_visible.assert_called_once_with(True)
+        status = self.window.browser_status.set_text.call_args.args[0]
+        self.assertIn("Téléchargement direct YouTube désactivé", status)
+        self.assertIn("Importer un fichier", status)
+
+    def test_youtube_tooltip_is_not_overwritten_by_generic_download_tooltip(self):
+        self.window.discover_web = SimpleNamespace(
+            get_uri=lambda: "https://www.youtube.com/watch?v=example"
+        )
+        self.window.discover_address = mock.Mock()
+        self.window.discover_source_picker = mock.Mock()
+        self.window.discover_source_picker.get_selected.return_value = 0
+        self.window.steam_open_button = mock.Mock()
+        self.window._syncing_source_picker = False
+
+        self.window._browser_uri_changed(self.window.discover_web, None)
+
+        self.window.download_button.set_sensitive.assert_called_once_with(False)
+        self.window.download_button.set_tooltip_text.assert_called_once_with(
+            "Téléchargement direct désactivé pour YouTube."
+        )
+
+
+class BrowserDependencyTests(unittest.TestCase):
+    def test_missing_optional_webkit_does_not_prevent_browserless_app_use(self):
+        import mpvpaper_engine.gui as gui
+
+        window = SimpleNamespace(
+            _browser_initialized=False,
+            _browser_placeholder_status=mock.Mock(),
+        )
+        with mock.patch.object(gui, "WebKit", None), mock.patch.object(
+            gui, "_load_webkit", side_effect=ValueError("typelib not found")
+        ):
+            gui.EngineWindow._initialize_browser(window)
+
+        self.assertFalse(window._browser_initialized)
+        self.assertIn(
+            "WebKitGTK 6.0",
+            window._browser_placeholder_status.set_text.call_args.args[0],
+        )
+
+
+class AttributionDisplayTests(unittest.TestCase):
+    def test_missing_attribution_is_displayed_as_unknown_with_source(self):
+        from datetime import datetime, timezone
+        from mpvpaper_engine.gui import _attribution_details
+
+        item = SimpleNamespace(
+            creator=None,
+            like_count=None,
+            license=None,
+            source="discovery",
+            source_url="https://wall.example/page",
+            date_added=datetime(2026, 12, 8, tzinfo=timezone.utc),
+        )
+
+        details = _attribution_details(item)
+
+        self.assertIn("Créateur : Inconnu", details)
+        self.assertIn("J’aime à l’import : Inconnu", details)
+        self.assertIn("Source : https://wall.example/page", details)
+
+    def test_deleting_selected_item_clears_its_attribution(self):
+        import mpvpaper_engine.gui as gui
+
+        window = SimpleNamespace(
+            selected=SimpleNamespace(id=4),
+            delete_button=mock.Mock(),
+            selected_label=mock.Mock(),
+            preview=mock.Mock(),
+            media_details=mock.Mock(),
+            attribution_details=mock.Mock(),
+            runtime_details=mock.Mock(),
+        )
+
+        gui.EngineWindow._deleted(window, 4)
+
+        window.attribution_details.set_text.assert_called_once_with("")
+
+
+class WallpaperFlowBatchTests(unittest.TestCase):
+    def test_outdated_library_results_are_ignored(self):
+        import mpvpaper_engine.gui as gui
+
+        window = SimpleNamespace(
+            _library_generation=2,
+            pages=mock.Mock(),
+            _fill_flow=mock.Mock(),
+            library_flow=mock.Mock(),
+            favorite_flow=mock.Mock(),
+            type_flows={},
+            library_count=mock.Mock(),
+            _busy=mock.Mock(),
+            _failed=mock.Mock(),
+        )
+        window.pages.get_visible_child_name.return_value = "library"
+
+        self.assertFalse(
+            gui.EngineWindow._library_loaded(window, 1, ("library", []))
+        )
+        self.assertFalse(
+            gui.EngineWindow._library_failed(window, 1, RuntimeError("stale"))
+        )
+        window._fill_flow.assert_not_called()
+        window._failed.assert_not_called()
+
+    def test_large_flow_is_rendered_in_batches_and_old_batches_are_cancelled(self):
+        import mpvpaper_engine.gui as gui
+
+        class Flow:
+            def __init__(self):
+                self.children = []
+
+            def get_first_child(self):
+                return self.children[0] if self.children else None
+
+            def remove(self, child):
+                self.children.remove(child)
+
+            def append(self, child):
+                self.children.append(child)
+
+        callbacks = []
+        window = SimpleNamespace(
+            _wallpaper_render_generation=0,
+            select=mock.Mock(),
+            apply_item=mock.Mock(),
+            _context_menu=mock.Mock(),
+        )
+        flow = Flow()
+
+        with mock.patch.object(
+            gui, "WallpaperCard",
+            side_effect=lambda item, *_args: SimpleNamespace(item=item),
+        ), mock.patch.object(gui.GLib, "idle_add", side_effect=callbacks.append):
+            gui.EngineWindow._fill_flow(window, flow, list(range(60)))
+            full_render = callbacks[-1]
+            self.assertTrue(full_render())
+            self.assertEqual(len(flow.children), 24)
+            self.assertTrue(full_render())
+            self.assertEqual(len(flow.children), 48)
+            self.assertFalse(full_render())
+            self.assertEqual(len(flow.children), 60)
+
+            gui.EngineWindow._fill_flow(window, flow, list(range(30)))
+            old_batch = callbacks[-1]
+            self.assertTrue(old_batch())
+            self.assertEqual(len(flow.children), 24)
+
+            gui.EngineWindow._fill_flow(window, flow, ["latest"])
+            new_batch = callbacks[-1]
+            self.assertFalse(old_batch())
+            self.assertFalse(new_batch())
+
+        self.assertEqual([child.item for child in flow.children], ["latest"])
+
+
+class YouTubePageStateTests(unittest.TestCase):
+    def test_changing_url_clears_previous_metadata_and_permission(self):
+        try:
+            from mpvpaper_engine.gui import EngineWindow
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+
+        window = SimpleNamespace(
+            _youtube_lookup_generation=4,
+            youtube_info=SimpleNamespace(title="Old video"),
+            youtube_media_url=mock.Mock(),
+            youtube_license=mock.Mock(),
+            youtube_rights=mock.Mock(),
+            youtube_title=mock.Mock(),
+            youtube_channel=mock.Mock(),
+            youtube_duration=mock.Mock(),
+            youtube_thumbnail=mock.Mock(),
+            youtube_open_button=mock.Mock(),
+            youtube_add_button=mock.Mock(),
+            download_in_progress=False,
+        )
+        window.youtube_rights.get_active.return_value = False
+        window._youtube_update_actions = MethodType(
+            EngineWindow._youtube_update_actions, window
+        )
+
+        EngineWindow._youtube_url_changed(window, mock.Mock())
+
+        self.assertEqual(window._youtube_lookup_generation, 5)
+        self.assertIsNone(window.youtube_info)
+        window.youtube_media_url.set_text.assert_called_once_with("")
+        window.youtube_license.set_text.assert_called_once_with("")
+        window.youtube_rights.set_active.assert_called_once_with(False)
+        window.youtube_thumbnail.set_paintable.assert_called_once_with(None)
+        window.youtube_open_button.set_sensitive.assert_called_once_with(False)
+        window.youtube_add_button.set_sensitive.assert_called_once_with(False)
+
+
 if __name__ == '__main__':
     unittest.main()

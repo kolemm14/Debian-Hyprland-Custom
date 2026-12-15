@@ -5,7 +5,7 @@ from datetime import datetime
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from mpvpaper_engine.hud import normalized_hud, effective_hud, settings_from_config, preview_settings
-from mpvpaper_engine.hud_scene import geometry, logical_screen, entries, draw
+from mpvpaper_engine.hud_scene import adaptive_palette, geometry, hex_luminance, logical_screen, entries, draw
 from mpvpaper_engine.hud_positioning import Rect, safe_area
 from mpvpaper_engine.monitors import MonitorInfo
 
@@ -127,6 +127,14 @@ class HudSceneTests(unittest.TestCase):
         draw(cairo.Context(surface), {"enabled": True}, Rect(0, 0, 620, 560))
         surface.flush()
         self.assertTrue(any(surface.get_data()))
+
+    def test_adaptive_palette_switches_to_dark_text_on_bright_wallpaper(self):
+        bright = adaptive_palette(None, 220.0)
+        self.assertLess(hex_luminance(bright["text"]), 60.0)
+        dark = adaptive_palette(None, 25.0)
+        self.assertGreater(hex_luminance(dark["text"]), 200.0)
+        base = {"text": "#123456", "muted": "#234567", "accent": "#345678", "lines": "#456789"}
+        self.assertEqual(adaptive_palette(base, None)["text"], "#123456")
 
 
 if __name__ == "__main__":

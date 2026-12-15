@@ -64,6 +64,28 @@ class TestSystemIntegration(unittest.TestCase):
         with self.assertRaises(UnsupportedEnvironmentError):
             adapter.apply_screensaver("/any/path")
 
+    def test_hyprland_adapter_writes_lock_and_screensaver_configs(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            wall = tmp_path / "wall.png"
+            wall.write_bytes(b"png")
+            config_dir = tmp_path / "hypr"
+            adapter = HyprlandAdapter(config_dir=config_dir)
+
+            lock_res = adapter.apply_lockscreen(str(wall))
+            self.assertTrue(lock_res["ok"])
+            self.assertTrue((config_dir / "hyprlock-mpvpaper.conf").is_file())
+            self.assertTrue((config_dir / "hyprlock.conf").is_file())
+            self.assertIn(str(wall.resolve()), (config_dir / "hyprlock-mpvpaper.conf").read_text(encoding="utf-8"))
+
+            idle_res = adapter.apply_screensaver(str(wall), idle_delay_seconds=240)
+            self.assertTrue(idle_res["ok"])
+            self.assertTrue((config_dir / "hypridle-mpvpaper.conf").is_file())
+            self.assertTrue((config_dir / "hypridle.conf").is_file())
+            self.assertTrue((config_dir / "hyprlock-screensaver-mpvpaper.conf").is_file())
+            self.assertIn("timeout = 240", (config_dir / "hypridle-mpvpaper.conf").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

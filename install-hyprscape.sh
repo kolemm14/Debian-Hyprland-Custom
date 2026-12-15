@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source_dir="$repo_dir/hyprscape"
+source_dir="$repo_dir/apps/workspaces/aurora/hyprscape"
 install_dir="$HOME/.local/lib/hyprscape"
 bin_dir="$HOME/.local/bin"
 desktop_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
@@ -60,7 +60,7 @@ EOF
             "$desktop_dir/io.github.deblestia.HyprScape.desktop"
         update-desktop-database "$desktop_dir" >/dev/null 2>&1 || true
         printf 'HyprScape installé. Lancez-le depuis le menu ou avec : hyprscape\n'
-        printf 'Pour le démarrage automatique, copiez la ligne exec-once de hyprscape/README.md.\n'
+        printf 'Pour le démarrage automatique, copiez la ligne exec-once de apps/workspaces/aurora/hyprscape/README.md.\n'
         source "$repo_dir/core/update/record.sh"
         deblestia_update_record "hyprscape"
         ;;

@@ -329,6 +329,45 @@ class PlaybackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid performance"):
             self.controller.set_performance_profile("DP-1", "turbo")
 
+    def test_gpu_zero_copy_omits_redundant_cpu_filters_in_performance_and_auto(self):
+        profile = self.controller._profile("DP-1")
+        profile["hardware_decode"] = "auto"
+        for mode in ("auto", "performance", "ultra"):
+            profile["performance_profile"] = mode
+            with mock.patch.object(
+                self.controller,
+                "_get_hardware_context",
+                return_value=mock.Mock(
+                    power_saver=False,
+                    on_battery=False,
+                    is_software_renderer=False,
+                    is_vm=False,
+                    system_profile="",
+                    cpu_count=8,
+                    ram_gib=15.0,
+                    gpu_class="integrated",
+                    total_output_pixels=2_073_600,
+                    available_hwdec=("vaapi",),
+                    media_fps=None,
+                    media_height=None,
+                ),
+            ):
+                options = self.controller._mpv_options("DP-1", profile, self.wallpaper)
+            self.assertIn("hwdec=auto-safe", options)
+            self.assertIn("vd-lavc-dr=yes", options)
+            self.assertNotIn("vf=", options)
+            self.assertNotIn("vf-add=fps=", options)
+            self.assertNotIn("vf-add=scale=", options)
+
+    def test_eco_profile_uses_auto_copy_hwdec_for_video_filters(self):
+        profile = self.controller._profile("DP-1")
+        profile["hardware_decode"] = "auto"
+        profile["performance_profile"] = "eco"
+        options = self.controller._mpv_options("DP-1", profile, self.wallpaper)
+        self.assertIn("hwdec=auto-copy", options)
+        self.assertIn("vf-add=fps=fps=24", options)
+        self.assertIn("vf-add=scale=-2:720", options)
+
 
 class FakeClock:
     def __init__(self):

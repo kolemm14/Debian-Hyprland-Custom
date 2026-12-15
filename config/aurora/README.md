@@ -1,21 +1,9 @@
-# Aurora desktop profile
+# Aurora workspace and configuration
 
-`config/aurora/` contains the Aurora-specific Hyprland, Rofi, and Waybar configuration assets. The launcher and installer entry point are `bin/aurora` and `install-aurora.sh` at the repository root. Aurora is a profile/configuration set, not a separately compiled shell binary.
+The maintained Aurora workspace shell lives in [`apps/workspaces/aurora/`](../../apps/workspaces/aurora/). It contains the imported native Wayland shell, the crimson visual theme, and HyprScape as a workspace component. This directory keeps the profile manager configuration and generated Hyprland/Waybar integration assets.
 
-## Features and architecture
+## Install and compatibility
 
-The profile composes existing Hyprland and Waybar configuration with Aurora assets. File locations are `hypr/`, `rofi/`, and `waybar/` under this folder. No verified Aurora screenshot is currently linked from this directory.
+From the repository root, `./install-aurora.sh build` builds the shell without changing system packages. `./install-aurora.sh check` verifies the native build dependencies and the required Hyprland version. `./install-aurora.sh install` builds and installs the profile and shell integration only when Hyprland 0.55 or newer is available. HyprScape remains optional and has its own compatibility entry point, `./install-hyprscape.sh check|install`.
 
-## Requirements and compatibility
-
-The installer check in `install-aurora.sh check` is authoritative for required tools. Runtime use depends on the configured Hyprland and Waybar environment; Debian 13 with Hyprland is the project target. Optional tools are not required merely to copy the profile.
-
-## Install, configure, update, and remove
-
-From the repository root run `./install-aurora.sh check` followed by `./install-aurora.sh install`. Use `aurora` to access the installed profile command when it is on `PATH`; inspect `install-aurora.sh` for the supported action list. Keep local configuration changes under the user config directory backed up before updating. Use the root `./update.sh` and `./uninstall.sh` flows for repository-managed installation state.
-
-## Troubleshooting
-
-If `aurora` is not found, verify `~/.local/bin` is on `PATH` and rerun the installer check. If the visual profile is incomplete, check that Hyprland/Waybar configuration was loaded and that optional commands reported by `check` are installed only when their features are needed.
-
-General guide: [`README.md`](../../README.md).
+The profile manager writes its state under `~/.config/aurora`. Keep edits there; installer restore removes only generated Aurora launcher/config lines and leaves the profile files in place. See the [Aurora integration guide](../../apps/workspaces/aurora/AURORA.md) for build and visual details.

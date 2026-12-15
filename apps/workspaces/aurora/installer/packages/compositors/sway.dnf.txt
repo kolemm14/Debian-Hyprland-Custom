@@ -1,0 +1,5 @@
+# sway: what goes with it. Fedora has plain sway, not SwayFX: the shadow, blur and rounded-corner lines of the sway config are reported as errors by it.
+sway
+xdg-desktop-portal-wlr
+swaybg
+swayidle

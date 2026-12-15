@@ -9,8 +9,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import zipfile
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
@@ -51,6 +53,8 @@ class DownloadOutcome:
     path: Path | None
     message: str
     source: str
+    creator: str | None = None
+    like_count: int | None = None
 
 
 def _command_text(command, timeout=4):
@@ -181,9 +185,12 @@ def youtube_download_command(uri, output_template, height, *, firefox=False,
     ]
     format_selector = "/".join([*preferred_formats, fallback_format])
     command = [
-        *prefix, "--no-playlist", "--no-progress", "--continue",
-        "--concurrent-fragments", "8", "--buffer-size", "1M",
+        *prefix, "--no-playlist", "--continue",
+        "--concurrent-fragments", "4", "--buffer-size", "1M",
         "--retries", "10", "--fragment-retries", "10",
+        "--newline",
+        "--progress-template",
+        "download:__MPVPAPER_PROGRESS__%(progress.downloaded_bytes)s\t%(progress.total_bytes_estimate)s",
         "--file-access-retries", "5",
         "--retry-sleep", "http:exp=1:20",
         "--retry-sleep", "fragment:exp=1:20",
@@ -330,7 +337,8 @@ def adapt_image_to_height(path, target_height, runner=subprocess.run):
     return destination if result.returncode == 0 and destination.is_file() else path
 
 
-def adapt_video_to_height(path, target_height, runner=subprocess.run):
+def adapt_video_to_height(path, target_height, runner=subprocess.run,
+                         *, cancel_event=None, cancel_callback=None):
     """Transcode an over-height download atomically, preserving it on failure."""
     path = Path(path)
     if path.suffix.casefold() not in VIDEO_EXTENSIONS or target_height <= 0:
@@ -347,15 +355,55 @@ def adapt_video_to_height(path, target_height, runner=subprocess.run):
             suffix=".mp4", delete=False,
         ) as stream:
             temporary = Path(stream.name)
-        result = runner(
-            ["ffmpeg", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0",
-             "-map", "0:a:0?", "-vf", f"scale=-2:{target_height}",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
-             str(temporary)],
-            capture_output=True, text=True, timeout=1800, check=False,
-        )
-        if result.returncode != 0 or not temporary.is_file():
+        command = [
+            "ffmpeg", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0",
+            "-map", "0:a:0?", "-vf", f"scale=-2:{target_height}",
+            "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-crf", "20",
+            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(temporary),
+        ]
+        cancelled = False
+        if cancel_event is not None or cancel_callback is not None:
+            if cancel_event is not None and cancel_event.is_set():
+                return path
+            process = subprocess.Popen(
+                command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+
+            def terminate():
+                if process.poll() is not None:
+                    return
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    process.wait(timeout=1.5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                except OSError:
+                    pass
+
+            if cancel_callback is not None:
+                cancel_callback(terminate)
+            started = time.monotonic()
+            while process.poll() is None:
+                if cancel_event is not None and cancel_event.is_set():
+                    cancelled = True
+                    terminate()
+                    break
+                if time.monotonic() - started >= 1800:
+                    terminate()
+                    break
+                time.sleep(0.1)
+            return_code = process.wait()
+            cancelled = cancelled or bool(cancel_event and cancel_event.is_set())
+        else:
+            result = runner(command, capture_output=True, text=True, timeout=1800, check=False)
+            return_code = result.returncode
+        if cancelled or return_code != 0 or not temporary.is_file():
+            return path
+        if cancel_event is not None and cancel_event.is_set():
             return path
         _output_width, output_height = media_dimensions(temporary, runner=runner)
         if not output_height or output_height > target_height:

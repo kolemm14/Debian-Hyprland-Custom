@@ -14,20 +14,22 @@ composant ou de sa zone de configuration actuelle.
 | Custom Debian V2 Immersive | Desktop Shell | [`config/v2/`](config/v2/) | [Guide V2](config/v2/README.md) |
 | Caelestia | Desktop Shell | [`config/caelestia/`](config/caelestia/) | [Guide Caelestia](config/caelestia/README.md) |
 | Nova Shell | Desktop Shell | [`config/nova-shell/`](config/nova-shell/) | [Guide Nova Shell](config/nova-shell/README.md) |
-| HyprScape | Desktop Shell / outil Hyprland | [`hyprscape/`](hyprscape/) | [Guide HyprScape](hyprscape/README.md) |
+| Aurora | Workspace | [`apps/workspaces/aurora/`](apps/workspaces/aurora/) | [Guide d’intégration Aurora](apps/workspaces/aurora/AURORA.md) |
 | MPVpaper Engine | Application système | [`apps/system-apps/mpvpaper-engine/`](apps/system-apps/mpvpaper-engine/) | [Guide MPVpaper Engine](apps/system-apps/mpvpaper-engine/README.md) |
 | MirrorBridge | Application système | [`apps/system-apps/mirrorbridge/`](apps/system-apps/mirrorbridge/) | [Guide MirrorBridge](apps/system-apps/mirrorbridge/README.md) |
 | MPVpaper Hub | Application web | [`mpvpaper-hub/`](mpvpaper-hub/) | [Guide MPVpaper Hub](mpvpaper-hub/README.md) |
 | PeriphX | Application système | [`config/v3/`](config/v3/) | [Guide PeriphX](config/v3/README.md) |
-| Aurora | Profil de bureau | [`config/aurora/`](config/aurora/) | [Guide Aurora](config/aurora/README.md) |
+| Aurora (profil et configuration historique) | Configuration | [`config/aurora/`](config/aurora/) | [Guide de configuration](config/aurora/README.md) |
 | Custom Manager | Gestionnaire optionnel | [`manager/`](manager/) | [Guide Manager](manager/README.md) |
 
-Vue des catégories : [apps/README.md](apps/README.md). Les répertoires
-`apps/waybars/` et `apps/workspaces/` ne sont pas encore présents ; les
-composants concernés restent dans les chemins indiqués ci-dessus.
+Vue des catégories : [apps/README.md](apps/README.md). Le répertoire `apps/workspaces/aurora/` accueille maintenant la coquille Aurora.
+HyprScape fait partie d’Aurora et son code applicatif est maintenant sous
+`apps/workspaces/aurora/hyprscape/`. Le dépôt NabyScape de référence reste à son
+ancien emplacement, hors du code migré.
 
-Ce dépôt regroupe **Deblestia Bar**, **Deblestia Nova**, **Deblestia Nova Lite**,
-**Deblestia Shell**, **MPVpaper Engine**, **PeriphX** et **MirrorBridge**. Les
+Ce dépôt regroupe **Aurora**, **Deblestia Bar**, **Deblestia Nova**,
+**Deblestia Nova Lite**, **Deblestia Shell**, **MPVpaper Engine**, **PeriphX** et
+**MirrorBridge**. Les
 commandes historiques, dont Deblestia Nova 2, restent disponibles pour préserver
 les installations existantes.
 

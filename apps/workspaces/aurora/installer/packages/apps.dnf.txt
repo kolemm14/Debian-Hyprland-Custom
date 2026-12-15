@@ -1,0 +1,13 @@
+# Optional programs of the Fedora repositories (what apps.txt is for Arch). install.sh shows this list and you pick which ones to install.
+# Format: package | what it is
+kitty          | terminal (the one the config is made for)
+fish           | shell, with the config of this package
+eza            | ls with colours and icons
+btop           | resource monitor
+geany          | text editor
+easyeffects    | audio effects
+cava           | audio visualizer (the bars of the media widget)
+rofi           | menu some key binds use
+translate-shell| translator for the terminal
+flatpak        | Flatpak apps
+fprintd        | fingerprint reader: unlocks the lock screen with a finger (enroll one with `fprintd-enroll`)

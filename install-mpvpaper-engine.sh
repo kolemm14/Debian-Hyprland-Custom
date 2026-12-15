@@ -21,7 +21,7 @@ check_dependencies() {
         printf 'OPTIONNEL HUD : installer gir1.2-gtklayershell-0.1 et python3-gi-cairo\n'
     fi
     bash "$source_dir/install-hud-fonts.sh" check || true
-    for command_name in mpvpaper ffmpeg ffmpegthumbnailer ffprobe python3 systemctl systemd-run hyprctl; do
+    for command_name in ffmpeg ffmpegthumbnailer ffprobe python3 systemctl systemd-run; do
         if command -v "$command_name" >/dev/null 2>&1; then
             printf 'OK       %s\n' "$command_name"
         else
@@ -29,6 +29,21 @@ check_dependencies() {
             failed=1
         fi
     done
+    local has_video_backend=0
+    for command_name in mpvpaper mpv qdbus6 qdbus; do
+        if command -v "$command_name" >/dev/null 2>&1; then
+            printf 'OK       %s\n' "$command_name"
+            has_video_backend=1
+        fi
+    done
+    if command -v hyprctl >/dev/null 2>&1; then
+        printf 'OK       hyprctl (Hyprland)\n'
+    else
+        printf 'OPTIONNEL hyprctl absent (requis uniquement sous Hyprland)\n'
+    fi
+    if [ "$has_video_backend" -eq 0 ]; then
+        printf 'ATTENTION aucun backend vidéo détecté (mpvpaper, mpv ou qdbus6)\n' >&2
+    fi
     if command -v deno >/dev/null 2>&1 || [ -x "$HOME/.local/bin/deno" ]; then
         printf 'OK       deno (défis JavaScript YouTube)\n'
     else
@@ -40,18 +55,17 @@ check_dependencies() {
         printf 'OPTIONNEL steamcmd (sinon API Steam, contenu local ou aperçu)\n'
     fi
 
-    if python3 -c "import gi; gi.require_version('Adw', '1'); gi.require_version('Gtk', '4.0'); gi.require_version('WebKit', '6.0')" \
+    if python3 -c "import gi; gi.require_version('Adw', '1'); gi.require_version('Gtk', '4.0')" \
         2>/dev/null; then
-        printf 'OK       GTK4, Libadwaita et WebKitGTK 6.0\n'
+        printf 'OK       GTK4 et Libadwaita\n'
     else
-        printf 'MANQUANT python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 ou gir1.2-webkit-6.0\n' >&2
+        printf 'MANQUANT python3-gi, gir1.2-gtk-4.0 ou gir1.2-adw-1\n' >&2
         failed=1
     fi
-    if command -v node >/dev/null 2>&1 && node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 13) ? 0 : 1)' \
-        && { command -v pnpm >/dev/null 2>&1 || command -v corepack >/dev/null 2>&1; }; then
-        printf 'OK       Node.js et pnpm disponibles pour MPVpaper Hub\n'
+    if python3 -c "import gi; gi.require_version('WebKit', '6.0')" 2>/dev/null; then
+        printf 'OK       WebKitGTK 6.0 (navigateur intégré)\n'
     else
-        printf 'OPTIONNEL MPVpaper Hub : Node.js >= 22.13 et pnpm 11.25.0; Engine reste utilisable sans le Hub web\n'
+        printf 'OPTIONNEL WebKitGTK 6.0 absent; le navigateur intégré sera désactivé\n'
     fi
     return "$failed"
 }
@@ -118,6 +132,9 @@ install -m 0755 "$source_dir/mpvpaper-engine-toggle" "$install_dir/mpvpaper-engi
 install -m 0755 "$source_dir/mpvpaper-engine-waybar.py" "$install_dir/mpvpaper-engine-waybar.py"
 install -m 0755 "$source_dir/mpvpaper-engine-quick-menu" "$install_dir/mpvpaper-engine-quick-menu"
 install -m 0755 "$source_dir/install-hud-fonts.sh" "$install_dir/install-hud-fonts.sh"
+# The integrated React Hub is retired. The full install_dir was backed up above,
+# so remove its old bundled source, dependencies, and build output from upgrades.
+rm -rf -- "$install_dir/hub"
 mkdir -p "$install_dir/mpvpaper_engine"
 for module in "$source_dir"/mpvpaper_engine/*.py; do
     install -m 0644 "$module" "$install_dir/mpvpaper_engine/$(basename "$module")"
@@ -127,18 +144,48 @@ mkdir -p "$install_dir/mpvpaper_engine/runtimes"
 for module in "$source_dir"/mpvpaper_engine/runtimes/*.py; do
     install -m 0644 "$module" "$install_dir/mpvpaper_engine/runtimes/$(basename "$module")"
 done
-# Bundle Hub source without local dependencies and mutable build/runtime caches.
-if [ -f "$source_dir/hub/package.json" ]; then
-    mkdir -p "$install_dir/hub"
-    tar -C "$source_dir/hub" \
-        --exclude='./node_modules' --exclude='./.sites-runtime' \
-        --exclude='./.wrangler' --exclude='./.next' --exclude='./.vinext' \
-        -cf - . | tar -C "$install_dir/hub" -xf -
+# Desktop integrations (GNOME Shell extension + KDE Plasma 6 wallpaper plugin).
+if [ -d "$source_dir/integrations" ]; then
+    rm -rf -- "$install_dir/integrations"
+    cp -a "$source_dir/integrations" "$install_dir/integrations"
+    gnome_ext_src="$source_dir/integrations/gnome-shell/mpvpaper-engine-bg@kebemouhamet08.github.io"
+    gnome_ext_dst="$HOME/.local/share/gnome-shell/extensions/mpvpaper-engine-bg@kebemouhamet08.github.io"
+    if [ -d "$gnome_ext_src" ]; then
+        mkdir -p "$gnome_ext_dst"
+        cp -a "$gnome_ext_src/." "$gnome_ext_dst/"
+        if command -v gsettings >/dev/null 2>&1; then
+            gsettings set org.gnome.shell disable-user-extensions false >/dev/null 2>&1 || true
+            python3 -c '
+import ast, subprocess
+uuid = "mpvpaper-engine-bg@kebemouhamet08.github.io"
+raw = subprocess.check_output(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], text=True).strip()
+if raw.startswith("@as "):
+    raw = raw[4:]
+items = list(ast.literal_eval(raw)) if raw else []
+if uuid not in items:
+    items.append(uuid)
+    subprocess.run(["gsettings", "set", "org.gnome.shell", "enabled-extensions", str(items)], check=False)
+' >/dev/null 2>&1 || true
+        fi
+        if command -v gnome-extensions >/dev/null 2>&1; then
+            gnome-extensions enable mpvpaper-engine-bg@kebemouhamet08.github.io >/dev/null 2>&1 || true
+        fi
+    fi
+    plasma_src="$source_dir/integrations/plasma/io.github.kebemouhamet08.mpvpaper"
+    plasma_dst="$HOME/.local/share/plasma/wallpapers/io.github.kebemouhamet08.mpvpaper"
+    if [ -d "$plasma_src" ]; then
+        mkdir -p "$plasma_dst"
+        cp -a "$plasma_src/." "$plasma_dst/"
+    fi
 fi
 install -m 0755 "$source_dir/install-sddm-background.sh" "$install_dir/install-sddm-background.sh"
 install -m 0644 "$source_dir/sddm-background.patch" "$install_dir/sddm-background.patch"
-install -m 0644 "$source_dir/io.github.kebemouhamet08.MPVpaperEngine.desktop" \
-    "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.desktop"
+sed \
+    -e "s|^Exec=mpvpaper-engine$|Exec=\"$bin_dir/mpvpaper-engine\"|" \
+    -e "s|^Exec=mpvpaper-engine --colors$|Exec=\"$bin_dir/mpvpaper-engine\" --colors|" \
+    "$source_dir/io.github.kebemouhamet08.MPVpaperEngine.desktop" \
+    > "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.desktop"
+chmod 0644 "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.desktop"
 sed "s|^Exec=mpvpaper-enginectl |Exec=\"$bin_dir/mpvpaper-enginectl\" |" \
     "$source_dir/io.github.kebemouhamet08.MPVpaperEngine.Hub.desktop" \
     > "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.Hub.desktop"
@@ -165,6 +212,7 @@ update-desktop-database "$desktop_dir" 2>/dev/null || true
 if [ "${MPVPAPER_ENGINE_SKIP_SYSTEMD:-0}" != 1 ]; then
     systemctl --user daemon-reload
     systemctl --user enable --now mpvpaper-engine.service >/dev/null
+    systemctl --user restart mpvpaper-engine.service >/dev/null || true
     systemctl --user disable mpvpaper-engine-prefetch.service >/dev/null 2>&1 || true
     systemctl --user enable --now mpvpaper-engine-prefetch.timer >/dev/null
     systemctl --user start --no-block mpvpaper-engine-prefetch.service || true
@@ -172,7 +220,6 @@ fi
 
 printf 'MPVpaper Engine installé. Sauvegarde : %s\n' "$backup_dir"
 printf 'Lancez-le avec : %s\n' "$bin_dir/mpvpaper-engine"
-printf 'Pour activer le Hub web : cd %s/hub && bash scripts/install-pnpm.sh && pnpm build\n' "$install_dir"
 
 mkdir -p "$(dirname "$version_file")"
 sed -n 's/^  "version": "\([^"]*\)"[,]\?$/\1/p' "$repo_dir/apps/system-apps/mpvpaper-engine/manifest.yaml" | head -n 1 >"$version_file"

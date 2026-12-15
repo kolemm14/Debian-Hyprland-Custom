@@ -3,11 +3,12 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import time
 
 from .hud import preview_settings, _palette, settings_from_config
-from .hud_scene import draw, geometry, logical_screen
+from .hud_scene import adaptive_palette, draw, geometry, logical_screen
 from .hud_positioning import Rect
 from .hud_layers import detect_layers, panel_rects, HudLayerError
 from .monitors import detect_monitors, MonitorError, MonitorInfo
@@ -32,6 +33,66 @@ def gdk_monitors(display, settings):
             x=rect.x, y=rect.y, scale=1.0,
         ))
     return result
+
+
+_LUMINANCE_CACHE: dict[tuple[str, int], float | None] = {}
+
+
+def _wallpaper_luminance(path: Path | None) -> float | None:
+    if path is None or not path.is_file():
+        return None
+    try:
+        mtime_ns = path.stat().st_mtime_ns
+    except OSError:
+        return None
+    key = (str(path), mtime_ns)
+    if key in _LUMINANCE_CACHE:
+        return _LUMINANCE_CACHE[key]
+    try:
+        res = subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-i", str(path), "-frames:v", "1",
+                "-vf", "scale=16:16", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+            ],
+            capture_output=True,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        _LUMINANCE_CACHE[key] = None
+        return None
+    raw = res.stdout
+    if res.returncode != 0 or len(raw) < 3:
+        _LUMINANCE_CACHE[key] = None
+        return None
+    pixels = len(raw) // 3
+    total = sum(
+        0.2126 * raw[i] + 0.7152 * raw[i + 1] + 0.0722 * raw[i + 2]
+        for i in range(0, pixels * 3, 3)
+    )
+    lum = total / pixels
+    if len(_LUMINANCE_CACHE) >= 64:
+        _LUMINANCE_CACHE.clear()
+    _LUMINANCE_CACHE[key] = lum
+    return lum
+
+
+def _active_wallpaper_for_output(config_home: Path, output: str) -> Path | None:
+    config_file = config_home / "config.json"
+    try:
+        data = json.loads(config_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    outputs = data.get("outputs") if isinstance(data.get("outputs"), dict) else {}
+    entry = outputs.get(output) or outputs.get("*") or {}
+    raw = entry.get("wallpaper") if isinstance(entry, dict) else None
+    if not isinstance(raw, str) or not raw:
+        selected = data.get("selected_profile") if isinstance(data.get("selected_profile"), dict) else {}
+        raw = selected.get("wallpaper")
+    if isinstance(raw, str) and raw:
+        return Path(raw)
+    return None
 
 
 def main():
@@ -111,7 +172,11 @@ def main():
                 layers = []
             last_discovery = time.monotonic()
         palette = _palette(config_home.parent / "waybar" / "panel-colors.css")
-        frame = (stamp, int(time.time() // 60), repr(monitors), repr(layers), repr(palette))
+        try:
+            config_stamp = (config_home / "config.json").stat().st_mtime_ns
+        except OSError:
+            config_stamp = 0
+        frame = (stamp, config_stamp, int(time.time() // 60), repr(monitors), repr(layers), repr(palette))
         if frame == last_frame:
             return True
         last_frame = frame
@@ -121,8 +186,14 @@ def main():
                 continue
             previews = payload.get("previews", {})
             data = preview_settings(payload.get("settings", {}), monitor.name, previews)
-            if not settings_from_config(data).enabled:
+            parsed = settings_from_config(data)
+            if not parsed.enabled:
                 continue
+            monitor_palette = (
+                adaptive_palette(palette, _wallpaper_luminance(_active_wallpaper_for_output(config_home, monitor.name)))
+                if parsed.color_mode != "custom"
+                else palette
+            )
             screen = logical_screen(monitor)
             gdk_monitor = next((display.get_monitor(index) for index in range(display.get_n_monitors())
                                 if display.get_monitor(index).get_geometry().x == screen.x
@@ -135,7 +206,7 @@ def main():
                 window = windows[monitor.name] = create_window(gdk_monitor)
             else:
                 GtkLayerShell.set_monitor(window, gdk_monitor)
-            window.hud_frame = (data, screen, panel_rects(layers, monitor.name), palette)
+            window.hud_frame = (data, screen, panel_rects(layers, monitor.name), monitor_palette)
             window.show_all()
             window.queue_draw()
         for name in set(windows) - active:

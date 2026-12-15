@@ -1,0 +1,12 @@
+# The programs of the shell that run in a window of their own (the shell itself, Settings, Tools and the lock screen are always installed).
+# install.sh shows this list and you pick which ones to build and put in the application menu (Enter = all). The choice is kept in the build
+# (meson option `apps`), so `end4pC update` builds the same ones. Format: id | name | what it is
+play3r    | Play3r         | music player: synced lyrics, queue, favorites and playlists
+fil3s     | Fil3s          | file manager (also the file picker of other programs)
+t3xt      | T3xt           | text editor with syntax highlighting
+imag3s    | Imag3s         | image viewer with annotations
+calculat3 | Calculat3      | calculator
+view3r    | View3r         | document viewer (PDF)
+vid3os    | Vid3os         | video player
+softwar3  | Softwar3       | software store (Flatpak, repositories and the AUR)
+part3d    | Disk Manag3r   | disk manager and bootable USB maker

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#D6E8D2"/>
+      <stop offset="1" stop-color="#9CC79A"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.32"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Calculat3: a rounded square with a calculator: a screen and a grid of keys, centred on the square -->
+  <rect x="8" y="10" width="112" height="112" rx="32" fill="#14301A" opacity="0.18"/>
+  <rect x="8" y="6" width="112" height="112" rx="32" fill="url(#bg)"/>
+  <rect x="8" y="6" width="112" height="112" rx="32" fill="url(#shine)"/>
+  <g fill="#1E4125">
+    <rect x="34" y="26" width="60" height="22" rx="6" opacity="0.9"/>
+    <circle cx="42" cy="62" r="6"/><circle cx="64" cy="62" r="6"/><circle cx="86" cy="62" r="6"/>
+    <circle cx="42" cy="80" r="6"/><circle cx="64" cy="80" r="6"/><circle cx="86" cy="80" r="6"/>
+    <circle cx="42" cy="98" r="6"/><circle cx="64" cy="98" r="6"/><rect x="77" y="92" width="18" height="12" rx="6" opacity="0.85"/>
+  </g>
+</svg>

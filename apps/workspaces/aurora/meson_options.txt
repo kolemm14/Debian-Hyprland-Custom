@@ -1,0 +1,8 @@
+# The separate programs of the shell that can be left out of the build (and so out of the application menu). All of them by default; the installer
+# (installer/install.sh) asks which ones you want and keeps the choice here, so `end4pC update` builds the same ones.
+#   meson configure build -Dapps=play3r,fil3s     only those two
+#   meson configure build -Dapps=                 none of them
+option('apps', type: 'array',
+  choices: ['play3r', 'fil3s', 't3xt', 'imag3s', 'calculat3', 'part3d', 'view3r', 'vid3os', 'softwar3'],
+  value: ['play3r', 'fil3s', 't3xt', 'imag3s', 'calculat3', 'part3d', 'view3r', 'vid3os', 'softwar3'],
+  description: 'Which of the separate programs of the shell to build')

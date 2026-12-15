@@ -16,10 +16,16 @@ elif command -v caelestia >/dev/null 2>&1; then
     caelestia_cli="$(command -v caelestia)"
 fi
 
-if [ -n "$caelestia_cli" ] && [ -r "$faillock_file" ] && [ -w "$faillock_file" ]; then
-    if "$caelestia_cli" shell lock lock; then
-        exit 0
-    fi
+if [ -n "$caelestia_cli" ] && [ -f /etc/pam.d/caelestia ] && [ -r "$faillock_file" ] && [ -w "$faillock_file" ]; then
+    case "$caelestia_cli" in
+        */.nix-profile/*|/nix/store/*)
+            ;;
+        *)
+            if "$caelestia_cli" shell lock lock; then
+                exit 0
+            fi
+            ;;
+    esac
 fi
 
 # Prefer Debian's packaged Hyprlock binary for the fallback. A locally

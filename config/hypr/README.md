@@ -6,14 +6,15 @@ This directory contains shared Hyprland integration and launch configuration for
 
 - **Custom Debian V2 / Caelestia**: `caelestia-v2.conf`, with the shell definition in [`config/caelestia/shell.json`](../caelestia/shell.json) and a component inventory in [`config/v2/components.tsv`](../v2/components.tsv).
 - **Nova Shell**: `deblestia-nova-shell.conf`; shell settings and compatibility patches live in [`config/nova-shell/`](../nova-shell/).
-- **HyprScape**: separate application in [`hyprscape/`](../../hyprscape/), not a Waybar profile.
+- **Aurora**: workspace shell in [`apps/workspaces/aurora/`](../../apps/workspaces/aurora/); HyprScape is an optional Aurora component in [`apps/workspaces/aurora/hyprscape/`](../../apps/workspaces/aurora/hyprscape/), not a Waybar profile.
 - Common lifecycle/keybind include: `deblestia-ui.conf`; other shared includes: `deblestia-input.conf` and `deblestia-workspaces.conf`; scripts: `scripts/`; user actions: `UserScripts/`.
+- Idle configuration: `hypridle.conf`; it warns after 9 minutes, locks after 10 minutes, and turns off the display 30 seconds after the lock screen starts.
 
 The manager stores Desktop state in `$XDG_STATE_HOME/deblestia/active_desktop`; the Waybar manager stores its own choice in `active_waybar`. Selecting `none` for the Desktop Shell remains in effect until another Desktop Shell is explicitly chosen. At session start, a selected Desktop Shell takes priority; if it is `none` or unset, only the saved Waybar profile can start. Legacy `ui-mode` is recognized for migration, not as the continuing shared state.
 
 ## Compatibility and dependencies
 
-Hyprland and `hyprctl` are required for these integrations. Custom Debian V2 additionally requires `qs` (Quickshell git) and `caelestia`; its current component requirements are recorded in [`config/v2/components.tsv`](../v2/components.tsv). Nova Shell requires `qs`, Python 3, and its upstream Quickshell configuration; its installer checks mandatory commands and reports additional module commands as optional. HyprScape requirements and installation are documented in [`hyprscape/README.md`](../../hyprscape/README.md).
+Hyprland and `hyprctl` are required for these integrations. Custom Debian V2 additionally requires `qs` (Quickshell git) and `caelestia`; its current component requirements are recorded in [`config/v2/components.tsv`](../v2/components.tsv). Nova Shell requires `qs`, Python 3, and its upstream Quickshell configuration; its installer checks mandatory commands and reports additional module commands as optional. HyprScape requirements and installation are documented in [`apps/workspaces/aurora/hyprscape/README.md`](../../apps/workspaces/aurora/hyprscape/README.md).
 
 The supported target is Debian 13 with Hyprland. Individual optional modules may require more packages; the check commands are authoritative and no unsupported desktop/compositor combination is implied.
 

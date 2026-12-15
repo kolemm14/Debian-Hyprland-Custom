@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Disk Manag3r
+GenericName=Disk partitioner
+Comment=See your disks and partitions, and make bootable USB drives
+# @DIR@ is the folder of the shell (~/.config/end4pC); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
+Exec=@DIR@/build/end4pC-part3d
+Icon=@DIR@/assets/part3d.svg
+Terminal=false
+Categories=System;Utility;
+StartupWMClass=end4pC-part3d
+Keywords=disk;partition;gparted;usb;iso;format;boot;

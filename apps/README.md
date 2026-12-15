@@ -10,7 +10,7 @@ Waybar profiles are currently in [`config/waybar/`](../config/waybar/), with pro
 
 ### Desktop Shells / Workspaces
 
-Shared Hyprland integration is currently in [`config/hypr/`](../config/hypr/), with Caelestia V2 in [`config/caelestia/`](../config/caelestia/), Custom Debian V2 metadata in [`config/v2/`](../config/v2/), and Nova Shell assets in [`config/nova-shell/`](../config/nova-shell/). Their component guides are linked from those directories. HyprScape remains in [`hyprscape/`](../hyprscape/). No `apps/workspaces/` directory exists yet.
+Aurora is being assembled in [`workspaces/aurora/`](workspaces/aurora/) around the imported native C++ shell, with a dark crimson visual direction. HyprScape is now nested under Aurora at [`workspaces/aurora/hyprscape/`](workspaces/aurora/hyprscape/); the external NabyScape reference checkout stays at its old location. Caelestia V2, Custom Debian V2, Nova Shell, and shared Hyprland configuration remain in their existing configuration paths.
 
 ### System applications
 

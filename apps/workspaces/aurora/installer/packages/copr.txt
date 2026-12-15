@@ -1,0 +1,12 @@
+# Programs that Fedora does not carry but a COPR does (what aur.txt is on Arch). Every one is optional: if one fails, the install goes on.
+# A COPR is a repository kept by one person, not by Fedora: the installer asks before it enables each one.
+# Format: owner/project|package, or owner/project|package|path:/some/path (skipped when that path is already on the machine)
+
+# the key binds of every compositor use the colour picker
+lionheartp/Hyprland|hyprpicker
+# the Bibata cursor theme
+peterwu/rendezvous|bibata-cursor-themes|path:/usr/share/icons/Bibata-Modern-Classic
+# the prompt of the fish config
+atim/starship|starship
+# video wallpaper
+sdegler/hyprland|mpvpaper

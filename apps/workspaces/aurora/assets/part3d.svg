@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#F6DDD2"/>
+      <stop offset="1" stop-color="#D98C72"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.32"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Disk Manag3r: a rounded square with a disk drawn as a ring cut into three partitions, centred on the square -->
+  <rect x="8" y="10" width="112" height="112" rx="32" fill="#2E120B" opacity="0.18"/>
+  <rect x="8" y="6" width="112" height="112" rx="32" fill="url(#bg)"/>
+  <rect x="8" y="6" width="112" height="112" rx="32" fill="url(#shine)"/>
+  <g fill="none" stroke-width="20" stroke-linecap="butt" transform="rotate(-90 64 62)">
+    <circle cx="64" cy="62" r="29" stroke="#4A1F14" stroke-dasharray="86 182" stroke-dashoffset="0"/>
+    <circle cx="64" cy="62" r="29" stroke="#A8472F" stroke-dasharray="52 182" stroke-dashoffset="-90"/>
+    <circle cx="64" cy="62" r="29" stroke="#FFF3EE" stroke-dasharray="32 182" stroke-dashoffset="-146"/>
+  </g>
+  <circle cx="64" cy="62" r="8" fill="#4A1F14"/>
+  <circle cx="64" cy="62" r="3" fill="#F6DDD2"/>
+</svg>

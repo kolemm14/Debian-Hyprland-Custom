@@ -4,12 +4,8 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import json
-import os
-import shutil
-import signal
-import socket
-import subprocess
 import threading
+import time
 from copy import deepcopy
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -17,9 +13,9 @@ from urllib.parse import urlsplit
 import gi
 
 gi.require_version("Adw", "1")
+gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "4.0")
-gi.require_version("WebKit", "6.0")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, WebKit
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 from .cache import CacheManager
 from .gui_backend import GuiBackend
@@ -28,27 +24,35 @@ from .config import HUD_DEFAULTS
 from .hud import HUD_MODELS
 from .hud_scene import draw as draw_hud
 from .hud_positioning import Rect
+from .metadata import MEDIA_EXTENSIONS
 from .hud_editor_geometry import (
     canvas_from_normalized, canvas_transform, normalized_from_canvas,
 )
 from .models import Wallpaper
 from .recommendations import Recommendation
-from .hub_runtime import (
-    available_loopback_port, hub_embedded_url, locate_hub_directory,
-    production_hub_command,
-)
+from .youtube_provider import YouTubeProvider, is_youtube_url
+from mpvpaper_download import VIDEO_EXTENSIONS
+
+
+WebKit = None
+
+
+def _load_webkit():
+    gi.require_version("WebKit", "6.0")
+    from gi.repository import WebKit as webkit
+
+    return webkit
 
 
 APP_ID = "io.github.kebemouhamet08.MPVpaperEngine.V2"
 DOWNLOAD_PROFILES = (
-    ("Auto · matériel détecté", 0, ()),
+    ("Auto · matériel détecté", 0, ("avc1",)),
     ("Eco · 720p · H.264 préféré", 720, ("avc1",)),
     ("Balanced · 720p · H.264 préféré", 720, ("avc1",)),
     ("Performance · 1080p", 1080, ("avc1",)),
     ("Ultra · 4K · AV1 / HEVC préférés", 2160, ("av01", "hev1", "hvc1", "avc1")),
 )
 DISCOVER_SOURCES = (
-    ("MPVpaper Hub (Local)", ""),
     ("WallpaperCave · Anime / Manga", "https://wallpapercave.com/categories/anime-manga"),
     ("WallpaperFlare · Personnes", "https://www.wallpaperflare.com/search?wallpaper=real+people"),
     ("TeshiiSan · YouTube", "https://www.youtube.com/@TeshiiSan"),
@@ -75,9 +79,11 @@ PAGES = (
     ("images", "Images", "image-x-generic-symbolic"),
     ("scenes", "Scènes · moteur externe", "applications-graphics-symbolic"),
     ("discover", "Découvrir", "system-search-symbolic"),
+    ("youtube", "YouTube", "media-playback-start-symbolic"),
     ("favorites", "Favoris", "emblem-favorite-symbolic"),
     ("playlists", "Playlists", "view-list-symbolic"),
     ("recent", "Récents", "document-open-recent-symbolic"),
+    ("trash", "Corbeille", "user-trash-symbolic"),
     ("monitors", "Écrans", "video-display-symbolic"),
     ("settings", "Réglages", "preferences-system-symbolic"),
     ("hud-editor", "Desktop HUD Editor", "view-fullscreen-symbolic"),
@@ -85,13 +91,15 @@ PAGES = (
 
 STYLE = """
 window.engine-window { background: #101116; color: #f5f6f8; }
+window.engine-window navigation-split-view,
+window.engine-window .sidebar-pane { background: #14161c; }
 window.engine-window headerbar { background: #17191f; color: #f5f6f8; box-shadow: none; }
 window.engine-window label { color: #f5f6f8; }
 window.engine-window .dim-label { color: #aeb3bf; }
 window.engine-window entry,
 window.engine-window searchentry,
 window.engine-window dropdown { background: #252831; color: #f5f6f8; }
-.app-sidebar { background: #14161c; border-right: 1px solid #2b2f39; }
+.app-sidebar { background: #14161c; border-right: 1px solid #2b2f39; padding: 12px 8px; }
 .navigation-sidebar { background: transparent; }
 .navigation-sidebar row { margin: 3px 2px; padding: 2px; border-radius: 8px; }
 .navigation-sidebar row:hover { background: #20232b; }
@@ -159,6 +167,36 @@ def _details(item: Wallpaper) -> str:
     return f"{resolution}{fps}{duration}"
 
 
+def _attribution_details(item: Wallpaper) -> str:
+    creator = item.creator or "Inconnu"
+    likes = (
+        f"{item.like_count:,}".replace(",", " ")
+        if item.like_count is not None else "Inconnu"
+    )
+    source = item.source_url or (
+        "Fichier local" if item.source == "local" else item.source
+    )
+    added = item.date_added.strftime("%Y-%m-%d")
+    return (
+        f"Créateur : {creator}\n"
+        f"J’aime à l’import : {likes}\n"
+        f"Licence / autorisation : {item.license or 'Inconnue'}\n"
+        f"Source : {source}\n"
+        f"Ajouté : {added}"
+    )
+
+
+def _set_scaled_picture(picture: Gtk.Picture, path: Path, width: int = 320, height: int = 180) -> None:
+    try:
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), width, height, True)
+        if pixbuf is not None:
+            picture.set_paintable(Gdk.Texture.new_for_pixbuf(pixbuf))
+            return
+    except Exception:
+        pass
+    picture.set_filename(str(path))
+
+
 class WallpaperCard(Gtk.FlowBoxChild):
     def __init__(self, item: Wallpaper, selected, activated, context):
         super().__init__()
@@ -176,7 +214,7 @@ class WallpaperCard(Gtk.FlowBoxChild):
             item.path if item.media_type.value == "image" else None
         )
         if preview:
-            picture.set_filename(str(preview))
+            _set_scaled_picture(picture, preview, 320, 180)
         picture.add_css_class("wallpaper-thumbnail")
         frame = Gtk.AspectFrame(ratio=16 / 9, obey_child=False,
                                 hexpand=True, child=picture)
@@ -216,7 +254,7 @@ class RecommendationCard(Gtk.FlowBoxChild):
                               hexpand=True, vexpand=True,
                               css_classes=["wallpaper-thumbnail"])
         if item.thumbnail.is_file():
-            picture.set_filename(str(item.thumbnail))
+            _set_scaled_picture(picture, item.thumbnail, 320, 180)
         frame = Gtk.AspectFrame(ratio=16 / 9, obey_child=False, child=picture,
                                 hexpand=True)
         frame.set_size_request(220, 124)
@@ -260,21 +298,25 @@ class EngineWindow(Adw.ApplicationWindow):
         self.download_in_progress = False
         self.download_progress_bars = []
         self.download_cancel_buttons = []
+        self._library_generation = 0
+        self._wallpaper_render_generation = 0
         self._download_cancel_event = threading.Event()
         self._download_cancel_callback = None
         self._download_is_determinate = False
         self._download_progress_source = 0
+        self._download_progress_last = (0, time.monotonic())
+        self.youtube_provider = YouTubeProvider()
+        self.youtube_info = None
+        self._youtube_lookup_generation = 0
+        self._youtube_lookup_value = None
+        self.youtube_destination = Path(self.backend.downloader.library_dir).expanduser()
         self.selected: Wallpaper | None = None
         self.cards: list[WallpaperCard] = []
         self.thumbnail_requests: set[int] = set()
         self.last_failed_download = None
-        self._hub_process: subprocess.Popen | None = None
-        self._hub_port: int | None = None
-        self._hub_starting = False
-        self._hub_start_timeout = 0
-        self._engine_service_process: subprocess.Popen | None = None
         self._adblock_ready = False
         self._pending_browser_uri: str | None = None
+        self._suspended_browser_uri: str | None = None
         self._syncing_source_picker = False
         self._steam_wait_token = None
         self._steam_wait_timer = 0
@@ -330,15 +372,17 @@ class EngineWindow(Adw.ApplicationWindow):
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.library_flow = self._grid_page("library", "Votre bibliothèque")
         self.type_flows = {
-            kind: self._grid_page(name, title)
-            for name, kind, title in (("live", "video", "Live · fonds vidéo"),
-                                      ("images", "image", "Images"),
-                                      ("scenes", "scene", "Scènes · linux-wallpaperengine requis"))
+            name: self._grid_page(name, title)
+            for name, _kind, title in (("live", "video", "Live · fonds vidéo"),
+                                       ("images", "image", "Images"),
+                                       ("scenes", "scene", "Scènes · linux-wallpaperengine requis"))
         }
         self.favorite_flow = self._grid_page("favorites", "Vos favoris")
         self.pages.add_named(self._discover_page(), "discover")
+        self.pages.add_named(self._youtube_page(), "youtube")
         self.pages.add_named(self._playlists_page(), "playlists")
         self.pages.add_named(self._recent_page(), "recent")
+        self.pages.add_named(self._trash_page(), "trash")
         self.pages.add_named(self._monitors_page(), "monitors")
         self.pages.add_named(self._settings_page(), "settings")
         self.pages.add_named(self._hud_editor_page(), "hud-editor")
@@ -378,8 +422,7 @@ class EngineWindow(Adw.ApplicationWindow):
         self.set_content(split)
 
     def _sidebar(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
-                      margin_top=12, margin_bottom=12, margin_start=8, margin_end=8)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.add_css_class("app-sidebar")
         # The supplied artwork includes an outer square margin. Crop that
         # margin in the widget and clip the artwork to its rounded tile.
@@ -459,32 +502,489 @@ class EngineWindow(Adw.ApplicationWindow):
         switcher = Gtk.StackSwitcher(stack=self.discover_stack)
         heading.append(switcher)
         outer.append(heading)
-        self._browser_placeholder = Gtk.Box()
-        self.discover_stack.add_titled(self._browser_placeholder, "browser", "MPVpaper Hub")
+        self._browser_placeholder = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=10,
+            halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER,
+        )
+        self._browser_placeholder_status = Gtk.Label(
+            label="Le navigateur démarre uniquement à la demande.",
+            css_classes=["dim-label"],
+            wrap=True,
+        )
+        self._browser_placeholder.append(self._browser_placeholder_status)
+        open_browser = Gtk.Button(
+            label="Ouvrir le navigateur intégré",
+            css_classes=["suggested-action"],
+        )
+        open_browser.connect("clicked", lambda *_: self._initialize_browser())
+        self._browser_placeholder.append(open_browser)
+        self.discover_stack.add_titled(self._browser_placeholder, "browser", "Navigateur intégré")
         self._browser_initialized = False
         self.discover_stack.add_titled(
             self._suggestions_page(), "suggestions", "Pour vous"
         )
+        # Keep WebKit and its renderer processes out of the normal browsing-free
+        # path. The browser is initialized only after an explicit tab selection.
+        self.discover_stack.set_visible_child_name("suggestions")
         self.discover_stack.connect("notify::visible-child-name", self._discover_tab_changed)
         outer.append(self.discover_stack)
         return outer
 
+    def _youtube_page(self):
+        page = self._empty_page(
+            "YouTube",
+            "Consultez les informations publiques, puis importez un fichier fourni "
+            "par le créateur ou par une source autorisée. Engine ne télécharge pas "
+            "les flux YouTube.",
+        )
+        self.youtube_url = Gtk.Entry(
+            placeholder_text="https://www.youtube.com/watch?v=…",
+            hexpand=True,
+        )
+        self.youtube_url.connect("changed", self._youtube_url_changed)
+        self.youtube_url.connect("activate", lambda *_args: self._youtube_lookup())
+        lookup_row = Gtk.Box(spacing=8)
+        lookup_row.append(self.youtube_url)
+        lookup = Gtk.Button(label="Afficher les informations")
+        lookup.connect("clicked", lambda *_args: self._youtube_lookup())
+        lookup_row.append(lookup)
+        page.append(self._settings_row("URL YouTube", lookup_row))
+
+        self.youtube_thumbnail = Gtk.Picture(
+            content_fit=Gtk.ContentFit.CONTAIN,
+            can_shrink=True,
+            height_request=190,
+            css_classes=["inspector-preview"],
+        )
+        page.append(self.youtube_thumbnail)
+        self.youtube_title = Gtk.Label(
+            label="Titre : Inconnu", xalign=0, wrap=True,
+            css_classes=["heading"],
+        )
+        self.youtube_channel = Gtk.Label(
+            label="Chaîne : Inconnue", xalign=0, wrap=True,
+            css_classes=["dim-label"],
+        )
+        self.youtube_duration = Gtk.Label(
+            label="Durée : indisponible via les métadonnées officielles",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        )
+        page.append(self.youtube_title)
+        page.append(self.youtube_channel)
+        page.append(self.youtube_duration)
+
+        source = Gtk.Box(spacing=8)
+        self.youtube_open_button = Gtk.Button(label="Ouvrir sur YouTube")
+        self.youtube_open_button.set_sensitive(False)
+        self.youtube_open_button.connect("clicked", self._youtube_open)
+        source.append(self.youtube_open_button)
+        page.append(source)
+
+        self.youtube_media_url = Gtk.Entry(
+            placeholder_text="Lien HTTPS direct du fichier vidéo fourni par le créateur",
+            hexpand=True,
+        )
+        self.youtube_media_url.connect(
+            "changed", lambda *_args: self._youtube_update_actions()
+        )
+        page.append(self._settings_row(
+            "Fichier autorisé (facultatif)", self.youtube_media_url
+        ))
+        self.youtube_license = Gtk.Entry(
+            placeholder_text="Licence ou autorisation (ex. accord du créateur)",
+            hexpand=True,
+        )
+        self.youtube_license.connect(
+            "changed", lambda *_args: self._youtube_update_actions()
+        )
+        page.append(self._settings_row("Licence / autorisation", self.youtube_license))
+        self.youtube_rights = Gtk.CheckButton(
+            label="Je confirme être autorisé à importer ce fichier et à l’utiliser."
+        )
+        self.youtube_rights.connect(
+            "toggled", lambda *_args: self._youtube_update_actions()
+        )
+        page.append(self.youtube_rights)
+
+        destination = Gtk.Box(spacing=8)
+        self.youtube_destination_label = Gtk.Label(
+            label=f"Dossier : {self.youtube_destination}",
+            xalign=0, wrap=True, hexpand=True, css_classes=["dim-label"],
+        )
+        destination.append(self.youtube_destination_label)
+        choose_destination = Gtk.Button(label="Choisir le dossier…")
+        choose_destination.connect("clicked", self._youtube_choose_destination)
+        destination.append(choose_destination)
+        page.append(destination)
+
+        self.youtube_add_button = Gtk.Button(
+            label="Télécharger / Importer",
+            css_classes=["suggested-action"],
+        )
+        self.youtube_add_button.set_sensitive(False)
+        self.youtube_add_button.connect("clicked", self._youtube_add)
+        page.append(self.youtube_add_button)
+        self.youtube_progress = Gtk.ProgressBar(
+            show_text=True, text="Téléchargement en cours…",
+            hexpand=True, visible=False, css_classes=["download-progress"],
+        )
+        page.append(self._download_progress_row(self.youtube_progress))
+        self.youtube_status = Gtk.Label(
+            label="Aucun téléchargement YouTube direct n’est proposé.",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        )
+        page.append(self.youtube_status)
+        return scrolled_window(child=page, vexpand=True,
+                               hscrollbar_policy=Gtk.PolicyType.NEVER)
+
     def _discover_tab_changed(self, stack, _property):
-        if stack.get_visible_child_name() != "browser":
-            return
         if not self._browser_initialized:
-            stack.remove(self._browser_placeholder)
-            stack.add_titled(self._browser_page(), "browser", "MPVpaper Hub")
-            self._browser_initialized = True
-            stack.set_visible_child_name("browser")
-            self._compile_adblock_filter()
-            # Start the local Worker while WebKit compiles the ad-block filter.
-            # Both cold-start tasks used to run one after the other on first Hub visit.
-            if not self._adblock_ready:
-                self.browser_status.set_text("Préparation du navigateur et du Hub…")
-                self._start_hub_background_service()
-        if not self.discover_web.get_uri() and not self._pending_browser_uri:
-            self._load_local_hub()
+            return
+        if stack.get_visible_child_name() == "browser":
+            self._start_browser()
+        else:
+            self._suspend_browser()
+
+    def _youtube_url_changed(self, _entry):
+        self._youtube_lookup_generation += 1
+        self.youtube_info = None
+        self._youtube_lookup_value = None
+        self.youtube_media_url.set_text("")
+        self.youtube_license.set_text("")
+        self.youtube_rights.set_active(False)
+        self.youtube_title.set_text("Titre : Inconnu")
+        self.youtube_channel.set_text("Chaîne : Inconnue")
+        self.youtube_duration.set_text(
+            "Durée : indisponible via les métadonnées officielles"
+        )
+        self.youtube_thumbnail.set_paintable(None)
+        self.youtube_open_button.set_sensitive(False)
+        self._youtube_update_actions()
+
+    def _youtube_lookup(self):
+        uri = self.youtube_url.get_text().strip()
+        if not uri:
+            self.youtube_status.set_text("Collez une URL YouTube.")
+            return
+        self._youtube_lookup_generation += 1
+        generation = self._youtube_lookup_generation
+        self._youtube_lookup_value = uri
+        self.youtube_status.set_text("Lecture des métadonnées publiques YouTube…")
+        self.tasks.run(
+            lambda: self.youtube_provider.fetch(uri),
+            lambda info: self._youtube_info_ready(generation, info),
+            lambda error: self._youtube_info_failed(generation, error),
+        )
+
+    def _youtube_info_ready(self, generation, info):
+        if (
+            generation != self._youtube_lookup_generation
+            or self.youtube_url.get_text().strip() != self._youtube_lookup_value
+        ):
+            return False
+        self.youtube_info = info
+        self.youtube_title.set_text(f"Titre : {info.title or 'Inconnu'}")
+        self.youtube_channel.set_text(
+            f"Chaîne : {info.channel or 'Inconnue'}"
+        )
+        self.youtube_duration.set_text(
+            "Durée : indisponible via les métadonnées officielles"
+        )
+        if info.thumbnail_data:
+            try:
+                self.youtube_thumbnail.set_paintable(
+                    Gdk.Texture.new_from_bytes(GLib.Bytes.new(info.thumbnail_data))
+                )
+            except (GLib.Error, ValueError) as error:
+                self.youtube_thumbnail.set_paintable(None)
+                info_error = f"Miniature non affichable : {error}"
+            else:
+                info_error = None
+        else:
+            self.youtube_thumbnail.set_paintable(None)
+            info_error = info.thumbnail_error
+        self.youtube_open_button.set_sensitive(True)
+        if info_error:
+            self.youtube_status.set_text(
+                f"Informations chargées. {info_error}"
+            )
+        else:
+            self.youtube_status.set_text(
+                "Informations publiques chargées. La durée et la licence ne sont "
+                "pas fournies par oEmbed."
+            )
+        self._youtube_update_actions()
+        return False
+
+    def _youtube_info_failed(self, generation, error):
+        if generation == self._youtube_lookup_generation:
+            self.youtube_status.set_text(
+                f"Informations YouTube indisponibles : {error}"
+            )
+        return False
+
+    def _youtube_open(self, _button):
+        if self.youtube_info is None:
+            return
+        try:
+            opened = Gio.AppInfo.launch_default_for_uri(
+                self.youtube_info.url, None
+            )
+            if not opened:
+                raise RuntimeError("Aucun navigateur n’a accepté l’adresse.")
+        except (GLib.Error, RuntimeError) as error:
+            self.youtube_status.set_text(
+                f"Impossible d’ouvrir YouTube : {error}"
+            )
+
+    def _youtube_update_actions(self):
+        if not hasattr(self, "youtube_add_button"):
+            return
+        enabled = (
+            self.youtube_info is not None
+            and self.youtube_rights.get_active()
+            and bool(self.youtube_license.get_text().strip())
+            and not self.download_in_progress
+        )
+        self.youtube_add_button.set_sensitive(enabled)
+
+    def _youtube_choose_destination(self, _button):
+        chooser = Gtk.FileChooserNative(
+            title="Choisir le dossier de destination",
+            transient_for=self,
+            action=Gtk.FileChooserAction.SELECT_FOLDER,
+            accept_label="Choisir",
+            cancel_label="Annuler",
+        )
+
+        def selected(dialog, response):
+            try:
+                if response != Gtk.ResponseType.ACCEPT:
+                    return
+                file = dialog.get_file()
+                path = file.get_path() if file is not None else None
+                if not path:
+                    self.youtube_status.set_text(
+                        "Impossible d’accéder au dossier sélectionné."
+                    )
+                    return
+                self.youtube_destination = Path(path).expanduser().resolve()
+                self.youtube_destination_label.set_text(
+                    f"Dossier : {self.youtube_destination}"
+                )
+            finally:
+                dialog.destroy()
+
+        chooser.connect("response", selected)
+        chooser.show()
+
+    def _youtube_add(self, _button):
+        if self.youtube_info is None:
+            self.youtube_status.set_text(
+                "Affichez d’abord les informations de la vidéo YouTube."
+            )
+            return
+        if not self.youtube_rights.get_active():
+            self.youtube_status.set_text(
+                "Confirmez votre autorisation avant d’importer un fichier."
+            )
+            return
+        license_text = self.youtube_license.get_text().strip()
+        if not license_text:
+            self.youtube_status.set_text(
+                "Indiquez la licence ou l’autorisation du créateur."
+            )
+            return
+        media_uri = self.youtube_media_url.get_text().strip()
+        if media_uri:
+            try:
+                parsed = urlsplit(media_uri)
+            except ValueError:
+                self.youtube_status.set_text("Le lien du fichier vidéo est invalide.")
+                return
+            suffix = Path(parsed.path).suffix.casefold()
+            if (
+                parsed.scheme != "https"
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or is_youtube_url(media_uri)
+                or suffix not in VIDEO_EXTENSIONS
+            ):
+                self.youtube_status.set_text(
+                    "Le lien doit être HTTPS, pointer directement vers un fichier "
+                    "vidéo fourni par le créateur et ne pas être une URL YouTube."
+                )
+                return
+            self._youtube_start_download(media_uri, suffix, license_text)
+        else:
+            self._youtube_choose_file(license_text)
+
+    def _youtube_choose_file(self, license_text):
+        chooser = Gtk.FileChooserNative(
+            title="Importer le fichier vidéo autorisé",
+            transient_for=self,
+            action=Gtk.FileChooserAction.OPEN,
+            accept_label="Importer",
+            cancel_label="Annuler",
+        )
+        video_filter = Gtk.FileFilter()
+        video_filter.set_name("Fichiers vidéo pris en charge")
+        for suffix in sorted(VIDEO_EXTENSIONS):
+            video_filter.add_pattern(f"*{suffix}")
+            video_filter.add_pattern(f"*{suffix.upper()}")
+        chooser.add_filter(video_filter)
+
+        def selected(dialog, response):
+            try:
+                if response != Gtk.ResponseType.ACCEPT:
+                    return
+                file = dialog.get_file()
+                path = file.get_path() if file is not None else None
+                if not path:
+                    self.youtube_status.set_text(
+                        "Impossible d’accéder au fichier sélectionné localement."
+                    )
+                    return
+                self.youtube_add_button.set_sensitive(False)
+                self.youtube_status.set_text(
+                    "Import du fichier vidéo autorisé dans la bibliothèque…"
+                )
+
+                def imported(item):
+                    self.youtube_status.set_text(
+                        f"Importé : {item.path.name} · licence : "
+                        f"{item.license or 'Inconnue'}"
+                    )
+                    self.select(item)
+                    self._youtube_update_actions()
+                    return False
+
+                def failed(error):
+                    self.youtube_status.set_text(f"Import impossible : {error}")
+                    self._youtube_update_actions()
+                    return False
+
+                info = self.youtube_info
+                self.tasks.run(
+                    lambda: self.backend.import_discovery_file(
+                        path, source_url=info.url, source="youtube",
+                        title=info.title, creator=info.channel,
+                        license=license_text,
+                    ),
+                    imported,
+                    failed,
+                )
+            finally:
+                dialog.destroy()
+
+        chooser.connect("response", selected)
+        chooser.show()
+
+    def _youtube_start_download(self, uri, suffix, license_text):
+        if self.download_in_progress:
+            self.youtube_status.set_text(
+                "Un seul téléchargement à la fois ; attendez la tâche en cours."
+            )
+            return
+        info = self.youtube_info
+        self.download_in_progress = True
+        self._begin_download_progress()
+        self.youtube_add_button.set_sensitive(False)
+        self.youtube_status.set_text(
+            "Téléchargement du fichier direct fourni par le créateur…"
+        )
+
+        def operation():
+            outcome = self.backend.download_discovery_page(
+                uri, info.title, 0, source="youtube",
+                source_url=info.url, creator=info.channel,
+                license=license_text, media_suffix_hint=suffix,
+                destination_dir=self.youtube_destination,
+                cancel_event=self._download_cancel_event,
+                progress_callback=lambda downloaded, total: GLib.idle_add(
+                    self._set_download_bytes, downloaded, total
+                ),
+                phase_callback=lambda phase: GLib.idle_add(
+                    self._set_download_phase, phase
+                ),
+                cancel_callback=self._set_download_cancel_callback,
+            )
+            item = (
+                self.backend.library.get_by_path(outcome.path)
+                if outcome.path is not None else None
+            )
+            return outcome, item
+
+        self.download_tasks.run(
+            operation, self._youtube_download_finished,
+            self._youtube_download_failed,
+        )
+
+    def _youtube_download_finished(self, result):
+        self.download_in_progress = False
+        self._end_download_progress()
+        outcome, item = result
+        if outcome.path is None:
+            if outcome.source == "cancelled":
+                self.youtube_status.set_text(
+                    "Téléchargement annulé. Relancez-le pour reprendre si la source "
+                    "autorise la reprise HTTP."
+                )
+            else:
+                self.youtube_status.set_text(
+                    f"Téléchargement impossible : {outcome.message}"
+                )
+        elif item is None:
+            self.youtube_status.set_text(
+                "Fichier reçu, mais il n’a pas pu être retrouvé dans la bibliothèque."
+            )
+        else:
+            self.youtube_status.set_text(
+                f"Importé : {item.path.name} · licence : "
+                f"{item.license or 'Inconnue'}"
+            )
+            self.select(item)
+        self._youtube_update_actions()
+        return False
+
+    def _youtube_download_failed(self, error):
+        self.download_in_progress = False
+        self._end_download_progress()
+        self.youtube_status.set_text(f"Téléchargement impossible : {error}")
+        self._youtube_update_actions()
+        return False
+
+    def _suspend_browser(self):
+        if not self._browser_initialized:
+            return
+        uri = self.discover_web.get_uri() or ""
+        if uri and uri != "about:blank":
+            self._suspended_browser_uri = uri
+            self.discover_web.stop_loading()
+            self.discover_web.load_uri("about:blank")
+
+    def _initialize_browser(self):
+        global WebKit
+        if self._browser_initialized:
+            return
+        if WebKit is None:
+            try:
+                WebKit = _load_webkit()
+            except (ImportError, ValueError) as error:
+                self._browser_placeholder_status.set_text(
+                    f"Navigateur indisponible (WebKitGTK 6.0) : {error}"
+                )
+                return
+        self.discover_stack.remove(self._browser_placeholder)
+        self.discover_stack.add_titled(self._browser_page(), "browser", "Navigateur intégré")
+        self._browser_initialized = True
+        self.discover_stack.set_visible_child_name("browser")
+        self._compile_adblock_filter()
+        if not self._adblock_ready:
+            self.browser_status.set_text("Préparation du navigateur intégré…")
+        else:
+            self._start_browser()
 
     def _browser_page(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -499,7 +999,7 @@ class EngineWindow(Adw.ApplicationWindow):
             button.connect("clicked", callback)
             toolbar.append(button)
         self.discover_source_picker = Gtk.DropDown.new_from_strings(
-            [label for label, _uri in DISCOVER_SOURCES]
+            ["Choisir une source…", *[label for label, _uri in DISCOVER_SOURCES]]
         )
         self.discover_source_picker.set_tooltip_text("Ouvrir une source dans le navigateur intégré")
         self.discover_source_picker.connect("notify::selected", self._browser_source_changed)
@@ -522,12 +1022,24 @@ class EngineWindow(Adw.ApplicationWindow):
         self.adblock_button.set_tooltip_text("Filtrer les domaines publicitaires dans le navigateur intégré")
         self.adblock_button.connect("toggled", self._adblock_toggled)
         actions.append(self.adblock_button)
+        self.browser_external_button = Gtk.Button(
+            label="Ouvrir dans Firefox",
+            tooltip_text="Utiliser Firefox si le site bloque le navigateur intégré (Cloudflare, connexion, vérification).",
+        )
+        self.browser_external_button.connect("clicked", self._open_in_firefox)
+        actions.append(self.browser_external_button)
         self.browser_like_button = Gtk.Button(label="♥", tooltip_text="Ajouter cette page à Pour vous")
         self.browser_like_button.connect("clicked", self._like_current_page)
         actions.append(self.browser_like_button)
         self.download_button = Gtk.Button(label="Télécharger dans la bibliothèque")
         self.download_button.connect("clicked", self._download_current_page)
         actions.append(self.download_button)
+        self.browser_import_button = Gtk.Button(
+            label="Importer un fichier", visible=False,
+            tooltip_text="Importer dans la bibliothèque un média téléchargé dans Firefox.",
+        )
+        self.browser_import_button.connect("clicked", self._import_browser_file)
+        actions.append(self.browser_import_button)
         self.steam_open_button = Gtk.Button(label="Ouvrir dans Steam", visible=False)
         self.steam_open_button.connect("clicked", self._open_steam_local)
         actions.append(self.steam_open_button)
@@ -554,7 +1066,7 @@ class EngineWindow(Adw.ApplicationWindow):
         self.download_progress_bars.append(self.browser_download_progress)
         box.append(self._download_progress_row(self.browser_download_progress))
         self.browser_status = Gtk.Label(
-            label="MPVpaper Hub démarre à l’ouverture de Découvrir.",
+            label="Navigateur intégré prêt à explorer les sources compatibles.",
             xalign=0, ellipsize=3, hexpand=True, css_classes=["dim-label"],
         )
         box.append(self.browser_status)
@@ -621,7 +1133,7 @@ class EngineWindow(Adw.ApplicationWindow):
             column_spacing=8, row_spacing=6, min_children_per_line=1,
             max_children_per_line=4, css_classes=["source-picker"],
         )
-        for label, uri in DISCOVER_SOURCES[1:]:
+        for label, uri in DISCOVER_SOURCES:
             button = Gtk.Button(label=label)
             button.connect("clicked", lambda _button, target=uri: self._open_embedded_source(target))
             source_links.append(button)
@@ -643,142 +1155,43 @@ class EngineWindow(Adw.ApplicationWindow):
         self.recommendation_sources = {}
         return box
 
-    def _is_hub_server_ready(self) -> bool:
-        if self._hub_process is None or self._hub_process.poll() is not None or not self._hub_port:
-            return False
-        try:
-            with socket.create_connection(("127.0.0.1", self._hub_port), timeout=0.2):
-                return True
-        except OSError:
-            return False
-
-    def _start_hub_background_service(self):
-        if self._hub_process is not None and self._hub_process.poll() is None:
-            return True
-
-        # Start the private Engine RPC service only when the embedded module needs it.
-        try:
-            from mpvpaper_engine.paths import EnginePaths
-            socket_path = EnginePaths.from_environment().engine_socket
-            if not socket_path.exists() or not socket_path.is_socket():
-                engine_script = Path(__file__).resolve().parent.parent / "mpvpaper-engine-service.py"
-                if engine_script.exists():
-                    self._engine_service_process = subprocess.Popen(
-                        ["python3", str(engine_script)],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        start_new_session=True,
-                    )
-        except OSError:
-            self._engine_service_process = None
-
-        hub_dir = locate_hub_directory(__file__, Path.home())
-        if not hub_dir:
-            self.browser_status.set_text("Module MPVpaper Hub absent. Engine reste disponible.")
-            return False
-
-        env = dict(os.environ)
-        node_bin_dir = str(Path.home() / ".nvm" / "versions" / "node" / "v24.21.0" / "bin")
-        if os.path.isdir(node_bin_dir) and node_bin_dir not in env.get("PATH", ""):
-            env["PATH"] = f"{node_bin_dir}:{env.get('PATH', '')}"
-        node_bin = shutil.which("node", path=env.get("PATH"))
-        if not node_bin or not (hub_dir / "node_modules").is_dir():
-            self.browser_status.set_text("Node ou les dépendances du Hub sont absents. Consultez le guide d’installation.")
-            return False
-
-        state_dir = Path(env.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "mpvpaper-engine" / "hub-state"
-        try:
-            self._hub_port = available_loopback_port()
-            env["MPVPAPER_HUB_PORT"] = str(self._hub_port)
-            state_dir.mkdir(parents=True, exist_ok=True)
-            log_path = state_dir.parent / "hub.log"
-            log_path.parent.mkdir(parents=True, exist_ok=True)
-            command = production_hub_command(hub_dir, node_bin, self._hub_port, state_dir)
-            with log_path.open("a", encoding="utf-8") as log_file:
-                self._hub_process = subprocess.Popen(
-                    command,
-                    cwd=str(hub_dir),
-                    stdout=log_file,
-                    stderr=log_file,
-                    env=env,
-                    start_new_session=True,
-                )
-            return True
-        except Exception as e:
-            self._hub_process = None
-            self._hub_port = None
-            self.browser_status.set_text(f"Démarrage de MPVpaper Hub impossible : {e}")
-            return False
-
-    def _load_local_hub(self):
-        if not self._adblock_ready:
-            return
-        if self._hub_starting:
-            return
-        if self._is_hub_server_ready():
-            self.discover_web.load_uri(hub_embedded_url(self._hub_port))
-            self.browser_status.set_text("MPVpaper Hub connecté")
-            return
-
-        self.browser_status.set_text("Démarrage local de MPVpaper Hub…")
-        if not self._start_hub_background_service():
-            return
-
-        retries = 0
-        max_retries = 40
-        self._hub_starting = True
-
-        def check_hub_ready():
-            nonlocal retries
-            retries += 1
-            if self._hub_process is None or self._hub_process.poll() is not None:
-                self._hub_starting = False
-                self._hub_start_timeout = 0
-                self.browser_status.set_text("MPVpaper Hub s’est arrêté pendant son démarrage. Consultez hub.log.")
-                return False
-            if self._is_hub_server_ready():
-                self._hub_starting = False
-                self._hub_start_timeout = 0
-                self.browser_status.set_text("MPVpaper Hub connecté")
-                self.discover_web.load_uri(hub_embedded_url(self._hub_port))
-                return False
-            if retries >= max_retries:
-                self._hub_starting = False
-                self._hub_start_timeout = 0
-                self.browser_status.set_text("Délai de démarrage du Hub dépassé. Vérifiez les dépendances Node.")
-                return False
-            dots = "." * ((retries % 4) + 1)
-            self.browser_status.set_text(f"Démarrage local de MPVpaper Hub{dots}")
-            return True
-
-        self._hub_start_timeout = GLib.timeout_add(500, check_hub_ready)
-
     def _browser_load_failed(self, webview, load_event, failing_uri, error):
-        self.browser_status.set_text(f"MPVpaper Hub n’a pas pu charger la page : {error.message}")
+        if self._is_cloudflare_challenge(webview, failing_uri):
+            self.browser_import_button.set_visible(True)
+            self.browser_firefox_retry.set_visible(False)
+            self.download_button.set_sensitive(False)
+            self.download_button.set_tooltip_text(
+                "Télécharge le média dans Firefox, puis importe le fichier ici."
+            )
+            self.browser_status.set_text(
+                "Cloudflare bloque le navigateur intégré. Termine la vérification dans Firefox, télécharge le média, puis importe-le ici ; les cookies ne sont pas partagés."
+            )
+        else:
+            self.browser_status.set_text(f"Le navigateur intégré n’a pas pu charger la page : {error.message}")
         return False
 
     def _browser_source_changed(self, dropdown, _param):
         if self._syncing_source_picker:
             return
         index = dropdown.get_selected()
-        if index < len(self.discover_sources):
-            uri = self.discover_sources[index][1]
-            if not uri:
-                self._load_local_hub()
-            else:
-                self._open_embedded_source(uri)
+        source_index = index - 1
+        if 0 <= source_index < len(self.discover_sources):
+            uri = self.discover_sources[source_index][1]
+            self._open_embedded_source(uri)
 
     def _open_embedded_source(self, uri):
         parsed = urlsplit(uri)
         if parsed.scheme != "https" or not parsed.hostname:
-            self.browser_status.set_text("Adresse de source refusée")
+            if self._browser_initialized:
+                self.browser_status.set_text("Adresse de source refusée")
             return
-        if not self._adblock_ready:
-            self._pending_browser_uri = uri
+        self._pending_browser_uri = uri
         self.discover_stack.set_visible_child_name("browser")
+        self._initialize_browser()
         if not self._adblock_ready:
             self.browser_status.set_text("Préparation du navigateur et du bloqueur…")
         elif self.discover_web.get_uri() != uri:
+            self._pending_browser_uri = None
             self.discover_web.load_uri(uri)
 
     def _browser_address_activated(self, entry):
@@ -796,34 +1209,65 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def _browser_uri_changed(self, webview, _param):
         uri = webview.get_uri() or ""
+        self.browser_import_button.set_visible(False)
         self.discover_address.set_text(uri)
         parsed_uri = urlsplit(uri)
         hostname = (parsed_uri.hostname or "").casefold()
         source_index = next((index for index, (_label, source_uri) in enumerate(DISCOVER_SOURCES)
                              if source_uri and (urlsplit(source_uri).hostname or "").casefold() == hostname), None)
-        if source_index is not None and self.discover_source_picker.get_selected() != source_index:
+        if source_index is not None and self.discover_source_picker.get_selected() != source_index + 1:
             self._syncing_source_picker = True
-            self.discover_source_picker.set_selected(source_index)
+            self.discover_source_picker.set_selected(source_index + 1)
             self._syncing_source_picker = False
-        elif parsed_uri.scheme == "http" and hostname == "127.0.0.1":
-            self._syncing_source_picker = True
-            self.discover_source_picker.set_selected(0)
-            self._syncing_source_picker = False
-        youtube = hostname == "youtube.com" or hostname.endswith(".youtube.com") or hostname in {"youtu.be", "m.youtube.com"}
-        self.download_button.set_sensitive(not youtube)
-        self.download_button.set_tooltip_text(
-            "Téléchargement depuis YouTube désactivé ; utilise les options officielles de la plateforme."
-            if youtube else "Télécharger dans la bibliothèque"
-        )
+        youtube = self._is_youtube_uri(uri)
+        self.download_button.set_sensitive(True)
         from mpvpaper_download import steam_workshop_id
         steam = bool(steam_workshop_id(webview.get_uri() or ""))
         self.steam_open_button.set_visible(steam)
         self.download_button.set_tooltip_text(
-            "Importer le projet téléchargé par Steam" if steam else "Télécharger dans la bibliothèque")
+            "Importer le projet téléchargé par Steam" if steam else
+            "Téléchargement direct désactivé pour YouTube." if youtube else
+            "Télécharger dans la bibliothèque"
+        )
 
     def _browser_load_changed(self, webview, event):
         if event == WebKit.LoadEvent.FINISHED:
-            self.browser_status.set_text(webview.get_title() or "Page chargée")
+            if self._is_cloudflare_challenge(webview, webview.get_uri() or ""):
+                self.browser_import_button.set_visible(True)
+                self.browser_firefox_retry.set_visible(False)
+                self.download_button.set_sensitive(False)
+                self.download_button.set_tooltip_text(
+                    "Télécharge le média dans Firefox, puis importe le fichier ici."
+                )
+                self.browser_status.set_text(
+                    "Cloudflare bloque le navigateur intégré. Termine la vérification dans Firefox, télécharge le média, puis importe-le ici ; les cookies ne sont pas partagés."
+                )
+            else:
+                uri = webview.get_uri() or ""
+                youtube = self._is_youtube_uri(uri)
+                self.browser_import_button.set_visible(youtube)
+                self.download_button.set_sensitive(True)
+                self.download_button.set_tooltip_text(None)
+                self.browser_status.set_text(webview.get_title() or "Page chargée")
+
+    @staticmethod
+    def _is_youtube_uri(uri):
+        hostname = (urlsplit(uri).hostname or "").casefold()
+        return (
+            hostname == "youtube.com"
+            or hostname.endswith(".youtube.com")
+            or hostname == "youtu.be"
+        )
+
+    @staticmethod
+    def _is_cloudflare_challenge(webview, uri):
+        title = (webview.get_title() or "").casefold()
+        path = urlsplit(uri).path.casefold()
+        markers = (
+            "just a moment", "checking your browser", "verify you are human",
+            "attention required", "security verification", "un instant",
+        )
+        return "/cdn-cgi/challenge-platform" in path or any(token in title for token in markers)
 
     def _browser_decide_policy(self, _webview, decision, decision_type):
         if decision_type not in {
@@ -834,6 +1278,8 @@ class EngineWindow(Adw.ApplicationWindow):
         action = decision.get_navigation_action()
         uri = action.get_request().get_uri()
         parsed = urlsplit(uri)
+        if uri == "about:blank":
+            return False
         if parsed.scheme in {"http", "https"} and parsed.hostname:
             if decision_type == WebKit.PolicyDecisionType.NAVIGATION_ACTION:
                 return False
@@ -888,8 +1334,12 @@ class EngineWindow(Adw.ApplicationWindow):
             uri = self._pending_browser_uri
             self._pending_browser_uri = None
             self.discover_web.load_uri(uri)
+        elif self._suspended_browser_uri:
+            uri = self._suspended_browser_uri
+            self._suspended_browser_uri = None
+            self.discover_web.load_uri(uri)
         elif not self.discover_web.get_uri():
-            self._load_local_hub()
+            self.browser_status.set_text("Choisissez une source ou saisissez une adresse pour charger une page.")
 
     def _adblock_toggled(self, button):
         if not hasattr(self, "web_content"):
@@ -949,12 +1399,69 @@ class EngineWindow(Adw.ApplicationWindow):
         uri = self.discover_web.get_uri()
         if not uri:
             return
-        hostname = (urlsplit(uri).hostname or "").casefold()
-        if hostname == "youtube.com" or hostname.endswith(".youtube.com") or hostname == "youtu.be":
-            self.browser_status.set_text("Pour YouTube, utilise les options officielles de téléchargement de la plateforme.")
+        if self._is_cloudflare_challenge(self.discover_web, uri):
+            self.browser_status.set_text(
+                "Cloudflare bloque cette page. Télécharge le média dans Firefox, puis importe-le ici."
+            )
             return
         title = self.discover_web.get_title() or "wallpaper"
         self._start_download(uri, title)
+
+    def _import_browser_file(self, _button):
+        chooser = Gtk.FileChooserNative(
+            title="Importer un média téléchargé dans Firefox",
+            transient_for=self,
+            action=Gtk.FileChooserAction.OPEN,
+            accept_label="Importer",
+            cancel_label="Annuler",
+        )
+        media_filter = Gtk.FileFilter()
+        media_filter.set_name("Images et vidéos prises en charge")
+        for suffix in sorted(MEDIA_EXTENSIONS):
+            media_filter.add_pattern(f"*{suffix}")
+            media_filter.add_pattern(f"*{suffix.upper()}")
+        chooser.add_filter(media_filter)
+
+        def selected(dialog, response):
+            try:
+                if response != Gtk.ResponseType.ACCEPT:
+                    return
+                file = dialog.get_file()
+                path = file.get_path() if file is not None else None
+                if not path:
+                    self.browser_status.set_text(
+                        "Impossible d’accéder au fichier sélectionné localement."
+                    )
+                    return
+                self.browser_import_button.set_sensitive(False)
+                self.browser_status.set_text("Import du média dans la bibliothèque…")
+                source_url = self.discover_web.get_uri() or None
+
+                def imported(item):
+                    self.browser_import_button.set_sensitive(True)
+                    self.browser_status.set_text(
+                        f"Ajouté à la bibliothèque : {item.path.name}"
+                    )
+                    self.reload(scan=False)
+                    return False
+
+                def failed(error):
+                    self.browser_import_button.set_sensitive(True)
+                    self.browser_status.set_text(f"Import impossible : {error}")
+                    return False
+
+                self.tasks.run(
+                    lambda: self.backend.import_discovery_file(
+                        path, source_url=source_url
+                    ),
+                    imported,
+                    failed,
+                )
+            finally:
+                dialog.destroy()
+
+        chooser.connect("response", selected)
+        chooser.show()
 
     def _download_progress_row(self, progress):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -1008,16 +1515,33 @@ class EngineWindow(Adw.ApplicationWindow):
     def _set_download_bytes(self, downloaded, total):
         if not self.download_in_progress:
             return GLib.SOURCE_REMOVE
+        now = time.monotonic()
+        previous_bytes, previous_time = self._download_progress_last
+        elapsed = max(now - previous_time, 0.001)
+        speed = max(0, downloaded - previous_bytes) / elapsed
+        self._download_progress_last = (downloaded, now)
         if total > 0:
             self._download_is_determinate = True
             if self._download_progress_source:
                 GLib.source_remove(self._download_progress_source)
                 self._download_progress_source = 0
             fraction = min(1.0, max(0.0, downloaded / total))
-            text = f"Téléchargement {round(fraction * 100)} % · {self._size_text(downloaded)} / {self._size_text(total)}"
+            text = (
+                f"Téléchargement {round(fraction * 100)} % · "
+                f"{self._size_text(downloaded)} / {self._size_text(total)} · "
+                f"{speed / (1024 * 1024):.1f} MiB/s"
+            )
             for progress in self.download_progress_bars:
                 if progress.get_visible():
                     progress.set_fraction(fraction)
+                    progress.set_text(text)
+        else:
+            text = (
+                f"Téléchargement · {self._size_text(downloaded)} · "
+                f"{speed / (1024 * 1024):.1f} MiB/s"
+            )
+            for progress in self.download_progress_bars:
+                if progress.get_visible():
                     progress.set_text(text)
         return GLib.SOURCE_REMOVE
 
@@ -1027,7 +1551,11 @@ class EngineWindow(Adw.ApplicationWindow):
         for progress in self.download_progress_bars:
             if progress.get_visible():
                 progress.set_text(phase)
-        for status in (self.browser_status, self.suggestion_status):
+        for status in (
+            getattr(self, "browser_status", None),
+            getattr(self, "suggestion_status", None),
+            getattr(self, "youtube_status", None),
+        ):
             if status:
                 status.set_text(phase)
         if phase.startswith("Ajout à la bibliothèque"):
@@ -1039,6 +1567,7 @@ class EngineWindow(Adw.ApplicationWindow):
         self._download_cancel_event = threading.Event()
         self._download_cancel_callback = None
         self._download_is_determinate = False
+        self._download_progress_last = (0, time.monotonic())
         for progress in self.download_progress_bars:
             progress.set_text("Préparation de la source…")
             progress.set_fraction(0)
@@ -1133,7 +1662,9 @@ class EngineWindow(Adw.ApplicationWindow):
         if self._steam_wait_timer:
             GLib.source_remove(self._steam_wait_timer)
             self._steam_wait_timer = 0
-        self.steam_cancel_button.set_visible(False)
+        steam_cancel_button = getattr(self, "steam_cancel_button", None)
+        if steam_cancel_button is not None:
+            steam_cancel_button.set_visible(False)
         if not silent:
             self.browser_status.set_text("Attente annulée. Le téléchargement dans Steam continue.")
 
@@ -1143,7 +1674,9 @@ class EngineWindow(Adw.ApplicationWindow):
         token = object()
         self._steam_wait_token = token
         deadline = GLib.get_monotonic_time() + 300 * 1_000_000
-        self.steam_cancel_button.set_visible(True)
+        steam_cancel_button = getattr(self, "steam_cancel_button", None)
+        if steam_cancel_button is not None:
+            steam_cancel_button.set_visible(True)
         self.browser_firefox_retry.set_visible(False)
         self.browser_status.set_text(
             f"Steam #{steam_workshop_id(uri)} : abonnez-vous et terminez le téléchargement dans Steam. Attente locale : 5 min.")
@@ -1297,10 +1830,20 @@ class EngineWindow(Adw.ApplicationWindow):
         try:
             if GLib.find_program_in_path("firefox"):
                 Gio.Subprocess.new(["firefox", uri], Gio.SubprocessFlags.NONE)
-                self.browser_status.set_text("Page envoyée à Firefox")
+                if self._is_cloudflare_challenge(self.discover_web, uri):
+                    self.browser_status.set_text(
+                        "Dans Firefox, termine la vérification, télécharge le média, puis importe le fichier ici ; les cookies ne sont pas partagés."
+                    )
+                else:
+                    self.browser_status.set_text("Page envoyée à Firefox")
             else:
                 Gio.AppInfo.launch_default_for_uri(uri, None)
-                self.browser_status.set_text("Firefox absent : navigateur par défaut utilisé")
+                if self._is_cloudflare_challenge(self.discover_web, uri):
+                    self.browser_status.set_text(
+                        "Dans le navigateur ouvert, termine la vérification, télécharge le média, puis importe le fichier ici."
+                    )
+                else:
+                    self.browser_status.set_text("Firefox absent : navigateur par défaut utilisé")
         except GLib.Error as error:
             self.browser_status.set_text(f"Ouverture impossible : {error.message}")
 
@@ -1470,6 +2013,17 @@ class EngineWindow(Adw.ApplicationWindow):
         box = self._empty_page("Récents", "Historique local par date et écran.")
         self.recent_list = Gtk.ListBox(css_classes=["boxed-list"])
         box.append(self.recent_list)
+        return scrolled_window(child=box)
+
+    def _trash_page(self):
+        box = self._empty_page("Corbeille", "Fonds supprimés de la bibliothèque. Restaurez-les pour les récupérer.")
+        refresh = Gtk.Button(label="Actualiser la corbeille", halign=Gtk.Align.START)
+        refresh.connect("clicked", lambda _button: self._refresh_trash())
+        box.append(refresh)
+        self.trash_status = Gtk.Label(label="", xalign=0, wrap=True, css_classes=["dim-label"])
+        box.append(self.trash_status)
+        self.trash_list = Gtk.ListBox(css_classes=["boxed-list"])
+        box.append(self.trash_list)
         return scrolled_window(child=box)
 
     def _monitors_page(self):
@@ -2046,8 +2600,15 @@ class EngineWindow(Adw.ApplicationWindow):
                                        css_classes=["dim-label"])
         box.append(self.selected_label)
         box.append(self.media_details)
+        self.attribution_details = Gtk.Label(
+            label="", xalign=0, wrap=True, selectable=True,
+            css_classes=["dim-label"],
+        )
+        box.append(self.attribution_details)
         self.runtime_details = Gtk.Label(label="", xalign=0, wrap=True, css_classes=["dim-label"])
         box.append(self.runtime_details)
+        self.decoding_status = Gtk.Label(label="Décodage : en attente", xalign=0, wrap=True, css_classes=["dim-label"])
+        box.append(self.decoding_status)
         import_project = Gtk.Button(label="Ajouter un projet local…")
         import_project.connect("clicked", self._choose_project)
         box.append(import_project)
@@ -2056,6 +2617,14 @@ class EngineWindow(Adw.ApplicationWindow):
         self.output_status = Gtk.Label(label="Détection des écrans…", xalign=0,
                                        wrap=True, css_classes=["dim-label"])
         box.append(self.output_status)
+        self.target_desktop = Gtk.CheckButton(label="Bureau", active=True)
+        self.target_screensaver = Gtk.CheckButton(label="Écran de veille", active=False)
+        self.target_lockscreen = Gtk.CheckButton(label="Écran de verrouillage", active=False)
+        targets_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        targets_box.append(self.target_desktop)
+        targets_box.append(self.target_screensaver)
+        targets_box.append(self.target_lockscreen)
+        box.append(self._section("Appliquer sur", targets_box))
         apply_button = Gtk.Button(label="Appliquer le fond",
                                   css_classes=["suggested-action", "pill"])
         self.apply_button = apply_button
@@ -2076,6 +2645,12 @@ class EngineWindow(Adw.ApplicationWindow):
                                         css_classes=["destructive-action"], sensitive=False)
         self.delete_button.connect("clicked", lambda _button: self._confirm_delete(self.selected))
         box.append(self.delete_button)
+        self.optimize_button = Gtk.Button(label="Optimiser en 1080p H.264", sensitive=False)
+        self.optimize_button.set_tooltip_text(
+            "Convertir une vidéo lourde (ex. 4K AV1) en 1080p H.264 décodée matériellement (VA-API) sans supprimer l’original"
+        )
+        self.optimize_button.connect("clicked", lambda _button: self._optimize_selected())
+        box.append(self.optimize_button)
         self.volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
         self.volume.set_value(0)
         self.volume.connect("change-value", self._scale_changed, "volume")
@@ -2084,9 +2659,9 @@ class EngineWindow(Adw.ApplicationWindow):
         self.speed.set_selected(2)
         self.speed.connect("notify::selected", self._speed_changed)
         box.append(self._section("Vitesse", self.speed))
-        self.mute = Gtk.Switch(active=True)
+        self.mute = Gtk.Switch(active=True, halign=Gtk.Align.START)
         self.mute.connect("notify::active", self._switch_changed, "mute")
-        self.loop = Gtk.Switch(active=True)
+        self.loop = Gtk.Switch(active=True, halign=Gtk.Align.START)
         self.loop.connect("notify::active", self._switch_changed, "loop")
         box.append(self._section("Muet", self.mute))
         box.append(self._section("Boucle", self.loop))
@@ -2129,6 +2704,8 @@ class EngineWindow(Adw.ApplicationWindow):
     def _page_selected(self, _list, row):
         if row is None:
             return
+        if row.page_name != "discover":
+            self._suspend_browser()
         self.pages.set_visible_child_name(row.page_name)
         self.search.set_visible(row.page_name in {"library", "favorites", "live", "images", "scenes"})
         self.media_filter.set_visible(row.page_name in {"library", "favorites"})
@@ -2137,15 +2714,17 @@ class EngineWindow(Adw.ApplicationWindow):
         )
         if row.page_name in {"library", "favorites", "live", "images", "scenes"}:
             self.reload(scan=False)
-        elif row.page_name == "discover" and not self.recommendations_loaded:
-            self._load_recommendations()
-            self._load_local_hub()
         elif row.page_name == "discover":
-            self._load_local_hub()
+            if self._browser_initialized and self.discover_stack.get_visible_child_name() == "browser":
+                self._start_browser()
+            if not self.recommendations_loaded:
+                self._load_recommendations()
         elif row.page_name == "playlists":
             self._refresh_playlists()
         elif row.page_name == "recent":
             self._refresh_recent()
+        elif row.page_name == "trash":
+            self._refresh_trash()
         elif row.page_name == "monitors":
             self.refresh_outputs()
         elif row.page_name == "settings":
@@ -2154,44 +2733,85 @@ class EngineWindow(Adw.ApplicationWindow):
             self._hud_editor_load(self._hud_editor_output_name())
 
     def reload(self, *, scan):
+        self._library_generation += 1
+        generation = self._library_generation
+        self._wallpaper_render_generation += 1
         query = self.search.get_text() if hasattr(self, "search") else ""
         kinds = ("all", "video", "image", "scene", "web")
         kind = kinds[self.media_filter.get_selected()] if hasattr(self, "media_filter") else "all"
+        page = self.pages.get_visible_child_name()
         self._busy("Chargement de la bibliothèque…")
         self.tasks.run(
-            lambda: self._load_library_data(scan, query, kind),
-            self._library_loaded, self._failed,
+            lambda: self._load_library_data(scan, query, kind, page),
+            lambda result: self._library_loaded(generation, result),
+            lambda error: self._library_failed(generation, error),
         )
 
-    def _load_library_data(self, scan, query, kind):
+    def _load_library_data(self, scan, query, kind, page):
         if scan:
             self.backend.refresh_library(scan=True)
-        return (self.backend.search(query, kind=kind),
-                self.backend.search(query, kind=kind, favorites=True),
-                {media: self.backend.search(query, kind=media) for media in self.type_flows})
+        if page == "favorites":
+            items = self.backend.search(query, kind=kind, favorites=True)
+        elif page in self.type_flows:
+            media_kind = {"live": "video", "images": "image", "scenes": "scene"}[page]
+            items = self.backend.search(query, kind=media_kind)
+        else:
+            page = "library"
+            items = self.backend.search(query, kind=kind)
+        return page, items
 
-    def _library_loaded(self, result):
-        items, favorites, sections = result
-        for kind, items_by_type in sections.items():
-            self._fill_flow(self.type_flows[kind], items_by_type)
-        self._fill_flow(self.library_flow, items)
-        self._fill_flow(self.favorite_flow, favorites)
-        self.library_count.set_text(f"{len(items)} média(s)")
+    def _library_loaded(self, generation, result):
+        if generation != self._library_generation:
+            return False
+        page, items = result
+        if page != self.pages.get_visible_child_name():
+            return False
+        flow = {
+            "library": self.library_flow,
+            "favorites": self.favorite_flow,
+            **self.type_flows,
+        }[page]
+        self._fill_flow(flow, items)
+        if page == "library":
+            self.library_count.set_text(f"{len(items)} média(s)")
         self._busy(f"{len(items)} wallpaper(s)")
         return False
 
+    def _library_failed(self, generation, error):
+        if generation != self._library_generation:
+            return False
+        return self._failed(error)
+
     def _fill_flow(self, flow, items):
+        self._wallpaper_render_generation += 1
+        generation = self._wallpaper_render_generation
+        position = 0
         while child := flow.get_first_child():
             flow.remove(child)
-        for item in items:
-            flow.append(WallpaperCard(item, self.select, self.apply_item, self._context_menu))
+
+        def append_batch():
+            nonlocal position
+            if generation != self._wallpaper_render_generation:
+                return False
+            stop = min(position + 24, len(items))
+            for item in items[position:stop]:
+                flow.append(
+                    WallpaperCard(item, self.select, self.apply_item, self._context_menu)
+                )
+            position = stop
+            return position < len(items)
+
+        GLib.idle_add(append_batch)
 
     def select(self, item):
         self.selected = item
         self.apply_button.set_sensitive(item.media_type.value in {"video", "image"})
         self.delete_button.set_sensitive(True)
+        if hasattr(self, "optimize_button"):
+            self.optimize_button.set_sensitive(item.media_type.value == "video")
         self.selected_label.set_text(item.title)
         self.media_details.set_text(_details(item))
+        self.attribution_details.set_text(_attribution_details(item))
         self.runtime_details.set_text("Diagnostic runtime…")
         self.tasks.run(lambda: self.backend.runtime_diagnostic(item.id),
                        lambda result: self._runtime_diagnostic_loaded(item.id, result), self._failed)
@@ -2203,7 +2823,7 @@ class EngineWindow(Adw.ApplicationWindow):
             item.path if item.media_type.value == "image" else None
         )
         if preview:
-            self.preview.set_filename(str(preview))
+            _set_scaled_picture(self.preview, preview, 640, 360)
         else:
             self.preview.set_paintable(None)
             if item.media_type.value in {"video", "image"} and item.id not in self.thumbnail_requests:
@@ -2243,20 +2863,40 @@ class EngineWindow(Adw.ApplicationWindow):
     def _thumbnail_loaded(self, item_id, path):
         self.thumbnail_requests.discard(item_id)
         if self.selected is not None and self.selected.id == item_id:
-            self.preview.set_filename(str(path))
+            _set_scaled_picture(self.preview, path, 640, 360)
         self.reload(scan=False)
         return False
 
+    def _selected_apply_targets(self):
+        targets = []
+        if getattr(self, "target_desktop", None) is None or self.target_desktop.get_active():
+            targets.append("desktop")
+        if getattr(self, "target_screensaver", None) is not None and self.target_screensaver.get_active():
+            targets.append("screensaver")
+        if getattr(self, "target_lockscreen", None) is not None and self.target_lockscreen.get_active():
+            targets.append("lockscreen")
+        return tuple(targets)
+
     def apply_item(self, item):
         self.select(item)
+        apply_targets = self._selected_apply_targets()
+        if not apply_targets:
+            self.status.set_text("Sélectionnez au moins une destination : Bureau, Veille ou Verrouillage.")
+            return
         theme_modes = ("off", "on_apply", "always")
         profiles = ("auto", "eco", "balanced", "performance", "ultra")
         output = self._output()
         theme = theme_modes[self.theme_mode.get_selected()]
         profile = profiles[self.profile.get_selected()]
         self._dispatch(
-            lambda: self.backend.apply(item.id, output, theme_mode=theme, performance_profile=profile),
+            lambda: self.backend.apply(
+                item.id, output,
+                theme_mode=theme,
+                performance_profile=profile,
+                apply_targets=apply_targets,
+            ),
             "Demande traitée — consultez les résultats par écran",
+            after=getattr(self, "_refresh_decoding_status", None),
         )
 
     def _context_menu(self, card, x, y):
@@ -2295,10 +2935,23 @@ class EngineWindow(Adw.ApplicationWindow):
         if self.selected is not None and self.selected.id == wallpaper_id:
             self.selected = None
             self.delete_button.set_sensitive(False)
+            if hasattr(self, "optimize_button"):
+                self.optimize_button.set_sensitive(False)
             self.selected_label.set_text("Sélectionnez un wallpaper")
             self.preview.set_paintable(None)
             self.media_details.set_text("")
+            self.attribution_details.set_text("")
             self.runtime_details.set_text("")
+
+    def _optimize_selected(self):
+        if not self.selected:
+            return
+        wallpaper_id = self.selected.id
+        self._dispatch(
+            lambda: self.backend.optimize_video(wallpaper_id, resolution="1080p", codec="h264"),
+            "Vidéo optimisée en 1080p H.264 ajoutée à la bibliothèque",
+            refresh=True,
+        )
 
     def _action_clicked(self, _button, action):
         if action == "apply":
@@ -2311,12 +2964,14 @@ class EngineWindow(Adw.ApplicationWindow):
         if not self.selected:
             return
         value = button.get_active()
+        button.set_label("★ Favori" if value else "☆ Favori")
         wallpaper_id = self.selected.id
         self._dispatch(lambda: self.backend.set_favorite(wallpaper_id, value),
                        "Favori enregistré", refresh=True)
 
     def _scale_changed(self, _scale, _scroll, value, action):
-        self._playback_action(action, value)
+        clamped = max(0, min(100, int(round(value)))) if action == "volume" else value
+        self._playback_action(action, clamped)
         return False
 
     def _speed_changed(self, dropdown, _param):
@@ -2331,7 +2986,7 @@ class EngineWindow(Adw.ApplicationWindow):
         self._playback_action("profile", values[dropdown.get_selected()], "Profil appliqué")
 
     def _color_changed(self, _scale, _scroll, value):
-        color = {"name": "GUI", "saturation": int(value)}
+        color = {"name": "GUI", "saturation": max(-100, min(100, int(round(value))))}
         self._playback_action("color", color, "Couleurs appliquées")
         return False
 
@@ -2344,7 +2999,26 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def _playback_action(self, action, value=None, message="Réglage appliqué"):
         output = self._output()
-        self._dispatch(lambda: self.backend.playback(action, output, value), message)
+        self._dispatch(
+            lambda: self.backend.playback(action, output, value),
+            message,
+            after=getattr(self, "_refresh_decoding_status", None),
+        )
+
+    def _refresh_decoding_status(self):
+        if not hasattr(self, "decoding_status"):
+            return
+        output = self._output()
+        self.tasks.run(
+            lambda: self.backend.decoding_status(output),
+            self._decoding_status_loaded,
+            lambda _err: False,
+        )
+
+    def _decoding_status_loaded(self, info):
+        if hasattr(self, "decoding_status") and isinstance(info, dict):
+            self.decoding_status.set_text(info.get("label") or "Décodage : inconnu")
+        return False
 
     def _output(self):
         index = self.output.get_selected()
@@ -2358,13 +3032,20 @@ class EngineWindow(Adw.ApplicationWindow):
         labels = ["Tous les écrans (*)", *(item.name for item in monitors)]
         self.output.set_model(Gtk.StringList.new(labels))
         diagnostic = getattr(self.backend, "monitor_error", None)
+        try:
+            from .system_integration import detect_environment
+            env_info = detect_environment()
+            desktop_label = f"{env_info.desktop} ({env_info.video_backend})"
+        except Exception:
+            desktop_label = "bureau"
         if diagnostic:
             status = f"Détection impossible : {diagnostic}"
         elif not monitors:
-            status = "Aucun écran Hyprland compatible détecté. Vérifiez que la session Hyprland est active."
+            status = f"Aucun écran compatible détecté sur {desktop_label}. Vérifiez la session graphique active."
         else:
-            status = f"{len(monitors)} écran(s) Hyprland détecté(s)."
+            status = f"{len(monitors)} écran(s) détecté(s) — {desktop_label}."
         self.output_status.set_text(status)
+        self._refresh_decoding_status()
         if hasattr(self, "monitor_status"):
             self.monitor_status.set_text(status)
         while child := self.monitor_list.get_first_child():
@@ -2444,6 +3125,35 @@ class EngineWindow(Adw.ApplicationWindow):
             ))
         return False
 
+    def _refresh_trash(self):
+        self.trash_status.set_text("Chargement de la corbeille…")
+        self.tasks.run(self.backend.list_trash, self._trash_loaded, self._failed)
+
+    def _trash_loaded(self, items):
+        while child := self.trash_list.get_first_child():
+            self.trash_list.remove(child)
+        if not items:
+            self.trash_status.set_text("La corbeille est vide pour vos dossiers de bibliothèque.")
+            return False
+        self.trash_status.set_text(f"{len(items)} élément(s) dans la corbeille.")
+        for entry in items:
+            row = Adw.ActionRow(
+                title=entry["title"],
+                subtitle=f"{entry['original_path']} · {entry['deletion_date']}",
+            )
+            restore = Gtk.Button(label="Restaurer", valign=Gtk.Align.CENTER, css_classes=["suggested-action"])
+            restore.connect("clicked", lambda _button, name=entry["name"]: self._restore_trash_item(name))
+            row.add_suffix(restore)
+            self.trash_list.append(row)
+        return False
+
+    def _restore_trash_item(self, trash_name):
+        self._dispatch(
+            lambda: self.backend.restore_from_trash(trash_name),
+            "Élément restauré dans la bibliothèque",
+            after=self._refresh_trash,
+        )
+
     def _cache_stats(self, _button):
         manager = CacheManager(self.backend.paths)
         self.tasks.run(manager.stats, self._cache_loaded, self._failed)
@@ -2500,42 +3210,19 @@ class EngineWindow(Adw.ApplicationWindow):
         return False
 
     def _close(self, _window):
+        self._library_generation += 1
+        self._wallpaper_render_generation += 1
+        if self.download_in_progress:
+            self._download_cancel_event.set()
+            callback = self._download_cancel_callback
+            if callback is not None:
+                try:
+                    callback()
+                except Exception:
+                    pass
         self.download_in_progress = False
         self._end_download_progress()
         self._cancel_steam_wait(silent=True)
-        if self._hub_start_timeout:
-            GLib.source_remove(self._hub_start_timeout)
-            self._hub_start_timeout = 0
-        process = self._hub_process
-        if process is not None and process.poll() is None:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-                process.wait(timeout=3)
-            except ProcessLookupError:
-                pass
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    process.wait(timeout=1)
-                except ProcessLookupError:
-                    pass
-                except subprocess.TimeoutExpired:
-                    pass
-        self._hub_process = None
-        service = self._engine_service_process
-        if service is not None and service.poll() is None:
-            try:
-                os.killpg(service.pid, signal.SIGTERM)
-                service.wait(timeout=2)
-            except ProcessLookupError:
-                pass
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(service.pid, signal.SIGKILL)
-                    service.wait(timeout=1)
-                except (ProcessLookupError, subprocess.TimeoutExpired):
-                    pass
-        self._engine_service_process = None
         if hasattr(self, "_hud_editor_active_output"):
             if self._hud_editor_pending:
                 GLib.source_remove(self._hud_editor_pending)

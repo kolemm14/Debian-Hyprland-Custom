@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Softwar3
+GenericName=Software Store
+Comment=Find, install and update apps and packages: Flatpak, pacman and the AUR
+# @DIR@ is the folder of the shell (~/.config/end4pC); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
+Exec=@DIR@/build/end4pC-softwar3
+Icon=@DIR@/assets/softwar3.svg
+Terminal=false
+Categories=System;PackageManager;
+StartupWMClass=end4pC-softwar3
+Keywords=software;store;apps;packages;flatpak;pacman;aur;install;update;

@@ -9,17 +9,20 @@ from __future__ import annotations
 
 from pathlib import Path
 from copy import deepcopy
+import shutil
 import subprocess
 from typing import Iterable
+from urllib.parse import urlsplit
 
 from .discovery_download import DiscoveryDownloader
-from mpvpaper_download import DownloadOutcome
+from mpvpaper_download import DownloadOutcome, VIDEO_EXTENSIONS
 from .config import load_config, save_config
 from .history import HistoryManager
 from .ipc import EngineClient, EngineIPCError, EngineUnavailableError
 from .library import Library
 from .models import MediaType, OutputMode, PlaylistMode, Wallpaper
-from .monitors import MonitorError, MonitorInfo, detect_monitors
+from .metadata import MEDIA_EXTENSIONS
+from .monitors import MonitorError, MonitorInfo, detect_all_monitors, detect_monitors
 from .hud_layers import HudLayerError, detect_layers, panel_rects
 from .hud import font_status, effective_hud, merge_hud, normalized_hud, _palette, preview_settings
 from .hud_scene import geometry as hud_geometry, logical_screen
@@ -28,6 +31,7 @@ from .paths import EnginePaths
 from .playlists import PlaylistManager
 from .recommendations import RecommendationEngine
 from .theme_sync import ThemeSync
+from .youtube_provider import is_youtube_url
 
 
 DEFAULT_LIBRARY_ROOTS = (
@@ -45,12 +49,13 @@ class GuiBackend:
         *,
         library: Library | None = None,
         client: EngineClient | None = None,
-        monitor_detector=detect_monitors,
+        monitor_detector=detect_all_monitors,
         layer_detector=detect_layers,
         theme_sync: ThemeSync | None = None,
         recommendations: RecommendationEngine | None = None,
         downloader: DiscoveryDownloader | None = None,
         library_roots: Iterable[Path] | None = None,
+        system_adapter=None,
     ):
         self.paths = paths or EnginePaths.from_environment()
         self.config = load_config(self.paths)
@@ -69,6 +74,7 @@ class GuiBackend:
         roots = (*DEFAULT_LIBRARY_ROOTS, self.paths.scenes_dir) if library_roots is None else library_roots
         self.library_roots = tuple(Path(root).expanduser() for root in roots)
         self.downloader = downloader or DiscoveryDownloader(self.library_roots[0])
+        self.system_adapter = system_adapter
 
     def hud_settings(self) -> dict:
         hud = self.config.ui.get("hud", {})
@@ -250,7 +256,32 @@ class GuiBackend:
     def download_discovery_page(self, uri: str, title: str, height: int = 0,
                                 *, firefox=False, preferred_codecs=(), cancel_event=None,
                                 progress_callback=None, phase_callback=None,
-                                cancel_callback=None):
+                                cancel_callback=None, source="discovery",
+                                source_url=None, creator=None, license=None,
+                                media_suffix_hint=None, destination_dir=None):
+        if source == "youtube":
+            try:
+                parsed_uri = urlsplit(uri)
+            except ValueError:
+                parsed_uri = None
+            suffix = (
+                Path(parsed_uri.path).suffix.casefold()
+                if parsed_uri is not None else ""
+            )
+            if (
+                parsed_uri is None
+                or parsed_uri.scheme != "https"
+                or not parsed_uri.hostname
+                or parsed_uri.username
+                or parsed_uri.password
+                or suffix not in VIDEO_EXTENSIONS
+                or media_suffix_hint != suffix
+            ):
+                return DownloadOutcome(
+                    None,
+                    "La source YouTube doit fournir un lien HTTPS direct vers un fichier vidéo.",
+                    "authorized-source-required",
+                )
         options = {"firefox": firefox, "preferred_codecs": tuple(preferred_codecs)}
         hooks = {
             "cancel_event": cancel_event,
@@ -259,6 +290,10 @@ class GuiBackend:
             "cancel_callback": cancel_callback,
         }
         options.update({key: value for key, value in hooks.items() if value is not None})
+        if media_suffix_hint is not None:
+            options["media_suffix_hint"] = media_suffix_hint
+        if destination_dir is not None:
+            options["destination_dir"] = destination_dir
         result = self.downloader.download(uri, title, height, **options)
         if cancel_event is not None and cancel_event.is_set():
             if result.path is not None:
@@ -267,8 +302,53 @@ class GuiBackend:
         if result.path is not None and result.path.is_file():
             if phase_callback:
                 phase_callback("Ajout à la bibliothèque Engine…")
-            self.library.import_file(result.path, source="discovery", source_url=uri)
+            self.library.import_file(
+                result.path, source=source,
+                source_url=uri if source_url is None else source_url,
+                creator=result.creator if creator is None else creator,
+                like_count=result.like_count, license=license, title=title,
+            )
         return result
+
+    def import_discovery_file(
+        self, path: str | Path, *, source_url: str | None = None,
+        source: str = "discovery", title: str | None = None,
+        creator: str | None = None, license: str | None = None,
+    ) -> Wallpaper:
+        """Copy a browser-downloaded media file into the managed discovery library."""
+        source_path = Path(path).expanduser().resolve()
+        if not source_path.is_file() or source_path.suffix.casefold() not in MEDIA_EXTENSIONS:
+            raise ValueError("Le fichier choisi n’est pas une image ou une vidéo prise en charge.")
+
+        library_dir = self.downloader.library_dir.expanduser().resolve()
+        library_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            source_path.relative_to(library_dir)
+        except ValueError:
+            destination = library_dir / source_path.name
+            suffix_number = 2
+            while destination.exists():
+                destination = library_dir / (
+                    f"{source_path.stem}-{suffix_number}{source_path.suffix}"
+                )
+                suffix_number += 1
+            try:
+                shutil.copy2(source_path, destination)
+            except OSError:
+                destination.unlink(missing_ok=True)
+                raise
+        else:
+            destination = source_path
+
+        try:
+            return self.library.import_file(
+                destination, source=source, source_url=source_url,
+                title=title, creator=creator, license=license,
+            )
+        except Exception:
+            if destination != source_path:
+                destination.unlink(missing_ok=True)
+            raise
 
     def import_steam_local(self, uri):
         from .steam_local import installed_project
@@ -313,63 +393,99 @@ class GuiBackend:
         item = self._wallpaper(wallpaper_id)
         return self.client.request("runtime_diagnose", {"wallpaper": str(item.path)})
 
+    def _resolve_static_wallpaper_path(self, wallpaper: Wallpaper) -> Path:
+        if wallpaper.media_type == MediaType.IMAGE and wallpaper.path.is_file():
+            return wallpaper.path
+        if wallpaper.thumbnail_path and wallpaper.thumbnail_path.is_file():
+            return wallpaper.thumbnail_path
+        thumb = self.ensure_thumbnail(wallpaper.id)
+        if thumb and thumb.is_file():
+            return thumb
+        raise ValueError(
+            "Aucune image ou miniature disponible pour l’écran de veille ou de verrouillage."
+        )
+
     def apply(
         self, wallpaper_id: int, output: str, *,
         theme_mode: str = "on_apply", performance_profile: str = "balanced",
+        apply_targets: tuple[str, ...] | list[str] = ("desktop",),
     ) -> dict:
-        wallpaper = self._wallpaper(wallpaper_id)
-        targets = [output]
-        if output == "*":
-            targets = [item.name for item in self.outputs()]
-            if not targets:
-                raise ValueError("Aucun écran compatible détecté. Vérifiez qu’une session Hyprland est active et que hyprctl peut lister les moniteurs.")
-        candidate = load_config(self.paths)
-        candidate.theme_sync["mode"] = theme_mode
-        save_config(candidate, self.paths)
-        def play_selected():
-            if wallpaper.media_type in {MediaType.IMAGE, MediaType.VIDEO}:
-                for target in targets:
-                    self.client.request("save_playback_settings", {"output": target,
-                        "settings": {"performance_profile": performance_profile}})
-            return self.client.play(output, str(wallpaper.path))
-        try:
-            result = play_selected()
-        except EngineUnavailableError:
-            subprocess.run(
-                ["systemctl", "--user", "start", "mpvpaper-engine.service"],
-                check=True,
+        selected_targets = tuple(
+            target for target in apply_targets
+            if target in {"desktop", "screensaver", "lockscreen"}
+        )
+        if not selected_targets:
+            raise ValueError(
+                "Sélectionnez au moins une destination : Bureau, Écran de veille ou Écran de verrouillage."
             )
-            result = play_selected()
-        successful = result.get("outputs")
-        if isinstance(successful, dict):
-            targets = [target for target in targets if successful.get(target, {}).get("ok")]
-            if not targets:
-                errors = " · ".join(f"{screen}: {value.get('error', 'échec')}"
-                                    for screen, value in successful.items() if not value.get("ok"))
-                raise RuntimeError("Aucun fond appliqué" + (f" — {errors}" if errors else " : aucun écran disponible"))
-        if result.get("persisted") is True:
-            self.config = load_config(self.paths)
-            for target in targets:
-                self._save_wallpaper_selection(target, wallpaper.path, performance_profile)
-        else:
-            self._save_wallpaper_selection(output, wallpaper.path, performance_profile)
-        for target in targets:
-            self.history.start(wallpaper.id, target, "manual")
-        theme_reason = "Theme sync unavailable for project wallpapers"
-        if wallpaper.media_type in {MediaType.IMAGE, MediaType.VIDEO} and targets and not result.get("theme_sync_managed"):
+        wallpaper = self._wallpaper(wallpaper_id)
+        result: dict = {}
+        if "desktop" in selected_targets:
+            targets = [output]
+            if output == "*":
+                targets = [item.name for item in self.outputs()]
+                if not targets:
+                    raise ValueError(
+                        "Aucun écran compatible détecté. Vérifiez qu’une session Hyprland ou un bureau compatible (GNOME, KDE Plasma, Wayland/X11) est actif."
+                    )
+            candidate = load_config(self.paths)
+            candidate.theme_sync["mode"] = theme_mode
+            save_config(candidate, self.paths)
+            def play_selected():
+                if wallpaper.media_type in {MediaType.IMAGE, MediaType.VIDEO}:
+                    for target in targets:
+                        self.client.request("save_playback_settings", {"output": target,
+                            "settings": {"performance_profile": performance_profile}})
+                return self.client.play(output, str(wallpaper.path))
             try:
-                theme_reason = self.theme_sync.apply(
-                    wallpaper.path, mode=theme_mode, profile=performance_profile).reason
-            except Exception as error:
-                # Playback has already succeeded; a palette integration must
-                # not turn that success into an apparent apply failure.
-                theme_reason = f"Theme sync failed: {error}"
-        try:
+                result = play_selected()
+            except EngineUnavailableError:
+                subprocess.run(
+                    ["systemctl", "--user", "start", "mpvpaper-engine.service"],
+                    check=True,
+                )
+                result = play_selected()
+            successful = result.get("outputs")
+            if isinstance(successful, dict):
+                targets = [target for target in targets if successful.get(target, {}).get("ok")]
+                if not targets:
+                    errors = " · ".join(f"{screen}: {value.get('error', 'échec')}"
+                                        for screen, value in successful.items() if not value.get("ok"))
+                    raise RuntimeError("Aucun fond appliqué" + (f" — {errors}" if errors else " : aucun écran disponible"))
+            if result.get("persisted") is True:
+                self.config = load_config(self.paths)
+                for target in targets:
+                    self._save_wallpaper_selection(target, wallpaper.path, performance_profile)
+            else:
+                self._save_wallpaper_selection(output, wallpaper.path, performance_profile)
             for target in targets:
-                self.client.refresh_hud(target)
-        except (EngineIPCError, OSError, TimeoutError):
-            pass
-        return {**result, "theme_sync": theme_reason}
+                self.history.start(wallpaper.id, target, "manual")
+            theme_reason = "Theme sync unavailable for project wallpapers"
+            if wallpaper.media_type in {MediaType.IMAGE, MediaType.VIDEO} and targets and not result.get("theme_sync_managed"):
+                try:
+                    theme_reason = self.theme_sync.apply(
+                        wallpaper.path, mode=theme_mode, profile=performance_profile).reason
+                except Exception as error:
+                    # Playback has already succeeded; a palette integration must
+                    # not turn that success into an apparent apply failure.
+                    theme_reason = f"Theme sync failed: {error}"
+            try:
+                for target in targets:
+                    self.client.refresh_hud(target)
+            except (EngineIPCError, OSError, TimeoutError):
+                pass
+            result = {**result, "theme_sync": theme_reason}
+
+        if "screensaver" in selected_targets or "lockscreen" in selected_targets:
+            from .system_integration import get_adapter
+            adapter = self.system_adapter or get_adapter()
+            static_path = self._resolve_static_wallpaper_path(wallpaper)
+            if "screensaver" in selected_targets:
+                result["screensaver"] = adapter.apply_screensaver(str(static_path))
+            if "lockscreen" in selected_targets:
+                result["lockscreen"] = adapter.apply_lockscreen(str(static_path))
+
+        return result
 
     def _save_wallpaper_selection(
         self, output: str, wallpaper: Path, performance_profile: str,
@@ -432,6 +548,150 @@ class GuiBackend:
         self.library.delete_to_trash(wallpaper_id, library_roots=self.library_roots,
                                      protected_paths=protected)
 
+    def _trash_dir(self) -> Path:
+        return self.paths.data_home.parent / "Trash"
+
+    @staticmethod
+    def _parse_trashinfo(info_file: Path) -> tuple[Path | None, str]:
+        from urllib.parse import unquote
+        orig_path = None
+        deletion_date = ""
+        try:
+            for line in info_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith("Path="):
+                    orig_path = Path(unquote(line[5:].strip()))
+                elif line.startswith("DeletionDate="):
+                    deletion_date = line[13:].strip()
+        except OSError:
+            return None, ""
+        return orig_path, deletion_date
+
+    def list_trash(self) -> list[dict]:
+        trash = self._trash_dir()
+        info_dir = trash / "info"
+        files_dir = trash / "files"
+        if not info_dir.is_dir() or not files_dir.is_dir():
+            return []
+        roots = [Path(root).expanduser().resolve() for root in self.library_roots]
+        items = []
+        for info_file in sorted(info_dir.glob("*.trashinfo")):
+            name = info_file.name[:-len(".trashinfo")]
+            trashed_file = files_dir / name
+            if not trashed_file.exists():
+                continue
+            orig_path, deletion_date = self._parse_trashinfo(info_file)
+            if orig_path is None:
+                continue
+            resolved = orig_path.expanduser().resolve()
+            if not any(root in resolved.parents for root in roots):
+                continue
+            items.append({
+                "name": name,
+                "title": orig_path.name,
+                "original_path": str(orig_path),
+                "deletion_date": deletion_date.replace("T", " "),
+            })
+        items.sort(key=lambda item: item["deletion_date"], reverse=True)
+        return items
+
+    def restore_from_trash(self, trash_name: str) -> Wallpaper:
+        import shutil
+        if not trash_name or "/" in trash_name or "\\" in trash_name or trash_name in {".", ".."}:
+            raise ValueError("Nom d'élément invalide.")
+        trash = self._trash_dir()
+        info_file = trash / "info" / f"{trash_name}.trashinfo"
+        trashed_file = trash / "files" / trash_name
+        if not info_file.is_file() or not trashed_file.exists():
+            raise FileNotFoundError("Élément introuvable dans la corbeille.")
+        orig_path, _ = self._parse_trashinfo(info_file)
+        if orig_path is None:
+            raise ValueError("Métadonnées de corbeille invalides.")
+        dest = orig_path.expanduser()
+        if dest.exists():
+            raise FileExistsError(f"Le fichier existe déjà : {dest}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(trashed_file), str(dest))
+        info_file.unlink(missing_ok=True)
+        return self.library.import_file(dest)
+
+    def optimize_video(
+        self,
+        wallpaper_id: int,
+        *,
+        resolution: str = "1080p",
+        codec: str = "h264",
+        runner=subprocess.run,
+    ) -> Wallpaper:
+        from .media_optimizer import VideoOptimizationConfig, build_ffmpeg_video_command
+        wallpaper = self._wallpaper(wallpaper_id)
+        if wallpaper.media_type != MediaType.VIDEO:
+            raise ValueError("L’optimisation vidéo s’applique uniquement aux fonds vidéo.")
+        source = wallpaper.path
+        candidate = source.with_name(f"{source.stem}_{resolution}_{codec}.mp4")
+        counter = 1
+        while candidate.exists():
+            candidate = source.with_name(f"{source.stem}_{resolution}_{codec}_{counter}.mp4")
+            counter += 1
+        config = VideoOptimizationConfig(
+            resolution=resolution,
+            fps="original",
+            codec=codec,
+            compression="medium",
+            preserve_original=True,
+        )
+        cmd = build_ffmpeg_video_command(str(source), str(candidate), config)
+        result = runner(cmd, capture_output=True, text=True, check=False)
+        if result.returncode != 0 or not candidate.is_file():
+            candidate.unlink(missing_ok=True)
+            raise RuntimeError(result.stderr.strip() or "Échec de la conversion vidéo ffmpeg.")
+        return self.library.import_file(candidate)
+
+    def decoding_status(self, output: str = "*") -> dict:
+        from .playback import MpvClient, mpv_socket_candidates
+
+        targets = [output]
+        if output == "*":
+            monitors = self.outputs()
+            targets = [item.name for item in monitors] if monitors else ["*"]
+
+        for target in targets:
+            for socket_path in mpv_socket_candidates(self.paths, target):
+                if not socket_path.is_socket():
+                    continue
+                client = MpvClient(socket_path, timeout=1)
+                try:
+                    hwdec = client.get_property("hwdec-current")
+                    codec = client.get_property("video-codec") or ""
+                    fps = client.get_property("estimated-vf-fps")
+                except (OSError, RuntimeError, TimeoutError):
+                    continue
+                hwdec_str = str(hwdec or "no")
+                hardware_active = bool(hwdec_str and hwdec_str.lower() != "no")
+                codec_str = str(codec).strip() or "inconnu"
+                fps_part = f" · {fps:.0f} FPS" if isinstance(fps, (int, float)) and fps > 0 else ""
+                if hardware_active:
+                    label = f"Décodage matériel réussi ({hwdec_str} · {codec_str}{fps_part})"
+                else:
+                    label = f"Décodage logiciel CPU ({codec_str}{fps_part})"
+                return {
+                    "active": True,
+                    "output": target,
+                    "hardware_active": hardware_active,
+                    "hwdec_current": hwdec_str,
+                    "video_codec": codec_str,
+                    "fps": fps,
+                    "label": label,
+                }
+        return {
+            "active": False,
+            "output": output,
+            "hardware_active": False,
+            "hwdec_current": None,
+            "video_codec": None,
+            "fps": None,
+            "label": "Décodage : aucun lecteur vidéo actif",
+        }
+
     def playback(self, action: str, output: str, value=None) -> dict:
         wildcard_active = False
         if output == "*" and action != "save":
@@ -447,7 +707,9 @@ class GuiBackend:
         if output == "*" and action not in {"stop", "restart"} and not wildcard_active:
             targets = [monitor.name for monitor in self.outputs()]
             if not targets:
-                raise ValueError("Aucun écran compatible détecté. Vérifiez qu’une session Hyprland est active et que hyprctl peut lister les moniteurs.")
+                raise ValueError(
+                    "Aucun écran compatible détecté. Vérifiez qu’une session Hyprland ou un bureau compatible (GNOME, KDE Plasma, Wayland/X11) est actif."
+                )
             results = {}
             for target in targets:
                 try:

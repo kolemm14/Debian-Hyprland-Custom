@@ -1,0 +1,352 @@
+# texts the code builds at run time (day and month names come from strftime)
+Mon
+Tue
+Wed
+Thu
+Fri
+Sat
+Sun
+Jan
+Feb
+Mar
+Apr
+Jun
+Jul
+Aug
+Sep
+Oct
+Nov
+Dec
+May
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday
+session
+sessions
+resets in
+left
+of
+cores
+to full
+niri is not running
+bold text
+italic text
+strikethrough text
+link text
+code
+Zoom the whole screen around the pointer. SUPER + = and SUPER + - do the same, one step at a time. It needs Hyprland.
+Make the mouse pointer bigger. It is the same setting as System > Cursor. Applies when you let go of the slider.
+Drive connected
+Drive removed without ejecting
+Eject
+Copy the mount point
+-sf
+Acre
+All conversions
+Area
+Argentine peso
+Australian dollar
+Bit
+Bitcoin
+Bolivian boliviano
+Brazilian real
+British pound
+Bulgarian lev
+Byte
+Canadian dollar
+Celsius
+Centimeter
+Chilean peso
+Chinese yuan
+Colombian peso
+Costa Rican colón
+Cubic meter
+Currency
+Czech koruna
+Danish krone
+Data
+Day
+Dominican peso
+Egyptian pound
+Euro
+Fahrenheit
+Feet per second
+Foot
+Gibibyte
+Gigabyte
+Gram
+Guatemalan quetzal
+Hectare
+Hong Kong dollar
+Hour
+Hungarian forint
+Icelandic króna
+Imperial gallon
+Inch
+Indian rupee
+Indonesian rupiah
+Israeli shekel
+Japanese yen
+Kelvin
+Kibibyte
+Kilobyte
+Kilogram
+Kilometer
+Kilometers per hour
+Knot
+Length
+Liter
+Malaysian ringgit
+Mebibyte
+Megabyte
+Meter
+Meters per second
+Mexican peso
+Mile
+Miles per hour
+Milligram
+Milliliter
+Millimeter
+Millisecond
+Minute
+Month
+Nautical mile
+New Taiwan dollar
+New Zealand dollar
+Nigerian naira
+No rates yet
+Norwegian krone
+Nothing found
+Ounce
+Pakistani rupee
+Paraguayan guaraní
+Peruvian sol
+Petabyte
+Philippine peso
+Polish zloty
+Pound
+Rates unavailable (offline?)
+Rates updated
+Romanian leu
+Russian ruble
+Saudi riyal
+Second
+Singapore dollar
+South African rand
+South Korean won
+Speed
+Square centimeter
+Square foot
+Square inch
+Square kilometer
+Square meter
+Square mile
+Square yard
+Stone
+Swedish krona
+Swiss franc
+Tablespoon
+Teaspoon
+Tebibyte
+Temperature
+Terabyte
+Thai baht
+Time
+Tonne
+Turkish lira
+Type to search
+UAE dirham
+US cup
+US dollar
+US fluid ounce
+US gallon
+US pint
+US quart
+Ukrainian hryvnia
+Units
+Updating rates…
+Uruguayan peso
+Venezuelan bolívar
+Vietnamese dong
+Volume
+Week
+Weight
+Yard
+Year
+days ago
+h ago
+just now
+min ago
+offline
+Conversion
+Getting the exchange rates…
+Update Dots
+Resources
+Volume
+Recorder
+Crosshair
+Temperature
+Stop recording
+Record the screen
+Screenshot
+Memory
+Disk
+Live
+Muted
+Output
+Ready
+Recording
+Apps
+Brightness +
+Brightness -
+Brightness Down
+Brightness Up
+Character recognition (OCR)
+Clipboard history
+Close
+Code editor
+Custom
+Decrease split ratio
+Down
+File manager
+Five workspaces back
+Five workspaces forward
+Float/Tile
+Focus down
+Focus left
+Focus left (bracket)
+Focus next workspace (monitor)
+Focus previous workspace (monitor)
+Focus right
+Focus right (bracket)
+Focus up
+Focus workspace
+Focus workspace (keypad)
+Focus workspace on the left
+Focus workspace on the left (page key)
+Focus workspace on the right
+Focus workspace on the right (page key)
+Forcefully zap a window
+Fullscreen
+Fullscreen spoof
+Game overlay
+Generate AI summary for selected text
+Google Lens (Region)
+Increase split ratio
+Keyboard
+Launcher
+Left
+Lens
+Lock Screen
+Lock Screen (alternate)
+Maximize
+Media
+Media & Volume
+Media Player
+Move window
+Move window (middle click)
+Move window down
+Move window left
+Move window right
+Move window up
+Next track
+Next track (key)
+Next track (mouse)
+Next workspace
+Office software
+On-screen keyboard
+Pause (key)
+Pick color
+Play/pause (key)
+Play/pause media
+Power Menu
+Power menu
+Previous track
+Previous track (key)
+Previous track (mouse)
+Previous workspace
+Read a QR code (Region)
+Record
+Record Screen
+Resize window
+Restart the Shell
+Right
+Screenshot (Region)
+Screenshot (Region, Edit in Swappy)
+Screenshot (save to file)
+Screenshots & Tools
+Send to next workspace
+Send to next workspace (relative)
+Send to previous workspace
+Send to previous workspace (relative)
+Send to scratchpad
+Send to workspace (follow)
+Send to workspace (stay)
+Send to workspace on the left
+Send to workspace on the right
+Session
+Settings
+Settings app
+Shell
+Shutdown
+Suspend system
+Task manager
+Terminal
+Terminal (alternate)
+Text editor
+Toggle mic
+Toggle mic (alternate)
+Toggle mic (key)
+Toggle mute
+Toggle scratchpad
+Toggle scratchpad (alternate)
+Toggle scratchpad (mouse)
+Tools
+Up
+Volume down
+Volume down (scroll)
+Volume mixer
+Volume up
+Volume up (scroll)
+Wallpaper
+Wallpaper Selector
+Window Switcher
+Window Switcher (Back)
+Windows
+Workspaces
+Wrong close keybind notice
+Zoom in
+Zoom in (keypad +)
+Zoom out
+Zoom out (keypad -)
+Force quit
+Overview
+app added
+apps added
+more
+Tidy
+characters
+lines
+Under 2.5 goals
+Under 3.5 goals
+Not both teams score
+in the table
+e.g.
+W
+D
+L
+reset available
+resets available
+Add to favorites
+Remove from favorites
+ahead
+behind
+active days
+modified
+untracked
+lines against HEAD
+current
+remote only
+yt-dlp is not installed

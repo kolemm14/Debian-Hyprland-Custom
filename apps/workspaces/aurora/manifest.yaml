@@ -1,0 +1,79 @@
+{
+  "id": "aurora",
+  "name": "Aurora Workspace",
+  "version": "pre-alpha4",
+  "category": "workspace",
+  "kind": "desktop-shell",
+  "description": "Native C++ Wayland desktop shell with the Aurora crimson theme and HyprScape component.",
+  "app_entry": "src/main.cpp",
+  "ui_entry": "src/settings.cpp",
+  "runtime": "c++/meson",
+  "build": {
+    "command": "./install-aurora.sh build",
+    "manifest": "apps/workspaces/aurora/meson.build"
+  },
+  "dependencies": {
+    "build": {
+      "commands": [
+        "meson",
+        "ninja",
+        "c++",
+        "pkg-config",
+        "wayland-scanner"
+      ],
+      "pkg_config": [
+        "wayland-client",
+        "pangocairo",
+        "pangoft2",
+        "fontconfig",
+        "gdk-pixbuf-2.0",
+        "librsvg-2.0",
+        "libsystemd",
+        "xkbcommon",
+        "gio-2.0"
+      ]
+    },
+    "runtime": [
+      "Hyprland"
+    ]
+  },
+  "optional_dependencies": [
+    "playerctl",
+    "pipewire",
+    "matugen",
+    "grim",
+    "slurp",
+    "wf-recorder",
+    "wl-clipboard",
+    "swappy",
+    "tesseract",
+    "zxing-cpp",
+    "bluez-utils",
+    "upower"
+  ],
+  "supported_debian_versions": [
+    "13"
+  ],
+  "supported_profiles": [],
+  "installation": {
+    "command": "./install-aurora.sh install",
+    "compatibility_entry_point": "install-aurora.sh",
+    "installed_marker": "${XDG_STATE_HOME}/aurora/shell-version",
+    "version_file": "${XDG_STATE_HOME}/aurora/shell-version"
+  },
+  "uninstallation": {
+    "command": "./install-aurora.sh restore",
+    "compatibility_entry_point": "./install-aurora.sh restore"
+  },
+  "tests": {
+    "command": "meson test -C apps/workspaces/aurora/build"
+  },
+  "packaging": {
+    "type": "native-meson"
+  },
+  "lifecycle": {
+    "independently_installable": true,
+    "manager_required": false,
+    "updater_component_id": "aurora-core"
+  }
+}

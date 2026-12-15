@@ -1,0 +1,7 @@
+# Hyprland: the compositor and its session tools (from the COPR of hyprland.copr.txt). hyprpicker is in copr.txt: the niri and sway key binds use it too.
+hyprland
+hypridle
+hyprlock
+hyprsunset
+hyprpolkitagent
+xdg-desktop-portal-hyprland

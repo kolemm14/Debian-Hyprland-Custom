@@ -1,0 +1,121 @@
+# Packages of the Fedora repositories: the same job as pacman.txt, with Fedora's names. One per line; '#' starts a comment.
+# install.sh installs them with `dnf install`: what is already installed is skipped. The ones that Fedora does not carry are in
+# copr.txt (programs from a COPR), hyprland.copr.txt (Hyprland itself) and fonts-download.txt (fonts).
+
+# --- to build the shell (Fedora splits the headers into -devel packages)
+meson
+ninja-build
+gcc-c++
+pkgconf-pkg-config
+wayland-devel
+wayland-protocols-devel
+wlr-protocols-devel
+cairo-devel
+pango-devel
+gdk-pixbuf2-devel
+librsvg2-devel
+libxkbcommon-devel
+pam-devel
+systemd-devel
+fontconfig-devel
+libglvnd-devel
+# Play3r (the music player): ffmpeg decodes, TagLib reads the tags, PipeWire plays (and has the headers)
+ffmpeg-free-devel
+taglib-devel
+pipewire-devel
+# View3r (the PDF viewer): poppler reads and draws the pages
+poppler-glib-devel
+# the video on the lock screen and the software store
+mpv-devel
+libjxl-devel
+
+# --- the session (the compositors themselves are in packages/compositors/: you pick them in the installer)
+xdg-desktop-portal-gtk
+xdg-utils
+xdg-user-dirs
+gnome-keyring
+libsecret
+geoclue2
+dbus
+
+# --- colours and themes
+matugen
+python3
+python3-pillow
+plasma-integration
+kde-cli-tools
+kvantum
+qt5ct
+qt6ct
+papirus-icon-theme
+breeze-icon-theme
+
+# --- screenshots, recording, clipboard
+cliphist
+grim
+slurp
+wf-recorder
+wl-clipboard
+swappy
+jq
+zenity
+ImageMagick
+libnotify
+
+# --- the Downloader tab of Play3r (audio from a link)
+yt-dlp
+
+# --- audio, media
+pipewire-pulseaudio
+pipewire-alsa
+wireplumber
+playerctl
+
+# --- network, bluetooth, power
+NetworkManager
+bluez
+upower
+power-profiles-daemon
+brightnessctl
+ddcutil
+
+# --- launchers and small tools the key binds call
+curl
+wlsunset
+
+# --- file manager (the default one; Super+E and 'Show in folder' open it)
+dolphin
+
+# --- video: wallpaper stills and thumbnails, the video on the lock screen (ffmpeg-free; the full ffmpeg is in RPM Fusion), the trim preview of Tools (mpv)
+ffmpeg-free
+mpv
+
+# --- settings the shell reads: the icon theme in use (gsettings)
+glib2
+dconf
+gsettings-desktop-schemas
+
+# --- archives (Fil3s uses zip, 7z, tar, bsdtar and unrar for its Compress and Extract entries); Ark adds Extract / Compress to the menu of Dolphin
+ark
+zip
+unzip
+7zip
+bsdtar
+unrar
+
+# --- fonts (the Nerd fonts and Material Symbols are not in Fedora: see fonts-download.txt)
+fontawesome-7-free-fonts
+google-noto-sans-fonts
+google-noto-color-emoji-fonts
+rsms-inter-fonts
+
+# --- accessibility and search: the on-screen keyboard (wtype), text recognition (tesseract), file search in the launcher (fd), alarm sounds
+wtype
+tesseract
+tesseract-langpack-eng
+qrencode
+zxing-cpp
+udisks2
+fd-find
+libcanberra
+adw-gtk3-theme

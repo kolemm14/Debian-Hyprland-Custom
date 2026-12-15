@@ -81,6 +81,32 @@ def geometry(data, screen, panels=()):
     }
 
 
+def hex_luminance(value: str) -> float:
+    r = int(value[1:3], 16)
+    g = int(value[3:5], 16)
+    b = int(value[5:7], 16)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def adaptive_palette(base_palette: dict[str, str] | None, wallpaper_luminance: float | None) -> dict[str, str]:
+    palette = {**PALETTE, **(base_palette or {})}
+    if wallpaper_luminance is None:
+        return palette
+    if wallpaper_luminance > 155.0:
+        return {
+            "text": "#111318",
+            "muted": "#3A3F4B",
+            "accent": "#D62851",
+            "lines": "#3A3F4B",
+        }
+    return {
+        "text": "#FFFFFF",
+        "muted": "#D4D7DF",
+        "accent": "#FF5577",
+        "lines": "#CCCCCC",
+    }
+
+
 def colors(data, system=None):
     settings = settings_from_config(data)
     palette = {**PALETTE, **(system or {})}
@@ -194,6 +220,13 @@ def draw(context, data, rect, palette=None):
         _, height = layout.get_pixel_size()
         value = palette[color]
         rgb = [int(value[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+        x = rect.x
+        y = rect.y + rect.height / 2 + offset * settings.scale - height / 2
+        shadow_rgb = (0.0, 0.0, 0.0) if hex_luminance(value) > 128.0 else (1.0, 1.0, 1.0)
+        shadow_alpha = (0.65 if hex_luminance(value) > 128.0 else 0.72) * settings.opacity
+        context.set_source_rgba(*shadow_rgb, shadow_alpha)
+        context.move_to(x + 1.5, y + 1.5)
+        PangoCairo.show_layout(context, layout)
         context.set_source_rgba(*rgb, settings.opacity)
-        context.move_to(rect.x, rect.y + rect.height / 2 + offset * settings.scale - height / 2)
+        context.move_to(x, y)
         PangoCairo.show_layout(context, layout)

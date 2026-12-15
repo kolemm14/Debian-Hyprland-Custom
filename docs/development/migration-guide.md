@@ -21,11 +21,11 @@ After each slice, run the app tests/build, relevant shell/Python/Rust checks, re
 | `config/nova-shell/`, selected `config/hypr/` | `apps/workspaces/nova-shell/` | Shared session mode and Hyprland integrations; maintain distinct install/updater contracts. |
 | `config/waybar/nova-mini/`, Nova 2 config/styles, selected `config/hypr/` | `apps/waybars/nova-2-waybar/` | Modified and untracked Nova Mini work; preserve Liquid Flow and symlinks to shared Waybar assets. Nova Mini stays in Nova 2. |
 | Deblestia Bar paths under `config/waybar/` | `apps/waybars/deblestia-bar/` | Overlapping Waybar tree and shared themes/config; updater installs by broad globs. |
-| `hyprscape/` and root HyprScape install/uninstall scripts | `apps/workspaces/hyprscape/` (candidate) | Desktop Shell, not a Waybar. Currently untracked user changes; includes its own untracked data and nested external `nabyscape/.git`. Do not move until ownership/refs are audited; never move nested reference checkout. |
+| `hyprscape/` application source | `apps/workspaces/aurora/hyprscape/` | HyprScape is an Aurora workspace component. Its source and installer now point to the migrated path; the nested NabyScape reference remains outside the migrated source. |
 | `core/`, `installer/`, `profiles/`, `manifests/`, root scripts | Retain at repo root initially | Cross-cutting compatibility surface. Migrate only once app paths and APIs stabilize. |
 
 ## Pilot result
 
 MirrorBridge is path-autonomous in its Rust crate, but not reference-autonomous: the root installer, component table, update manifest, updater sentinel, manager data, and README sparse-checkout instructions refer to its old source path. The path migration must update those source references while preserving installed destination paths and component ID `mirrorbridge`. Its currently ignored Cargo target directory is generated output and must remain behind.
 
-The repository is deliberately dirty. Current modifications across Nova Mini, MPVpaper Engine, manager metadata, installer scripts, plus untracked HyprScape/NabyScape reference content are protected and outside the MirrorBridge pilot. No commit or push is part of this guide.
+The repository remains deliberately dirty with separate MPVpaper Engine, manager, and installer work. Aurora source import and HyprScape relocation are tracked as a separate workspace migration; both NabyScape reference checkouts remain untouched. No commit or push is part of this guide.

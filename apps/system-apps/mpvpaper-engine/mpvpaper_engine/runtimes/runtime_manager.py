@@ -28,9 +28,23 @@ class RuntimeManager:
 
     def connected(self):
         if self.monitor_detector is None:
-            from ..monitors import detect_monitors
-            return {m.name for m in detect_monitors()}
+            from ..monitors import detect_all_monitors
+            return {m.name for m in detect_all_monitors()}
         return {m.name for m in self.monitor_detector()}
+
+    @staticmethod
+    def _media_backend():
+        from ..system_integration import detect_environment
+        env = detect_environment(which=shutil.which)
+        if env.video_backend == 'plasma_plugin':
+            return 'plasma_plugin', True, []
+        if env.video_backend == 'gnome_wayland':
+            return 'gnome_wayland', True, []
+        if env.video_backend == 'x11_mpv':
+            available = shutil.which('mpv') is not None
+            return 'x11_mpv', available, ([] if available else ['mpv is not installed'])
+        available = shutil.which('mpvpaper') is not None
+        return 'mpvpaper', available, ([] if available else ['mpvpaper is not installed'])
 
     @staticmethod
     def validate_output(output):
@@ -46,13 +60,13 @@ class RuntimeManager:
                     'wallpaper_compatible': False, 'compatibility': 'incompatible',
                     'reason': str(error), 'missing_requirements': [str(error)], 'web_enabled': False}
         if project.kind in {'video', 'image'}:
-            available = shutil.which('mpvpaper') is not None
-            return {'type': project.kind, 'runtime': 'mpvpaper',
+            runtime_name, available, missing = self._media_backend()
+            return {'type': project.kind, 'runtime': runtime_name,
                     'engine_available': available, 'runtime_available': available,
                     'runtime_ready': available, 'wallpaper_compatible': None,
                     'compatibility': 'unknown', 'web_enabled': False,
-                    'missing_requirements': [] if available else ['mpvpaper missing'],
-                    'reason': 'Media rendering not yet verified' if available else 'mpvpaper missing'}
+                    'missing_requirements': missing,
+                    'reason': 'Media rendering not yet verified' if available else (missing[0] if missing else 'runtime missing')}
         caps = self._lwe(options).capabilities().to_dict()
         reason = 'Web blocked: CEF security policy not validated' if project.kind == 'web' else caps['error']
         return {**caps, 'type': project.kind, 'runtime': 'linux-wallpaperengine',
@@ -89,13 +103,14 @@ class RuntimeManager:
             project = detect_project(path)
             if project.kind == 'web':
                 raise ValueError('Web execution is disabled pending CEF security validation')
-            runtime = 'linux-wallpaperengine' if project.kind == 'scene' else 'mpvpaper'
+            media_runtime, media_ready, media_missing = self._media_backend()
+            runtime = 'linux-wallpaperengine' if project.kind == 'scene' else media_runtime
             options = dict(options or {})
             options = {'fps': options.get('fps', fps), **({'assets_dir': options['assets_dir']} if options.get('assets_dir') else {})}
             lwe = self._lwe(options)
             command = lwe.command(output, project, fps=options['fps']) if project.kind == 'scene' else None
-            if command is None and shutil.which('mpvpaper') is None:
-                raise RuntimeError('mpvpaper is not installed')
+            if command is None and not media_ready:
+                raise RuntimeError(media_missing[0] if media_missing else 'mpvpaper is not installed')
             if self.systemd.unit_status('*') in {'active', 'activating', 'deactivating'}:
                 raise RuntimeError('Un ancien fond partagé (wildcard) occupe les écrans. Appliquez d’abord le fond à « Tous les écrans » pour migrer, puis personnalisez chaque écran.')
             before = self.status(output)
@@ -139,8 +154,10 @@ class RuntimeManager:
                     raise ValueError('Web execution is disabled pending CEF security validation')
                 if project.kind == 'scene':
                     self._lwe(options).command(targets[0], project, fps=(options or {}).get('fps', 30))
-                elif shutil.which('mpvpaper') is None:
-                    raise RuntimeError('mpvpaper is not installed')
+                else:
+                    _, media_ready, media_missing = self._media_backend()
+                    if not media_ready:
+                        raise RuntimeError(media_missing[0] if media_missing else 'mpvpaper is not installed')
                 self.systemd.stop_checked('*')
             for output in targets:
                 intent = self._intent(output)
@@ -161,6 +178,13 @@ class RuntimeManager:
             return self.stop_all(remember=remember)
         self.validate_output(output)
         with self._lock:
+            record = self.records.get(output, self._intent(output))
+            if record.get('runtime') == 'plasma_plugin' or self._media_backend()[0] == 'plasma_plugin':
+                try:
+                    from ..plasma_wallpaper import PlasmaWallpaperController
+                    PlasmaWallpaperController().stop(output)
+                except Exception:
+                    pass
             self.systemd.stop_checked(output)
             self.records.pop(output, None)
             if remember and self.config is not None and output in self.config.outputs:
@@ -193,7 +217,15 @@ class RuntimeManager:
         self.validate_output(output)
         details = self.systemd.details(output)
         record = self.records.get(output, self._intent(output))
-        return {**record, **details, 'screen': output}
+        merged = {**record, **details, 'screen': output}
+        if (
+            record.get('runtime') == 'plasma_plugin'
+            and record.get('state') != 'failed'
+            and record.get('wallpaper')
+            and details.get('state') == 'inactive'
+        ):
+            merged['state'] = 'active'
+        return merged
 
     def restore(self):
         with self._lock:

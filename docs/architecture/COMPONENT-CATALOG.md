@@ -58,6 +58,13 @@ the Balanced profile.
 | `mirrorbridge` | Android/iPhone mirroring GTK application | `apps/system-apps/mirrorbridge/` | manifest `0.1.0` and runtime is not promoted to stable | optional; Full may presselect |
 | `core` | Setup, hardware, state, updater, and transactions | `core/`, `install.sh`, `update.sh` | required infrastructure | required |
 | `custom-manager` | optional management UI/CLI | `manager/` | optional tool | never required |
+| `deblestia-nova-mini` | compact native Nova Mini Waybar controller | `config/waybar/nova-mini/` | beta | optional |
+| `nova2` | multi-output Nova 2 Waybar variant | `config/waybar/` | beta/compatibility implementation | optional |
+| `caelestia-v2` | alternative Caelestia V2/Quickshell shell | `config/caelestia/`, `config/v2/` | beta in repository integration | optional |
+| `pericored` | read-only PeriphX Rust/udev IPC service | `config/v3/pericored/` | prototype/active service | recommended when PeriphX is selected |
+| `mpvpaper-hub` | optional Engine discovery/integration web UI | `mpvpaper-hub/` | experimental | optional |
+| `hyprscape` | nested Aurora Hyprland notch/component | `apps/workspaces/aurora/hyprscape/` | prototype | optional |
+| `deblestia-installer` | experimental Rust/GTK installer | `installer/` | experimental | optional |
 
 The app registry currently discovers only MirrorBridge and MPVpaper Engine in
 `apps/**/manifest.yaml`. Aurora also has a manifest, but registry validation

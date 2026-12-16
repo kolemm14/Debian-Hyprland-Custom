@@ -24,8 +24,10 @@
       },
       "requirements": {
         "min_ram_mb": 2048,
-        "min_storage_mb": 5000
+        "min_storage_mb": 5000,
+        "min_threads": 2
       },
+      "conflicts": ["heavy_video_wallpaper"],
       "compatible_variants": ["deblestia-nova-lite", "deblestia-bar", "nova2"]
     },
     {
@@ -51,8 +53,10 @@
       },
       "requirements": {
         "min_ram_mb": 6144,
-        "min_storage_mb": 10000
+        "min_storage_mb": 10000,
+        "min_threads": 4
       },
+      "conflicts": [],
       "compatible_variants": ["deblestia-nova-lite", "deblestia-bar", "nova2", "deblestia-nova", "deblestia-shell", "aurora-core"]
     },
     {
@@ -78,8 +82,10 @@
       },
       "requirements": {
         "min_ram_mb": 12288,
-        "min_storage_mb": 20000
+        "min_storage_mb": 20000,
+        "min_threads": 8
       },
+      "conflicts": [],
       "compatible_variants": ["deblestia-nova-lite", "deblestia-nova", "deblestia-shell", "aurora-core", "deblestia-bar", "nova2"]
     }
   ]

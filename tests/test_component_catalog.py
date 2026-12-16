@@ -62,6 +62,38 @@ class ComponentCatalogTests(unittest.TestCase):
         self.assertIn("periphx", balanced)
         self.assertNotIn("mirrorbridge", balanced)
 
+    def test_catalog_covers_real_priority_and_variant_components(self):
+        ids = {component["id"] for component in catalog.load_catalog()["components"]}
+        required = {
+            "deblestia-bar",
+            "deblestia-nova-lite",
+            "deblestia-nova-mini",
+            "deblestia-nova",
+            "nova2",
+            "caelestia-v2",
+            "mpvpaper-engine",
+            "mpvpaper-hub",
+            "periphx",
+            "pericored",
+            "mirrorbridge",
+            "aurora-core",
+            "hyprscape",
+            "custom-manager",
+            "deblestia-installer",
+        }
+        self.assertTrue(required.issubset(ids), sorted(required - ids))
+
+        mpv = catalog.find_component("mpvpaper-engine")
+        self.assertEqual(mpv["version"], "1.0.0")
+        mirror = catalog.find_component("mirrorbridge")
+        self.assertEqual(mirror["version"], "0.1.0")
+        aurora = catalog.find_component("aurora-core")
+        self.assertEqual(aurora["version"], "pre-alpha4")
+        manager = catalog.find_component("custom-manager")
+        self.assertEqual(manager["version"], "0.1.0")
+        periphx = catalog.find_component("periphx")
+        self.assertIsNone(periphx["version"])
+
     def test_invalid_catalog_falls_back_to_legacy_tsv(self):
         broken = ROOT / "manifests"
         with __import__("tempfile").TemporaryDirectory() as temporary:

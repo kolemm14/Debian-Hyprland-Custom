@@ -15,7 +15,7 @@ IDS = {"LITE", "BALANCED", "FULL"}
 REQUIRED_FIELDS = {
     "id", "name", "description", "default_shell", "installed", "recommended",
     "optional", "visual", "services", "performance", "requirements",
-    "compatible_variants",
+    "conflicts", "compatible_variants",
 }
 
 
@@ -47,6 +47,8 @@ def load_profiles(path: Path = PROFILE_PATH) -> dict:
         for key in ("installed", "recommended", "optional", "compatible_variants"):
             if not isinstance(profile[key], list):
                 raise ProfileError(f"{profile_id}: {key} must be an array")
+        if "conflicts" not in profile or not isinstance(profile["conflicts"], list):
+            raise ProfileError(f"{profile_id}: conflicts must be an array")
         for key in ("visual", "services", "performance", "requirements"):
             if not isinstance(profile[key], dict):
                 raise ProfileError(f"{profile_id}: {key} must be an object")

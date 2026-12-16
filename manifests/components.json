@@ -77,6 +77,31 @@
       "documentation": "config/waybar/README.md"
     },
     {
+      "id": "deblestia-nova-mini",
+      "name": "Deblestia Nova Mini",
+      "description": "Compact native Nova Mini controller and Liquid Flow integration for Waybar.",
+      "category": "desktop",
+      "type": "desktop-customization",
+      "canonical_location": "config/waybar/nova-mini/",
+      "version": null,
+      "maturity": "beta",
+      "importance": "optional",
+      "dependencies": ["hyprland", "waybar", "python3", "c"],
+      "conflicts": ["desktop-shell-owned-panels"],
+      "profiles": ["LITE", "BALANCED", "FULL"],
+      "commands": {
+        "check": "./install-deblestia-nova-lite.sh check",
+        "install": "./install-deblestia-nova-lite.sh install",
+        "update": "./update.sh",
+        "restore": "./uninstall.sh restore"
+      },
+      "installed_marker": "~/.config/waybar/nova-mini",
+      "independently_installable": true,
+      "manager_required": false,
+      "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
+      "documentation": "docs/nova-mini-bar.md"
+    },
+    {
       "id": "deblestia-nova",
       "name": "Deblestia Nova",
       "description": "Quickshell/QML Nova shell compatibility implementation.",
@@ -125,6 +150,31 @@
       "manager_required": false,
       "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
       "documentation": "docs/DEBLESTIA-NOVA-2.md"
+    },
+    {
+      "id": "caelestia-v2",
+      "name": "Caelestia V2",
+      "description": "Alternative Quickshell/Caelestia V2 desktop-shell integration.",
+      "category": "desktop",
+      "type": "desktop-shell",
+      "canonical_location": "config/caelestia/",
+      "version": null,
+      "maturity": "beta",
+      "importance": "optional",
+      "dependencies": ["hyprland", "qs", "caelestia"],
+      "conflicts": ["deblestia-nova", "aurora-core"],
+      "profiles": ["FULL"],
+      "commands": {
+        "check": "./install-custom-debian-v2.sh check",
+        "install": "./install-custom-debian-v2.sh install",
+        "update": "./update.sh",
+        "restore": "./uninstall.sh restore"
+      },
+      "installed_marker": "~/.config/caelestia",
+      "independently_installable": true,
+      "manager_required": false,
+      "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
+      "documentation": "config/caelestia/README.md"
     },
     {
       "id": "deblestia-shell",
@@ -227,6 +277,81 @@
       "documentation": "apps/system-apps/mirrorbridge/README.md"
     },
     {
+      "id": "pericored",
+      "name": "Pericored",
+      "description": "Read-only Rust udev and IPC service used by PeriphX.",
+      "category": "component",
+      "type": "system-service",
+      "canonical_location": "config/v3/pericored/",
+      "version": "0.1.0",
+      "maturity": "prototype",
+      "importance": "recommended",
+      "dependencies": ["rust", "cargo", "udev"],
+      "conflicts": [],
+      "profiles": ["BALANCED", "FULL"],
+      "commands": {
+        "check": "cd config/v3/pericored && cargo test --locked",
+        "install": "./install-v3.sh install",
+        "update": "./update.sh",
+        "restore": "./uninstall.sh restore"
+      },
+      "installed_marker": "~/.local/lib/debian-next-v3/pericored",
+      "independently_installable": false,
+      "manager_required": false,
+      "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
+      "documentation": "config/v3/README.md"
+    },
+    {
+      "id": "mpvpaper-hub",
+      "name": "MPVpaper Hub",
+      "description": "Optional local/web discovery and integration UI for MPVpaper Engine.",
+      "category": "component",
+      "type": "system-application",
+      "canonical_location": "mpvpaper-hub/",
+      "version": null,
+      "maturity": "experimental",
+      "importance": "optional",
+      "dependencies": ["node", "mpvpaper-engine"],
+      "conflicts": [],
+      "profiles": ["BALANCED", "FULL"],
+      "commands": {
+        "check": "cd mpvpaper-hub && npm test",
+        "install": "cd mpvpaper-hub && npm run build",
+        "update": "./update.sh",
+        "restore": "./uninstall.sh restore"
+      },
+      "installed_marker": "~/.local/lib/mpvpaper-engine/hub",
+      "independently_installable": false,
+      "manager_required": false,
+      "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
+      "documentation": "mpvpaper-hub/README.md"
+    },
+    {
+      "id": "hyprscape",
+      "name": "HyprScape",
+      "description": "Aurora nested notch and floating-system component for Hyprland.",
+      "category": "desktop",
+      "type": "desktop-component",
+      "canonical_location": "apps/workspaces/aurora/hyprscape/",
+      "version": null,
+      "maturity": "prototype",
+      "importance": "optional",
+      "dependencies": ["Hyprland", "gtk4"],
+      "conflicts": [],
+      "profiles": ["LITE", "BALANCED", "FULL"],
+      "commands": {
+        "check": "./install-hyprscape.sh check",
+        "install": "./install-hyprscape.sh install",
+        "update": "./update.sh",
+        "restore": "./uninstall-hyprscape.sh restore"
+      },
+      "installed_marker": "~/.local/lib/hyprscape",
+      "independently_installable": true,
+      "manager_required": false,
+      "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
+      "documentation": "apps/workspaces/aurora/hyprscape/README.md"
+    },
+    {
       "id": "aurora-core",
       "name": "Aurora Workspace",
       "description": "Pre-alpha native C++/Meson Aurora workspace and HyprScape component.",
@@ -258,7 +383,7 @@
       "category": "ecosystem",
       "type": "management-tool",
       "canonical_location": "manager/",
-      "version": null,
+      "version": "0.1.0",
       "maturity": "beta",
       "importance": "optional",
       "dependencies": [],
@@ -275,6 +400,31 @@
       "manager_required": false,
       "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
       "documentation": "manager/README.md"
+    },
+    {
+      "id": "deblestia-installer",
+      "name": "Deblestia Rust Installer",
+      "description": "Experimental GTK4 installer UI that remains separate from the functional shell installer.",
+      "category": "ecosystem",
+      "type": "installer",
+      "canonical_location": "installer/",
+      "version": "0.1.0",
+      "maturity": "experimental",
+      "importance": "optional",
+      "dependencies": ["gtk4", "libadwaita"],
+      "conflicts": [],
+      "profiles": ["LITE", "BALANCED", "FULL"],
+      "commands": {
+        "check": "cd installer && cargo test",
+        "install": "cd installer && cargo build --release",
+        "update": "./update.sh",
+        "restore": "./uninstall.sh restore"
+      },
+      "installed_marker": "~/.local/bin/deblestia-installer",
+      "independently_installable": true,
+      "manager_required": false,
+      "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
+      "documentation": "docs/architecture/DEBLESTIA-ARCHITECTURE.md"
     }
   ]
 }

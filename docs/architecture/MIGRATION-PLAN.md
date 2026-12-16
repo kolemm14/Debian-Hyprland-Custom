@@ -88,6 +88,13 @@ to it and the Rust installer only after validation. Manager must consume Core
 interfaces or a read-only registry adapter and must never be an install/update
 dependency.
 
+The Rust adapter now loads `manifests/profiles.json` for Lite, Balanced, and
+Full. It keeps TOML and `manifests/components.tsv` fallbacks for compatibility.
+Hardcoded repository and backup paths were replaced with the repository
+environment/current directory and XDG directories. The Rust UI remains
+incomplete and is not the functional setup engine; shell/restore/update behavior
+continues to be delegated to the existing scripts.
+
 ## Phase 6: validation
 
 Minimum validations:

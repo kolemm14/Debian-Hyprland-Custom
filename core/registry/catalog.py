@@ -17,7 +17,7 @@ MATURITIES = {"stable", "beta", "experimental", "prototype", "planned", "depreca
 IMPORTANCES = {"required", "recommended", "optional"}
 REQUIRED_FIELDS = {
     "id", "name", "description", "category", "type", "canonical_location",
-    "maturity", "importance", "dependencies", "conflicts", "profiles",
+    "version", "maturity", "importance", "dependencies", "conflicts", "profiles",
     "commands", "independently_installable", "manager_required",
     "project_url", "documentation",
 }

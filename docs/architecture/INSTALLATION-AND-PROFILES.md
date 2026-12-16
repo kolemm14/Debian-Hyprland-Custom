@@ -29,9 +29,10 @@ There are two profile formats:
 | Setup shell/visual | `profiles/LITE.conf`, `profiles/BALANCED.conf`, `profiles/FULL.conf`, `profiles/LEGACY.conf` | copied to setup state and selected visual settings |
 | Rust installer | `installer/data/profiles/lite.toml`, `balanced.toml`, `full.toml` | installer display text and component booleans |
 
-The profile TOMLs and setup TSV disagree in part: the TSV controls actual shell
-installation today, while TOMLs describe an installer view. A shared profile
-model must map both formats until the Rust installer consumes the same planner.
+The profile TOMLs and setup TSV are now compatibility surfaces. Both shell and
+Rust loaders use `manifests/profiles.json` for Lite, Balanced, and Full.
+`manifests/components.tsv` remains a legacy fallback for installer IDs.
+The Rust UI is still experimental and does not replace `install.sh`.
 
 ## Deblestia Lite
 

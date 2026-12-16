@@ -4,7 +4,7 @@ MPVpaper Engine est une application de bureau Linux (GTK4 + Libadwaita) pour gé
 
 ## Télécharger et installer
 
-Le workflow de release publie le paquet Debian de l’installateur central, pas un paquet autonome de MPVpaper Engine. Téléchargez les sources de l’application avec un clone partiel du dépôt :
+La release autonome de MPVpaper Engine est déclenchée par un tag `mpvpaper-engine-v*`, indépendamment de la release de l’installateur Debian (`v*`). GitHub fournit automatiquement les archives source ZIP et tar.gz. Téléchargez les sources de l’application avec un clone partiel du dépôt :
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse \

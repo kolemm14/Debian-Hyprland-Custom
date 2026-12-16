@@ -1,5 +1,5 @@
-"""Shared foundations for MPVpaper Engine 2."""
+"""Shared foundations for MPVpaper Engine."""
 
-__version__ = "2.0.0.dev1"
+__version__ = "1.0.0"
 
 __all__ = ["__version__"]

@@ -16,7 +16,7 @@ playable video. Moving that directory later invalidates its registered path.
 The SQLite schema migration preserves IDs, favorites, history and playlists.
 Library scans skip project resources/previews as separate wallpapers.
 
-The default V2 GUI includes **Ajouter un projet local…** in the inspector,
+The default GUI includes **Ajouter un projet local…** in the inspector,
 per-item type/runtime/readiness/compatibility diagnostics and Apply/Stop actions.
 MPV-specific controls report an unsupported operation on Scene. Theme extraction
 and automatic thumbnail rendering are not performed on Scene/Web directories.

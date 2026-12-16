@@ -29,7 +29,7 @@ from .playlists import PlaylistManager
 from .recommendations import RecommendationEngine
 
 
-ENGINE_VERSION = "2.0-d3"
+ENGINE_VERSION = "1.0.0"
 LOGGER = logging.getLogger(__name__)
 
 

@@ -1,4 +1,4 @@
-"""GTK4/libadwaita application for MPVpaper Engine 2."""
+"""GTK4/libadwaita application for MPVpaper Engine."""
 
 from __future__ import annotations
 
@@ -293,7 +293,7 @@ class RecommendationCard(Gtk.FlowBoxChild):
 
 class EngineWindow(Adw.ApplicationWindow):
     def __init__(self, app, backend=None):
-        super().__init__(application=app, title="MPVpaper Engine 2")
+        super().__init__(application=app, title="MPVpaper Engine")
         self.backend = backend or GuiBackend()
         self.tasks = AsyncTasks()
         self.download_tasks = AsyncTasks(workers=1)

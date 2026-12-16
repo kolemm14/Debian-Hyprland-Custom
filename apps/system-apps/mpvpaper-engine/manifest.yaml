@@ -1,7 +1,7 @@
 {
   "id": "mpvpaper-engine",
   "name": "MPVpaper Engine",
-  "version": "2.0.0",
+  "version": "1.0.0",
   "category": "system-app",
   "kind": "desktop-application",
   "description": "GTK4 wallpaper manager and playback service with MPV, optional Linux Wallpaper Engine, automation, and separate Hub integrations.",

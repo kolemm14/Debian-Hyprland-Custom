@@ -21,6 +21,16 @@ installation and update flows are validated. See the [application catalog](docs/
 [monorepo architecture](docs/architecture/monorepo.md), [migration guide](docs/development/migration-guide.md),
 and [contributor guide](CONTRIBUTING.md).
 
+The Deblestia architecture documents distinguish observed code from the
+progressive target: [architecture](docs/architecture/DEBLESTIA-ARCHITECTURE.md),
+[component catalog](docs/architecture/COMPONENT-CATALOG.md),
+[installation and profiles](docs/architecture/INSTALLATION-AND-PROFILES.md),
+and [migration plan](docs/architecture/MIGRATION-PLAN.md).
+
+The central metadata is in `manifests/components.json`; Lite, Balanced, and
+Full profiles are in `manifests/profiles.json`. Legacy TSV, INI, and TOML
+formats remain supported compatibility surfaces.
+
 ## Screenshots
 
 ### Deblestia Bar

@@ -47,6 +47,17 @@ installations et mises à jour ne sont pas validées. Consultez la [cartographie
 la [vue monorepo](docs/architecture/monorepo.md), le [guide de migration](docs/development/migration-guide.md)
 et [CONTRIBUTING.md](CONTRIBUTING.md).
 
+Les documents Deblestia font aussi la distinction entre les chemins actuels et
+la cible progressive : [architecture](docs/architecture/DEBLESTIA-ARCHITECTURE.md),
+[catalogue des composants](docs/architecture/COMPONENT-CATALOG.md),
+[installation et profils](docs/architecture/INSTALLATION-AND-PROFILES.md) et
+[plan de migration](docs/architecture/MIGRATION-PLAN.md).
+
+Le catalogue central enregistre les métadonnées de composants dans
+`manifests/components.json`; les profils Lite, Balanced et Full sont dans
+`manifests/profiles.json`. Les anciens manifestes TSV/INI/TOML et les
+installateurs racines restent utilisables comme interfaces de compatibilité.
+
 ## 🎬 Démonstration Deblestia
 
 <p align="center">

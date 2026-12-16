@@ -21,7 +21,10 @@ import main as updater_main
 class ApplicationRegistryTests(unittest.TestCase):
     def test_discovers_valid_manifests(self):
         apps = registry.load_manifests(ROOT)
-        self.assertEqual([app["id"] for app in apps], ["mirrorbridge", "mpvpaper-engine"])
+        self.assertEqual(
+            [app["id"] for app in apps],
+            ["mirrorbridge", "mpvpaper-engine", "aurora"],
+        )
 
     def test_reports_available_and_incompatible(self):
         app = next(item for item in registry.load_manifests(ROOT) if item["id"] == "mirrorbridge")

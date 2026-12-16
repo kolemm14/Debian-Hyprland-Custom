@@ -32,6 +32,39 @@ deblestia_component_field() {
 }
 
 deblestia_components_for_profile() {
+    if [ -f "$deblestia_repo_dir/manifests/profiles.json" ] &&
+       python3 "$deblestia_repo_dir/core/registry/profiles.py" --validate >/dev/null 2>&1; then
+        python3 - "$deblestia_repo_dir/manifests/profiles.json" "$deblestia_manifest" "$1" <<'PY'
+import json
+import sys
+
+profile_path, manifest_path, profile_id = sys.argv[1:4]
+with open(profile_path, encoding="utf-8") as handle:
+    profiles = json.load(handle)["profiles"]
+profile = next(
+    (item for item in profiles if item["id"] == profile_id.upper()),
+    None,
+)
+if profile is None:
+    raise SystemExit(0)
+
+legacy_ids = set()
+with open(manifest_path, encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if line and not line.startswith("#"):
+            fields = line.split("\t")
+            if len(fields) >= 1:
+                legacy_ids.add(fields[0])
+
+seen = set()
+for component_id in profile["installed"] + profile["recommended"]:
+    if component_id in legacy_ids and component_id not in seen:
+        seen.add(component_id)
+        print(component_id)
+PY
+        return
+    fi
     awk -F '\t' -v profile="$1" \
         '$0 !~ /^#/ && ("," $4 ",") ~ ("," profile ",") {print $1}' \
         "$deblestia_manifest"

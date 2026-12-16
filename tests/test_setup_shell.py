@@ -3,6 +3,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import json
 
 
 ROOT = Path(__file__).parents[1]
@@ -72,6 +73,24 @@ class SetupShellTests(unittest.TestCase):
             self.assertFalse((Path(directory) / "deblestia/setup").exists())
             self.assertEqual(result_en.returncode, 0)
             self.assertIn("no changes were made", result_en.stdout)
+
+    def test_json_profile_plan_distinguishes_recommended_and_optional(self):
+        full = self.execute(["./install.sh", "plan", "--json"])
+        self.assertEqual(full.returncode, 0)
+        plan = json.loads(full.stdout)
+        self.assertIn("mpvpaper-engine", plan["components"])
+        self.assertIn("periphx", plan["components"])
+        self.assertNotIn("mirrorbridge", plan["components"])
+        self.assertNotIn("custom-manager", plan["components"])
+
+        balanced = self.execute(
+            ["./install.sh", "plan", "--json"],
+            DEBLESTIA_PROFILE="BALANCED",
+        )
+        self.assertEqual(balanced.returncode, 0)
+        balanced_plan = json.loads(balanced.stdout)
+        self.assertIn("mpvpaper-engine", balanced_plan["components"])
+        self.assertIn("periphx", balanced_plan["components"])
 
 
 if __name__ == "__main__":

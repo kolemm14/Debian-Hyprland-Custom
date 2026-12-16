@@ -15,6 +15,18 @@ deblestia_compatibility() {
 }
 
 deblestia_component_field() {
+    local catalog_field
+    case "$2" in
+        2) catalog_field=name ;;
+        *) catalog_field= ;;
+    esac
+    if [ -f "$deblestia_repo_dir/manifests/components.json" ] &&
+       [ -n "$catalog_field" ] &&
+       python3 "$deblestia_repo_dir/core/registry/catalog.py" --validate >/dev/null 2>&1; then
+        python3 "$deblestia_repo_dir/core/registry/catalog.py" --component "$1" |
+            python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1], ""))' "$catalog_field"
+        return
+    fi
     awk -F '\t' -v id="$1" -v field="$2" \
         '$0 !~ /^#/ && $1 == id {print $field; exit}' "$deblestia_manifest"
 }

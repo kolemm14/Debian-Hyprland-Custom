@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone)]
 pub enum InstallerPage {
@@ -41,6 +40,10 @@ pub struct InstallerState {
 
 impl InstallerState {
     pub fn new() -> Self {
+        let repo_dir = std::env::var("DHC_REPO_ROOT")
+            .map(PathBuf::from)
+            .or_else(|_| std::env::current_dir())
+            .unwrap_or_else(|_| PathBuf::from("."));
         Self {
             current_page: InstallerPage::Welcome,
             hardware_info: None,
@@ -49,7 +52,7 @@ impl InstallerState {
             selected_components: Vec::new(),
             dry_run: false,
             language: "en".to_string(),
-            repo_dir: PathBuf::from("/home/mouhamet/Debian-Hyprland-Custom"),
+            repo_dir,
             installation_log: Vec::new(),
         }
     }

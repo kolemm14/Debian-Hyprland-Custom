@@ -1,7 +1,8 @@
-use anyhow::{Result, Context};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -15,9 +16,12 @@ pub struct BackupManifest {
 
 pub fn create_backup(profile: &str, components: &[String]) -> Result<String> {
     let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let backup_dir = format!("/home/mouhamet/.local/share/deblestia/backups/{}", timestamp);
+    let base_dir = dirs::data_dir()
+        .unwrap_or_else(|| Path::new(".").to_path_buf())
+        .join("deblestia/backups");
+    let backup_dir = base_dir.join(timestamp.to_string());
     fs::create_dir_all(&backup_dir)?;
-    
+
     let manifest = BackupManifest {
         schema_version: 1,
         installation_id: format!("inst_{}", timestamp),
@@ -25,28 +29,29 @@ pub fn create_backup(profile: &str, components: &[String]) -> Result<String> {
         components: components.to_vec(),
         files: vec![],
     };
-    
-    let manifest_path = format!("{}/manifest.json", backup_dir);
+
+    let manifest_path = backup_dir.join("manifest.json");
     fs::write(manifest_path, serde_json::to_string_pretty(&manifest)?)?;
-    
+
+    let config_base = dirs::config_dir().unwrap_or_else(|| Path::new(".").to_path_buf());
     let config_dirs = ["hypr", "waybar", "caelestia"];
     for dir in &config_dirs {
-        let src = format!("/home/mouhamet/.config/{}", dir);
-        let dst = format!("{}/{}", backup_dir, dir);
-        if Path::new(&src).exists() {
+        let src = config_base.join(dir);
+        let dst = backup_dir.join(dir);
+        if src.exists() {
             let _ = Command::new("cp").arg("-r").arg(&src).arg(&dst).status();
         }
     }
-    
-    Ok(backup_dir)
-}
 
-use std::process::Command;
+    Ok(backup_dir.display().to_string())
+}
 
 pub fn list_backups() -> Result<Vec<String>> {
     let mut backups = Vec::new();
-    let base_dir = "/home/mouhamet/.local/share/deblestia/backups/";
-    if Path::new(base_dir).exists() {
+    let base_dir = dirs::data_dir()
+        .unwrap_or_else(|| Path::new(".").to_path_buf())
+        .join("deblestia/backups");
+    if base_dir.exists() {
         for entry in fs::read_dir(base_dir)? {
             let entry = entry?;
             if entry.path().is_dir() {
@@ -58,19 +63,23 @@ pub fn list_backups() -> Result<Vec<String>> {
 }
 
 pub fn restore_backup(timestamp: &str) -> Result<()> {
-    let backup_dir = format!("/home/mouhamet/.local/share/deblestia/backups/{}", timestamp);
-    if !Path::new(&backup_dir).exists() {
+    let base_dir = dirs::data_dir()
+        .unwrap_or_else(|| Path::new(".").to_path_buf())
+        .join("deblestia/backups");
+    let backup_dir = base_dir.join(timestamp);
+    if !backup_dir.exists() {
         return Err(anyhow::anyhow!("Backup not found"));
     }
-    
+
+    let config_base = dirs::config_dir().unwrap_or_else(|| Path::new(".").to_path_buf());
     let config_dirs = ["hypr", "waybar", "caelestia"];
     for dir in &config_dirs {
-        let src = format!("{}/{}", backup_dir, dir);
-        let dst = format!("/home/mouhamet/.config/{}", dir);
-        if Path::new(&src).exists() {
+        let src = backup_dir.join(dir);
+        let dst = config_base.join(dir);
+        if src.exists() {
             let _ = Command::new("cp").arg("-r").arg(&src).arg(&dst).status();
         }
     }
-    
+
     Ok(())
 }

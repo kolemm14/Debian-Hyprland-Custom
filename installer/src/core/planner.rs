@@ -1,8 +1,8 @@
-use anyhow::{Result, Context};
+use super::profiles::Profile;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
-use super::profiles::Profile;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct InstallPlan {
@@ -32,11 +32,15 @@ pub fn create_plan(profile: &Profile, manifest_path: &Path, dry_run: bool) -> Re
                 let id = parts[0];
                 let _profiles = parts[3];
                 // For simplicity, add if it matches our basic components
-                if (id == "deblestia-bar" && profile.components.deblestia_bar) ||
-                   (id == "deblestia-nova-lite" && profile.components.nova_lite) ||
-                   (id == "mpvpaper-engine" && profile.components.mpvpaper_engine) ||
-                   (id == "periphx" && profile.components.periphx) ||
-                   (id == "mirrorbridge" && profile.components.mirrorbridge) {
+                if (id == "deblestia-bar" && profile.components.deblestia_bar)
+                    || (id == "deblestia-nova-lite" && profile.components.nova_lite)
+                    || (id == "deblestia-nova" && profile.components.deblestia_nova)
+                    || (id == "deblestia-shell" && profile.components.deblestia_shell)
+                    || (id == "aurora-core" && profile.components.aurora_core)
+                    || (id == "mpvpaper-engine" && profile.components.mpvpaper_engine)
+                    || (id == "periphx" && profile.components.periphx)
+                    || (id == "mirrorbridge" && profile.components.mirrorbridge)
+                {
                     plan.components_to_install.push(id.to_string());
                 }
             }

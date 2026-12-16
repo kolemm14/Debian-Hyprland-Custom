@@ -54,7 +54,7 @@
   "supported_debian_versions": [
     "13"
   ],
-  "supported_profiles": [],
+  "supported_profiles": ["LITE", "BALANCED", "FULL"],
   "installation": {
     "command": "./install-aurora.sh install",
     "compatibility_entry_point": "install-aurora.sh",

@@ -26,20 +26,17 @@ that distinguish observed code from intended architecture.
 
 No implementation file is moved in this phase.
 
-## Phase 2: central catalogue
+## Phase 2: central catalogue — implemented with remaining adapters
 
-Keep existing sources as compatibility readers. Add a central JSON or TOML
-catalogue only after:
+`manifests/components.json` and `manifests/profiles.json` now provide the
+central component/profile data. The shell and Rust profile planner use the
+central profile definitions; `components.tsv`, app manifests, update rules,
+Manager INI, and Rust TOMLs remain distinct compatibility surfaces. The Rust
+executor still has an explicit component-to-root-script mapping and does not
+execute directly from catalog commands. Do not remove any legacy format until
+all readers and installed-state migrations have dedicated compatibility tests.
 
-- every field and updater ID is mapped;
-- app manifests are extended or adapted;
-- profile mappings are defined;
-- a fallback reader exists for missing/invalid central data;
-- tests prove old TSV/INI/TOML behavior still works.
-
-Do not make the central catalogue mandatory for Manager or root installers.
-
-## Phase 3: profile harmonization
+## Phase 3: profile harmonization — component membership shared, visual adapters retained
 
 Map Lite, Balanced, and Full into one internal profile model:
 
@@ -50,9 +47,13 @@ Map Lite, Balanced, and Full into one internal profile model:
 - hardware requirements;
 - shell/bar compatibility and conflicts.
 
-Adapters should continue to generate `profiles/*.conf`,
-`installer/data/profiles/*.toml`, and membership from
-`manifests/components.tsv` until readers are migrated.
+`profiles/*.conf` remains the shell visual/performance surface and
+`installer/data/profiles/*.toml` remains a compatibility fallback. The central
+JSON is used for the current component membership plans. Lite selects Nova
+Lite; Balanced selects Deblestia Bar plus MPVpaper Engine and PeriphX; Full
+selects Nova plus Engine and PeriphX. MirrorBridge and Manager are not
+preselected. Full's central RAM threshold and compatibility detector are both
+12 GiB/8 threads; its description was aligned with that measured value.
 
 ## Phase 4: physical organization
 
@@ -83,49 +84,72 @@ trees, or untracked support directories.
 
 ## Phase 5: setup and Manager
 
-Keep `install.sh` as the shell setup reference. Add shared planning structures
-to it and the Rust installer only after validation. Manager must consume Core
-interfaces or a read-only registry adapter and must never be an install/update
-dependency.
+Keep `install.sh` as the shell setup reference. The central profile registry is
+shared for component selection, but profile visual settings, the Rust script
+mapping, and lifecycle execution are not yet a unified runtime contract.
+Manager remains an optional presentation/diagnostic client and must never be
+an install/update dependency.
 
 The Rust adapter now loads `manifests/profiles.json` for Lite, Balanced, and
-Full. It keeps TOML and `manifests/components.tsv` fallbacks for compatibility.
-Hardcoded repository and backup paths were replaced with the repository
-environment/current directory and XDG directories. The Rust UI remains
-incomplete and is not the functional setup engine; shell/restore/update behavior
-continues to be delegated to the existing scripts.
+Full. Repository discovery honors valid `DHC_REPO_ROOT`, current-directory
+ancestry, and executable ancestry. Backup locations use XDG data/config
+directories; tests pass explicit temporary roots. The UI remains incomplete
+and is not the functional setup engine. Unknown components and missing scripts
+now fail before any installer script is run; known scripts still delegate to
+root shell entry points.
 
 ## Distribution preparation
 
-Release candidates, from strongest to weakest evidence:
+No component is release-cleared by Mission 4:
 
-- MPVpaper Engine: app manifest, README, compatibility installer, updater and
-  restore entry points.
-- MirrorBridge: app manifest, README, Cargo build and compatibility lifecycle.
-- Aurora: app manifest and native Meson build, but pre-alpha maturity and
-  external desktop integration require a Debian-specific validation pass.
-- Deblestia Manager: independent build/install/uninstall scripts and README,
-  but no app-local manifest with complete lifecycle metadata.
-- PeriphX/Pericored: partially independent CLI/service, but source and
-  installation lifecycle remain in the main repository.
-- Bars and Nova variants: shared configuration and compatibility wrappers,
-  without a standalone app manifest or independent package lifecycle.
-- MPVpaper Hub: optional experimental web integration, no npm publication and
-  no autonomous packaging contract.
+- MirrorBridge is the narrowest conditional archive candidate: manifest/Cargo
+  versions agree, three locked Rust tests pass, and its dependency check is
+  non-mutating; however install/update/restore still depend on root scripts.
+- MPVpaper Engine has the strongest component documentation and lifecycle
+  entry points, but the complete 546-test Python suite has five failures and
+  one error. Resolve these before release.
+- Aurora has a local manifest/build and dependency check passes on the current
+  Debian 13 environment; an isolated out-of-tree build completed and all 11
+  Meson tests passed after compiler temporary files were redirected away from
+  the small `/tmp` filesystem. It remains `pre-alpha4` and is not release-cleared.
+- PeriphX/Pericored, Bars/Nova variants, Hub, and Manager remain tied to the
+  main repository or lack an independent packaging/lifecycle contract. Hub is
+  marked private in its npm package metadata and must not be published there.
 
-## Phase 6: validation
+GitHub Releases can later carry archives, checksums, and `.deb` files as assets.
+That is not an APT repository; Debian package discovery requires separately
+hosted, signed APT metadata. Use component-scoped tags and synchronize those
+versions with the local manifest and central catalog in one reviewed change.
 
-Minimum validations:
+## Phase 6: Mission 4 validation results
 
-- `bash -n` for changed shell scripts;
-- ShellCheck if available;
-- Python compile/tests;
-- JSON/TOML parsing;
-- Rust format/clippy/tests for touched Rust projects;
-- updater unit tests in isolated temporary homes;
-- profile and manifest tests;
-- historical path and executable/symlink checks;
-- no real install, uninstall, or user configuration operation.
+Passed: all three shell `plan --json` dry-runs; 40 targeted Python tests
+(catalogue/setup/PeriphX/Aurora profile); all 19 Rust installer workspace
+tests; all 3 MirrorBridge Rust tests; all 16 Pericored Rust tests; all 11
+Aurora Meson tests; JSON syntax
+validation for 59 tracked JSON files; `bash -n` for tracked shell scripts;
+scoped rustfmt checks for changed Rust code and the two component crates;
+PeriphX and MirrorBridge prerequisite checks; Aurora's non-mutating dependency
+and Hyprland check; and the Desktop/Waybar exclusivity shell test. The Aurora
+build used a temporary out-of-tree directory and separate temporary compiler
+space; both were removed after the run.
+
+Not clean or incomplete: MPVpaper Engine's 546 Python tests report five
+failures and one error; broad Python discovery first encounters untracked
+duplicate `test_audio_devices` modules, and explicitly collecting all tracked
+modules still hits an Aurora `storage_service` import-path error. ShellCheck
+`-S error` reports a pre-existing SC1087 issue in
+`apps/workspaces/aurora/scripts/webapp.sh`. Workspace-wide `cargo fmt --check`
+reports pre-existing formatting differences in unrelated Rust files; the
+Mission 4 changed Rust files pass scoped formatting. Initial Aurora attempts
+filled the 968 MiB `/tmp` volume, but the isolated run passed after setting
+`TMPDIR` to the larger home volume. The broad Python collection and Engine
+failures remain as described above.
+
+Rust backup tests exercise only explicit temporary roots, including missing
+and invalid manifests and permission failures as an unprivileged user. No real
+install, uninstall, update, user configuration restore, tag, or release was
+performed.
 
 ## Phase 7: documentation and publication readiness
 

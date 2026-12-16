@@ -34,13 +34,17 @@ operations to compatibility installers. `core/hardware.py` and
 
 `installer/` is a separate Rust/GTK4 installer. It is not the functional
 replacement for `install.sh`: its UI is incomplete and it contains
-installer-specific profile planning. It must converge on shared planning
-interfaces only after compatibility is proved.
+installer-specific execution mappings. Its planner reads the central profile
+and component JSON when both are present; its executor validates every selected
+ID and installer path before starting any scripts. This reduces false-success
+behavior but does not make the GTK UI an end-to-end installer. It must converge
+on shared planning/execution interfaces only after compatibility is proved.
 
 The profile surfaces are split between `profiles/*.conf`, used by `install.sh`
 for visual settings, and `installer/data/profiles/*.toml`, used by the Rust
-installer. This split is a migration concern, not a reason to delete either
-format.
+installer as a compatibility fallback. The central JSON is read by both
+profile planners for component membership; keep the TOML and legacy profile
+files until all callers and migrations are verified.
 
 ### Deblestia Desktop
 
@@ -122,8 +126,12 @@ Canonical paths should describe ownership, not merely move files:
 ## Distribution readiness
 
 MPVpaper Engine and MirrorBridge have the strongest existing standalone
-metadata and compatibility entry points. Aurora has a local manifest but remains
-pre-alpha. PeriphX is partially independent through a wrapper and Pericored, but
-its source inventory and lifecycle remain under `config/v3/`. Deblestia Bars,
-MPVpaper Hub, Manager, and Pericored still rely on repository-relative sources
-or lack a complete app-local manifest.
+metadata and compatibility entry points. The Mission 4 checks did not clear any
+component for a first independent release: Engine's Python suite has failures,
+MirrorBridge's lifecycle still consumes the repository updater, and Aurora
+remains pre-alpha despite its successful out-of-tree build and 11 passing tests.
+PeriphX and Pericored remain tied to the V3 source and installer. Deblestia
+Bars and Nova variants share repository configuration; MPVpaper Hub is private
+and experimental; Manager is optional and lacks a complete app-local manifest.
+Keep GitHub Releases as the future archive/package asset surface; a Debian APT
+repository requires separately published and signed repository metadata.

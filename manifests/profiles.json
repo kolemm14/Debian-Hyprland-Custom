@@ -62,7 +62,7 @@
     {
       "id": "FULL",
       "name": "Deblestia Full",
-      "description": "Complete Deblestia experience for modern hardware with at least 16 GB RAM.",
+      "description": "Complete Deblestia experience for modern hardware with at least 12 GiB RAM.",
       "default_shell": "deblestia-nova",
       "installed": ["hyprland", "deblestia-nova"],
       "recommended": ["mpvpaper-engine", "periphx"],

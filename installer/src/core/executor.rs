@@ -1,8 +1,9 @@
 use super::planner::InstallPlan;
 use anyhow::{anyhow, Result};
+use std::path::Path;
 use std::process::Command;
 
-pub fn execute(plan: &InstallPlan) -> Result<()> {
+pub fn execute(plan: &InstallPlan, repo_dir: &Path) -> Result<()> {
     if plan.is_dry_run {
         println!(
             "Dry run: would install components: {:?}",
@@ -13,23 +14,30 @@ pub fn execute(plan: &InstallPlan) -> Result<()> {
 
     for component in &plan.components_to_install {
         // Find installer script
-        let repo_dir = std::env::var("DHC_REPO_ROOT").unwrap_or_else(|_| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| ".".into())
-                .display()
-                .to_string()
-        });
-        let script = format!("{}/install-{}.sh", repo_dir, component);
+        let script_name = match component.as_str() {
+            "aurora-core" => "install-aurora.sh",
+            "deblestia-bar" => "install-deblestia-bar.sh",
+            "deblestia-nova-lite" => "install-deblestia-nova-lite.sh",
+            "deblestia-nova" => "install-deblestia-nova.sh",
+            "deblestia-shell" => "install-deblestia-shell.sh",
+            "nova2" => "install-deblestia-nova2.sh",
+            "caelestia-v2" => "install-custom-debian-v2.sh",
+            "mpvpaper-engine" => "install-mpvpaper-engine.sh",
+            "periphx" => "install-periphx.sh",
+            "mirrorbridge" => "install-mirrorbridge.sh",
+            _ => continue,
+        };
+        let script = repo_dir.join(script_name);
         if std::path::Path::new(&script).exists() {
             let status = Command::new("bash")
                 .arg(&script)
                 .status()
-                .map_err(|e| anyhow!("Failed to execute {}: {}", script, e))?;
+                .map_err(|e| anyhow!("Failed to execute {}: {}", script.display(), e))?;
 
             if !status.success() {
                 return Err(anyhow!(
                     "Installer script {} failed with status {}",
-                    script,
+                    script.display(),
                     status
                 ));
             }

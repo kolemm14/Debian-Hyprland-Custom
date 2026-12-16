@@ -145,6 +145,31 @@ pub fn load_profile<P: AsRef<Path>>(path: P) -> Result<Profile> {
 }
 
 fn find_repo_root(path: &Path) -> Option<PathBuf> {
+    if let Ok(path) = std::env::var("DHC_REPO_ROOT") {
+        let path = PathBuf::from(path);
+        if path.join("manifests/profiles.json").is_file() {
+            return Some(path);
+        }
+    }
+
+    for start in [
+        std::env::current_dir().ok(),
+        std::env::current_exe()
+            .ok()
+            .and_then(|value| value.parent().map(PathBuf::from)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let mut current = Some(start.as_path());
+        while let Some(directory) = current {
+            if directory.join("manifests/profiles.json").is_file() {
+                return Some(directory.to_path_buf());
+            }
+            current = directory.parent();
+        }
+    }
+
     let mut current = path.parent();
     while let Some(directory) = current {
         if directory.join("manifests/profiles.json").is_file() {
@@ -190,7 +215,7 @@ mod tests {
         let path = root.join("data/profiles/lite.toml");
         let profile = load_profile(path).expect("lite profile should load");
         assert_eq!(profile.profile.id, "LITE");
-        assert!(profile.components.deblestia_bar);
+        assert!(!profile.components.deblestia_bar);
         assert!(profile.components.nova_lite);
         assert!(!profile.components.mpvpaper_engine);
         assert!(!profile.components.periphx);
@@ -203,7 +228,7 @@ mod tests {
         let profile = load_profile(root.join("data/profiles/balanced.toml")).unwrap();
         assert_eq!(profile.profile.id, "BALANCED");
         assert!(profile.components.deblestia_bar);
-        assert!(profile.components.nova_lite);
+        assert!(!profile.components.nova_lite);
         assert!(profile.components.mpvpaper_engine);
         assert!(profile.components.periphx);
         assert!(!profile.components.mirrorbridge);
@@ -214,6 +239,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let profile = load_profile(root.join("data/profiles/full.toml")).unwrap();
         assert_eq!(profile.profile.id, "FULL");
+        assert!(profile.components.deblestia_nova);
         assert!(profile.components.mpvpaper_engine);
         assert!(profile.components.periphx);
         assert!(!profile.components.mirrorbridge);

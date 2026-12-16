@@ -43,6 +43,8 @@ The Rust UI is still experimental and does not replace `install.sh`.
   selected shell does not already own panels;
 - MPVpaper Engine, PeriphX, and MirrorBridge are not required;
 - Manager is never required.
+- Lite selects Nova Lite as its single Waybar variant. Deblestia Bar and Nova 2
+  remain alternatives and are not selected automatically.
 
 ## Deblestia Balanced
 
@@ -53,13 +55,15 @@ The Rust UI is still experimental and does not replace `install.sh`.
 - MirrorBridge remains optional;
 - Waybar remains profile-relevant but conflicts with shells that already
   provide panels must be handled through the shell/component conflict model.
+- Balanced selects Deblestia Bar as its Waybar variant. Nova Lite and Nova 2
+  remain alternatives and are not added as simultaneous active selections.
 
 ## Deblestia Full
 
 - complete visual/configuration experience;
-- MPVpaper Engine, PeriphX, and the Full-compatible shell alternatives are
-  visible selections;
-- MirrorBridge may be preselected but must remain removable;
+- MPVpaper Engine, PeriphX, and Nova are visible selections;
+- MirrorBridge remains optional and must not be selected automatically;
+- Nova owns the desktop panels, so Lite/Nova 2 Waybar variants are not selected;
 - the profile is only recommended when the hardware score, RAM, and
   virtualization state satisfy it;
 - Manager remains outside the required set.

@@ -95,6 +95,24 @@ environment/current directory and XDG directories. The Rust UI remains
 incomplete and is not the functional setup engine; shell/restore/update behavior
 continues to be delegated to the existing scripts.
 
+## Distribution preparation
+
+Release candidates, from strongest to weakest evidence:
+
+- MPVpaper Engine: app manifest, README, compatibility installer, updater and
+  restore entry points.
+- MirrorBridge: app manifest, README, Cargo build and compatibility lifecycle.
+- Aurora: app manifest and native Meson build, but pre-alpha maturity and
+  external desktop integration require a Debian-specific validation pass.
+- Deblestia Manager: independent build/install/uninstall scripts and README,
+  but no app-local manifest with complete lifecycle metadata.
+- PeriphX/Pericored: partially independent CLI/service, but source and
+  installation lifecycle remain in the main repository.
+- Bars and Nova variants: shared configuration and compatibility wrappers,
+  without a standalone app manifest or independent package lifecycle.
+- MPVpaper Hub: optional experimental web integration, no npm publication and
+  no autonomous packaging contract.
+
 ## Phase 6: validation
 
 Minimum validations:

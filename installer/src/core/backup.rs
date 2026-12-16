@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -39,7 +39,10 @@ pub fn create_backup(profile: &str, components: &[String]) -> Result<String> {
         let src = config_base.join(dir);
         let dst = backup_dir.join(dir);
         if src.exists() {
-            let _ = Command::new("cp").arg("-r").arg(&src).arg(&dst).status();
+            let status = Command::new("cp").arg("-r").arg(&src).arg(&dst).status()?;
+            if !status.success() {
+                return Err(anyhow!("Failed to back up {}", src.display()));
+            }
         }
     }
 
@@ -77,7 +80,10 @@ pub fn restore_backup(timestamp: &str) -> Result<()> {
         let src = backup_dir.join(dir);
         let dst = config_base.join(dir);
         if src.exists() {
-            let _ = Command::new("cp").arg("-r").arg(&src).arg(&dst).status();
+            let status = Command::new("cp").arg("-r").arg(&src).arg(&dst).status()?;
+            if !status.success() {
+                return Err(anyhow!("Failed to restore {}", dst.display()));
+            }
         }
     }
 

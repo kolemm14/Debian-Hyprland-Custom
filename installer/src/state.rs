@@ -40,10 +40,7 @@ pub struct InstallerState {
 
 impl InstallerState {
     pub fn new() -> Self {
-        let repo_dir = std::env::var("DHC_REPO_ROOT")
-            .map(PathBuf::from)
-            .or_else(|_| std::env::current_dir())
-            .unwrap_or_else(|_| PathBuf::from("."));
+        let repo_dir = Self::resolve_repo_dir();
         Self {
             current_page: InstallerPage::Welcome,
             hardware_info: None,
@@ -55,5 +52,34 @@ impl InstallerState {
             repo_dir,
             installation_log: Vec::new(),
         }
+    }
+
+    pub fn resolve_repo_dir() -> PathBuf {
+        if let Ok(path) = std::env::var("DHC_REPO_ROOT") {
+            let path = PathBuf::from(path);
+            if path.join("manifests/profiles.json").is_file() {
+                return path;
+            }
+        }
+
+        for start in [
+            std::env::current_dir().ok(),
+            std::env::current_exe()
+                .ok()
+                .and_then(|path| path.parent().map(PathBuf::from)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let mut current = Some(start.as_path());
+            while let Some(directory) = current {
+                if directory.join("manifests/profiles.json").is_file() {
+                    return directory.to_path_buf();
+                }
+                current = directory.parent();
+            }
+        }
+
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
     }
 }

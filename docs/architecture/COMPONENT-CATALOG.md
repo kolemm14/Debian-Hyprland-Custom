@@ -66,6 +66,24 @@ the Balanced profile.
 | `hyprscape` | nested Aurora Hyprland notch/component | `apps/workspaces/aurora/hyprscape/` | prototype | optional |
 | `deblestia-installer` | experimental Rust/GTK installer | `installer/` | experimental | optional |
 
+## Distribution autonomy
+
+| Project | Local manifest | Autonomous lifecycle | Distribution status |
+| --- | --- | --- | --- |
+| MPVpaper Engine | `apps/system-apps/mpvpaper-engine/manifest.yaml` | README, root check/install/restore, updater, state and desktop entries | strongest standalone release candidate |
+| MirrorBridge | `apps/system-apps/mirrorbridge/manifest.yaml` | README, Rust build, root check/build/install/restore | standalone archive or Debian package candidate |
+| Aurora | `apps/workspaces/aurora/manifest.yaml` | README, Meson build, root compatibility installer | native package/archive candidate; remains pre-alpha |
+| PeriphX | `config/v3/components.tsv` only | root wrapper, Rust/GTK build, status and restore | dependent on main repository for now |
+| Pericored | `config/v3/pericored/Cargo.toml` | builds with PeriphX, user service | not a separate release until standalone lifecycle exists |
+| Deblestia Bars/Nova variants | none | shared Waybar files and compatibility root installers | archive/config release possible; not independent packages yet |
+| MPVpaper Hub | none | experimental web sources and Engine-owned integration | no autonomous release; never published as npm |
+| Deblestia Manager | `manager/VERSION` only | README, build/install/uninstall scripts | optional standalone tool candidate |
+
+The central JSON is discovery metadata, not a substitute for app-local
+manifests or lifecycle scripts. Components lacking a local manifest remain
+dependent on the main repository and must not receive an artificial standalone
+release.
+
 The app registry currently discovers only MirrorBridge and MPVpaper Engine in
 `apps/**/manifest.yaml`. Aurora also has a manifest, but registry validation
 tests currently exclude it because manifest category and schema are not yet

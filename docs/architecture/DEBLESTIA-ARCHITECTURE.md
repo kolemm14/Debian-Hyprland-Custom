@@ -118,3 +118,12 @@ Canonical paths should describe ownership, not merely move files:
 5. Move a source group atomically only after installer, updater, sparse
    checkout, tests, and documentation consumers are known.
 6. Never change a prototype or planned status solely to improve the catalogue.
+
+## Distribution readiness
+
+MPVpaper Engine and MirrorBridge have the strongest existing standalone
+metadata and compatibility entry points. Aurora has a local manifest but remains
+pre-alpha. PeriphX is partially independent through a wrapper and Pericored, but
+its source inventory and lifecycle remain under `config/v3/`. Deblestia Bars,
+MPVpaper Hub, Manager, and Pericored still rely on repository-relative sources
+or lack a complete app-local manifest.

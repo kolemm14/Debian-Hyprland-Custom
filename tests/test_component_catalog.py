@@ -138,6 +138,21 @@ class ProfileCatalogTests(unittest.TestCase):
         self.assertFalse(lite["visual"]["heavy_effects"])
         self.assertTrue(full["visual"]["heavy_effects"])
 
+    def test_profiles_do_not_select_conflicting_bar_variants(self):
+        lite = profiles.find_profile("lite")
+        balanced = profiles.find_profile("balanced")
+        full = profiles.find_profile("full")
+        lite_bars = set(lite["installed"] + lite["recommended"]) & {
+            "deblestia-bar", "deblestia-nova-lite", "nova2"
+        }
+        balanced_bars = set(balanced["installed"] + balanced["recommended"]) & {
+            "deblestia-bar", "deblestia-nova-lite", "nova2"
+        }
+        self.assertEqual(lite_bars, {"deblestia-nova-lite"})
+        self.assertEqual(balanced_bars, {"deblestia-bar"})
+        self.assertNotIn("deblestia-nova-lite", full["installed"] + full["recommended"])
+        self.assertIn("deblestia-nova", full["installed"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -430,3 +430,17 @@ Continuer la fusion contrôlée entre les dépôts de travail et les copies loca
 - `scripts/apps/registry.py` vérifie maintenant les manifests locaux contre `manifests/components.json`: version, emplacement canonique, indépendance et besoin de Manager.
 - Manager conserve ses IDs historiques mais chaque entrée compatible porte un `ownership_id` central; les IDs Aurora/Nova sont donc reliés sans suppression ni migration globale.
 - Validations ciblées: 37 tests Python, 25 tests Rust, registres central/applicatif, trois plans shell réussis.
+
+## Consolidation ciblée Manager/Core — 2026-12-17
+
+- Ajout de l'unicité permanente des `ownership_id` dans le parseur C Manager.
+- Le parseur C rejette les IDs invalides et les ownership dupliqués.
+- Ajout d'un test C permanent chargeant `ownership_id`, vérifiant son stockage dans
+  `DcmComponent`, son utilisation via `dcm_component_inspect()` et les rejets
+  invalides/dupliqués.
+- Le test Python vérifie maintenant l'ensemble exact des IDs historiques Manager,
+  leur ownership canonique, leur unicité et leur présence dans le catalogue central.
+- Historique inchangé: `core`, `mpvpaper-engine`, `aurora`, `mirrorbridge`,
+  `nova-shell`, `hyprscape`, `pericored`.
+- Limite: Manager ne charge pas `components.json` à l'exécution; la cohérence est
+  garantie aux tests. Cette dépendance d'exécution n'a pas été introduite.

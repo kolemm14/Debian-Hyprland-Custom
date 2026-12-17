@@ -43,16 +43,45 @@ class ApplicationRegistryTests(unittest.TestCase):
 
     def test_manager_registry_uses_central_component_ownership_ids(self):
         parser = configparser.ConfigParser()
+        parser.optionxform = str
         parser.read(ROOT / "manager/data/components.ini", encoding="utf-8")
         central = json.loads((ROOT / "manifests/components.json").read_text(encoding="utf-8"))
-        central_ids = {item["id"] for item in central["components"]}
-        ownership_ids = {
-            parser.get(section, "ownership_id")
-            for section in parser.sections()
-            if parser.has_option(section, "ownership_id")
+        central_by_id = {item["id"]: item for item in central["components"]}
+        historical_ids = {
+            "core",
+            "mpvpaper-engine",
+            "aurora",
+            "mirrorbridge",
+            "nova-shell",
+            "hyprscape",
+            "pericored",
         }
-        self.assertTrue(ownership_ids)
-        self.assertTrue(ownership_ids <= central_ids)
+        sections = {
+            section.removeprefix("component:")
+            for section in parser.sections()
+            if section.startswith("component:")
+        }
+        self.assertEqual(sections, historical_ids)
+
+        ownership_ids = []
+        expected_ownership = {
+            "core": "core",
+            "mpvpaper-engine": "mpvpaper-engine",
+            "aurora": "aurora-core",
+            "mirrorbridge": "mirrorbridge",
+            "nova-shell": "deblestia-nova",
+            "hyprscape": "hyprscape",
+            "pericored": "pericored",
+        }
+        for historical_id in sorted(historical_ids):
+            section = f"component:{historical_id}"
+            self.assertTrue(parser.has_option(section, "ownership_id"), historical_id)
+            ownership_id = parser.get(section, "ownership_id")
+            self.assertEqual(ownership_id, expected_ownership[historical_id])
+            self.assertIn(ownership_id, central_by_id)
+            ownership_ids.append(ownership_id)
+
+        self.assertEqual(len(ownership_ids), len(set(ownership_ids)))
 
     def test_reports_available_and_incompatible(self):
         app = next(item for item in registry.load_manifests(ROOT) if item["id"] == "mirrorbridge")

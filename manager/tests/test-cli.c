@@ -3,6 +3,8 @@
 #include "cli_render.h"
 #include "cli_logo.h"
 #include "runner.h"
+#include "component.h"
+#include <glib/gstdio.h>
 #include <string.h>
 
 static void routing(void) {
@@ -31,6 +33,69 @@ static void routing(void) {
     g_assert_cmpint(dcm_component_lookup(components, "mpvpaper"), ==, 1);
     g_assert_cmpint(dcm_component_lookup(components, "mpv"), ==, -1);
     g_ptr_array_unref(components);
+}
+static gchar *write_ownership_manifest(const gchar *body) {
+    gchar *path = g_strdup_printf("%s/dcm-ownership-%u.ini",
+                                  g_get_tmp_dir(), g_random_int());
+    g_assert_true(g_file_set_contents(path, body, -1, NULL));
+    return path;
+}
+static void ownership_contract(void) {
+    gchar *valid = write_ownership_manifest(
+        "[component:aurora]\n"
+        "ownership_id=aurora-core\n"
+        "name=Aurora Desktop\n");
+    GError *error = NULL;
+    GPtrArray *components = dcm_components_load(valid, &error);
+    g_assert_no_error(error);
+    g_assert_nonnull(components);
+    g_assert_cmpuint(components->len, ==, 1);
+    DcmComponent *component = g_ptr_array_index(components, 0);
+    g_assert_cmpstr(component->id, ==, "aurora");
+    g_assert_cmpstr(component->ownership_id, ==, "aurora-core");
+
+    DcmContext ctx = {0};
+    ctx.ownership_report = g_key_file_new();
+    g_key_file_set_boolean(ctx.ownership_report, "component:aurora-core", "known", TRUE);
+    g_key_file_set_boolean(ctx.ownership_report, "component:aurora-core", "files_ok", TRUE);
+    g_key_file_set_integer(ctx.ownership_report, "component:aurora-core", "healthy_files", 3);
+    DcmComponentHealth *health = dcm_component_inspect(&ctx, component);
+    g_assert_true(health->owned);
+    g_assert_true(health->files_ok);
+    g_assert_cmpint(health->status, ==, DCM_COMPONENT_INSTALLED);
+    dcm_component_health_free(health);
+    g_key_file_unref(ctx.ownership_report);
+    g_ptr_array_unref(components);
+    g_assert_cmpint(g_unlink(valid), ==, 0);
+    g_free(valid);
+
+    gchar *invalid = write_ownership_manifest(
+        "[component:test]\n"
+        "ownership_id=bad/identity\n"
+        "name=Invalid\n");
+    error = NULL;
+    components = dcm_components_load(invalid, &error);
+    g_assert_null(components);
+    g_assert_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+    g_clear_error(&error);
+    g_assert_cmpint(g_unlink(invalid), ==, 0);
+    g_free(invalid);
+
+    gchar *duplicate = write_ownership_manifest(
+        "[component:first]\n"
+        "ownership_id=shared-owner\n"
+        "name=First\n"
+        "[component:second]\n"
+        "ownership_id=shared-owner\n"
+        "name=Second\n");
+    error = NULL;
+    components = dcm_components_load(duplicate, &error);
+    g_assert_null(components);
+    g_assert_error(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+    g_assert_true(strstr(error->message, "Duplicate ownership_id") != NULL);
+    g_clear_error(&error);
+    g_assert_cmpint(g_unlink(duplicate), ==, 0);
+    g_free(duplicate);
 }
 static void options(void) {
     gboolean animation = TRUE;
@@ -205,7 +270,9 @@ static void spatial_colors(void) {
 }
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
-    g_test_add_func("/cli/router", routing); g_test_add_func("/cli/options", options);
+    g_test_add_func("/cli/router", routing);
+    g_test_add_func("/manager/ownership-contract", ownership_contract);
+    g_test_add_func("/cli/options", options);
     g_test_add_func("/cli/render", rendering); g_test_add_func("/cli/bounded-capture", bounded_capture);
     g_test_add_func("/logo/colors", logo_colors);
     g_test_add_func("/logo/masks", logo_masks);

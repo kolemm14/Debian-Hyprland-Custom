@@ -124,6 +124,20 @@ its local manifest ID for compatibility while `lifecycle.updater_component_id`
 maps it to central `aurora-core`; Manager likewise uses `ownership_id` for
 central ownership while preserving historical display/registry IDs.
 
+Manager's `manager/data/components.ini` is its local runtime registry and does
+not load `manifests/components.json`. An entry may keep a historical
+`[component:...]` ID, but `ownership_id` is the canonical Deblestia component
+reference used for updater ownership reports. The C parser stores
+`ownership_id` in `DcmComponent` and `dcm_component_inspect()` uses it to query
+the `component:<ownership_id>` report section.
+
+Python tests verify that every current historical Manager ID maps to exactly
+the canonical central component ID, ownership IDs are unique, and every
+ownership ID exists in `manifests/components.json`. The C parser rejects
+malformed and duplicate ownership IDs. Manager intentionally does not depend
+on the central JSON at runtime; metadata, versions, and catalogue identity
+remain an automated build/test-time consistency boundary.
+
 ## Canonical paths and compatibility paths
 
 Canonical paths should describe ownership, not merely move files:

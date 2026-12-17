@@ -7,11 +7,23 @@ source_dir="$repo_dir/apps/system-apps/mpvpaper-engine"
 install_dir="$HOME/.local/lib/mpvpaper-engine"
 bin_dir="$HOME/.local/bin"
 desktop_dir="$HOME/.local/share/applications"
-systemd_dir="$HOME/.config/systemd/user"
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+systemd_dir="$config_home/systemd/user"
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/mpvpaper-engine"
 timestamp="$(date +%Y%m%d-%H%M%S)"
-backup_dir="$HOME/.config/mpvpaper-engine-backup-$timestamp"
+backup_dir="$config_home/mpvpaper-engine-backup-$timestamp"
 version_file="${XDG_STATE_HOME:-$HOME/.local/state}/deblestia/apps/mpvpaper-engine.version"
+existing_install=0
+if [ -e "$install_dir/mpvpaper-engine.py" ] || [ -L "$install_dir/mpvpaper-engine.py" ]; then
+    existing_install=1
+fi
+
+systemctl_state() {
+    local unit="$1" state="$2"
+    [ "${MPVPAPER_ENGINE_SKIP_SYSTEMD:-0}" = 1 ] && { printf 'inactive\n'; return; }
+    command -v systemctl >/dev/null 2>&1 || { printf 'inactive\n'; return; }
+    systemctl --user "$state" "$unit" 2>/dev/null | head -n 1
+}
 
 check_dependencies() {
     local command_name failed=0
@@ -80,7 +92,7 @@ if [ "$action" = restore ]; then
         printf 'Updater absent : restauration sûre indisponible.\n' >&2
         exit 1
     fi
-    bash "$repo_dir/update.sh" --restore-component mpvpaper-engine
+    bash "$repo_dir/update.sh" --restore-component mpvpaper-engine || exit $?
     rm -rf -- "$install_dir/.venv"
     update-desktop-database "$desktop_dir" >/dev/null 2>&1 || true
     printf 'MPVpaper Engine retiré ; fichiers personnalisés non suivis conservés.\n'
@@ -91,9 +103,13 @@ if [ "$action" != install ]; then
     exit 2
 fi
 
-check_dependencies
+if [ "${MPVPAPER_ENGINE_SKIP_DEPENDENCY_CHECK:-0}" != 1 ]; then
+    check_dependencies
+fi
 
-bash "$source_dir/install-hud-fonts.sh"
+if [ "${RAIN_CLOCK_SKIP_FONT_INSTALL:-0}" != 1 ]; then
+    bash "$source_dir/install-hud-fonts.sh"
+fi
 
 mkdir -p "$backup_dir" "$install_dir" "$bin_dir" "$desktop_dir" "$systemd_dir" "$data_dir/scenes"
 for path in "$install_dir" "$bin_dir/mpvpaper-engine" "$bin_dir/mpvpaper-enginectl" \
@@ -210,12 +226,38 @@ ln -sfn "$install_dir/mpvpaper-engine-quick-menu" "$bin_dir/mpvpaper-engine-quic
 mkdir -p "$HOME/Pictures/Wallpapers/Live"
 update-desktop-database "$desktop_dir" 2>/dev/null || true
 if [ "${MPVPAPER_ENGINE_SKIP_SYSTEMD:-0}" != 1 ]; then
+    service_active="$(systemctl_state mpvpaper-engine.service is-active)"
+    service_enabled="$(systemctl_state mpvpaper-engine.service is-enabled)"
+    timer_active="$(systemctl_state mpvpaper-engine-prefetch.timer is-active)"
+    timer_enabled="$(systemctl_state mpvpaper-engine-prefetch.timer is-enabled)"
+    prefetch_active="$(systemctl_state mpvpaper-engine-prefetch.service is-active)"
+    prefetch_enabled="$(systemctl_state mpvpaper-engine-prefetch.service is-enabled)"
+
     systemctl --user daemon-reload
-    systemctl --user enable --now mpvpaper-engine.service >/dev/null
-    systemctl --user restart mpvpaper-engine.service >/dev/null || true
-    systemctl --user disable mpvpaper-engine-prefetch.service >/dev/null 2>&1 || true
-    systemctl --user enable --now mpvpaper-engine-prefetch.timer >/dev/null
-    systemctl --user start --no-block mpvpaper-engine-prefetch.service || true
+    if [ "$existing_install" = 1 ]; then
+        if [ "$service_enabled" = enabled ]; then
+            systemctl --user enable mpvpaper-engine.service >/dev/null 2>&1 || true
+        fi
+        if [ "$service_active" = active ] || [ "$service_active" = activating ] || [ "$service_active" = reloading ]; then
+            systemctl --user restart mpvpaper-engine.service >/dev/null || true
+        fi
+        if [ "$timer_enabled" = enabled ]; then
+            systemctl --user enable mpvpaper-engine-prefetch.timer >/dev/null 2>&1 || true
+        fi
+        if [ "$timer_active" = active ] || [ "$timer_active" = activating ]; then
+            systemctl --user start mpvpaper-engine-prefetch.timer >/dev/null 2>&1 || true
+        fi
+        if [ "$prefetch_enabled" = enabled ]; then
+            systemctl --user enable mpvpaper-engine-prefetch.service >/dev/null 2>&1 || true
+        fi
+        if [ "$prefetch_active" = active ] || [ "$prefetch_active" = activating ]; then
+            systemctl --user start mpvpaper-engine-prefetch.service >/dev/null 2>&1 || true
+        fi
+    else
+        systemctl --user enable --now mpvpaper-engine.service >/dev/null
+        systemctl --user disable mpvpaper-engine-prefetch.service >/dev/null 2>&1 || true
+        systemctl --user enable --now mpvpaper-engine-prefetch.timer >/dev/null
+    fi
 fi
 
 printf 'MPVpaper Engine installé. Sauvegarde : %s\n' "$backup_dir"

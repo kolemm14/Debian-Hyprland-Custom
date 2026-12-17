@@ -360,6 +360,107 @@ class UpdateSystemTests(unittest.TestCase):
         self.update()
         self.assertEqual(trace.read_text(), before)
 
+    def test_mpvpaper_restore_removes_owned_files_and_preserves_user_files(self):
+        trace = self.fake_systemd()
+        trace.touch()
+        production = json.loads((ROOT / 'manifests/update-files.json').read_text())
+        mapping = {
+            'schema': 1,
+            'rules': self.rules + [
+                rule for rule in production['rules']
+                if rule['component'] == 'mpvpaper-engine'
+            ],
+            'services': {'mpvpaper-engine': [
+                'mpvpaper-engine.service',
+                'mpvpaper-engine-prefetch.service',
+                'mpvpaper-engine-prefetch.timer',
+            ]},
+            'packages': {},
+        }
+        self.write(self.repo, 'manifests/update-files.json', json.dumps(mapping))
+        self.write(self.upstream, 'manifests/update-files.json', json.dumps(mapping))
+        self.write(self.repo, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.py',
+                   'print("engine v1")\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.py',
+                   'print("engine v2")\n')
+        self.write(self.repo, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.service',
+                   '[Service]\nExecStart=/bin/true\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.service',
+                   '[Service]\nExecStart=/bin/true\n')
+        self.write(self.repo, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine-prefetch.service',
+                   '[Service]\nExecStart=/bin/true\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine-prefetch.service',
+                   '[Service]\nExecStart=/bin/true\n')
+        self.write(self.repo, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine-prefetch.timer',
+                   '[Timer]\nOnBootSec=30s\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine-prefetch.timer',
+                   '[Timer]\nOnBootSec=30s\n')
+        self.commit(self.repo)
+        self.initial = self.git('rev-parse', 'HEAD')
+        self.publish()
+
+        self.write(self.home, '.local/lib/mpvpaper-engine/mpvpaper-engine.py',
+                   'print("engine v1")\n', 0o755)
+        self.write(self.home, '.local/bin/mpvpaper-engine', '#!/bin/sh\n', 0o755)
+        self.write(
+            self.home,
+            '.config/systemd/user/mpvpaper-engine.service',
+            '[Service]\nExecStart=/bin/true\n',
+        )
+        self.write(
+            self.home,
+            '.config/systemd/user/mpvpaper-engine-prefetch.service',
+            '[Service]\nExecStart=/bin/true\n',
+        )
+        self.write(
+            self.home,
+            '.config/systemd/user/mpvpaper-engine-prefetch.timer',
+            '[Timer]\nOnBootSec=30s\n',
+        )
+        timer_custom = self.write(
+            self.home,
+            '.config/systemd/user/mpvpaper-engine-prefetch.timer',
+            '[Timer]\nOnBootSec=99s\n',
+        )
+        config = self.write(
+            self.home,
+            '.config/mpvpaper-engine/config.json',
+            '{"outputs":{"DP-1":{"wallpaper":"personal.mp4"}}}',
+        )
+        media = self.write(
+            self.home,
+            'Pictures/Wallpapers/Live/personal.mp4',
+            'personal media',
+        )
+        self.update('--record-component', 'mpvpaper-engine')
+        recorded = json.loads(self.locations.manifest.read_text())
+        self.assertIn('mpvpaper-engine', recorded['components'])
+        unit_keys = [
+            key for key in recorded['files']
+            if 'systemd/user/' in key
+        ]
+        self.assertTrue(unit_keys, recorded['files'])
+        self.update('--restore-component', 'mpvpaper-engine')
+
+        self.assertFalse((self.home / '.local/lib/mpvpaper-engine/mpvpaper-engine.py').exists())
+        self.assertEqual(config.read_text(), '{"outputs":{"DP-1":{"wallpaper":"personal.mp4"}}}')
+        self.assertEqual(media.read_text(), 'personal media')
+        self.assertEqual(timer_custom.read_text(), '[Timer]\nOnBootSec=99s\n')
+        trace_text = trace.read_text()
+        self.assertIn('--user stop mpvpaper-engine.service', trace_text)
+        self.assertIn('--user stop mpvpaper-engine-prefetch.timer', trace_text)
+
+    def test_mpvpaper_untracked_restore_is_explicitly_refused(self):
+        engine_file = self.write(
+            self.home,
+            '.local/lib/mpvpaper-engine/mpvpaper-engine.py',
+            'print("untracked")\n',
+            0o755,
+        )
+        result = self.update('--restore-component', 'mpvpaper-engine', ok=False)
+        self.assertIn('Composant non suivi', result.stderr)
+        self.assertEqual(engine_file.read_text(), 'print("untracked")\n')
+
     def test_mpvpaper_absent_does_not_install_files_or_start_service(self):
         trace = self.fake_systemd()
         production = json.loads((ROOT / 'manifests/update-files.json').read_text())

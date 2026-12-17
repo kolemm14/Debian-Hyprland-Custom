@@ -248,13 +248,17 @@ def main(argv=None):
         if args.restore_component:
             state = read_json(locations.manifest, None)
             if not state or args.restore_component not in state.get('components', []):
-                print(f"Composant non suivi : {args.restore_component}")
-                return 0
+                raise UpdateError(f"Composant non suivi : {args.restore_component}")
             owned = {key: entry for key, entry in state.get('files', {}).items()
                      if entry.get('component') == args.restore_component}
-            operations, names, unit_changed = [], set(), False
+            operations = []
+            names = set(recipe(repo).get('services', {}).get(args.restore_component, []))
+            unit_changed = bool(names)
             preserved = []
             for key, entry in owned.items():
+                if 'systemd/user/' in key and key.endswith(('.service', '.timer')):
+                    names.add(Path(key).name)
+                    unit_changed = True
                 actual = snapshot(locations.path(key))
                 if actual is None:
                     continue
@@ -262,9 +266,6 @@ def main(argv=None):
                     preserved.append(key)
                     continue
                 operations.append({'key': key, 'before': actual, 'after': None, 'action': 'D'})
-                if 'systemd/user/' in key and key.endswith(('.service', '.timer')):
-                    names.add(Path(key).name)
-                    unit_changed = True
             updated = {**state,
                        'components': [item for item in state.get('components', []) if item != args.restore_component],
                        'disabled_components': sorted(set(state.get('disabled_components', [])) | {args.restore_component}),

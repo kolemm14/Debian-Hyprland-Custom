@@ -25,12 +25,38 @@ systemctl_state() {
     systemctl --user "$state" "$unit" 2>/dev/null | head -n 1
 }
 
+MISSING_REQUIRED_PKGS=()
+MISSING_RECOMMENDED_PKGS=()
+MISSING_REQUIRED_COMMANDS=()
+
+add_unique_pkg() {
+    local array_name="$1" pkg="$2" existing
+    eval "for existing in \"\${${array_name}[@]:-}\"; do [ \"\$existing\" = \"\$pkg\" ] && return 0; done"
+    eval "${array_name}+=(\"\$pkg\")"
+}
+
 check_dependencies() {
     local command_name failed=0
+    local desktop_names="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+    local desktop_names_lower="${desktop_names,,}"
+    local is_hyprland=0
+    MISSING_REQUIRED_PKGS=()
+    MISSING_RECOMMENDED_PKGS=()
+    MISSING_REQUIRED_COMMANDS=()
+
+    if [[ "$desktop_names_lower" == *gnome* ]]; then
+        printf 'NON PRIS EN CHARGE GNOME : les fonds d’écran ne sont pas pris en charge dans MPVpaper Engine 1.0.0-alpha.\n' >&2
+    fi
+    if [[ "$desktop_names_lower" == *hyprland* ]] || [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+        is_hyprland=1
+    fi
+
     if python3 -c "import gi, cairo; gi.require_version('Gtk', '3.0'); gi.require_version('GtkLayerShell', '0.1'); gi.require_version('PangoCairo', '1.0')" 2>/dev/null; then
         printf 'OK       HUD de bureau indépendant (GTK Layer Shell)\n'
     else
         printf 'OPTIONNEL HUD : installer gir1.2-gtklayershell-0.1 et python3-gi-cairo\n'
+        add_unique_pkg MISSING_RECOMMENDED_PKGS "gir1.2-gtklayershell-0.1"
+        add_unique_pkg MISSING_RECOMMENDED_PKGS "python3-gi-cairo"
     fi
     bash "$source_dir/install-hud-fonts.sh" check || true
     for command_name in ffmpeg ffmpegthumbnailer ffprobe python3 systemctl systemd-run; do
@@ -39,6 +65,12 @@ check_dependencies() {
         else
             printf 'MANQUANT %s\n' "$command_name" >&2
             failed=1
+            case "$command_name" in
+                ffmpeg|ffprobe) add_unique_pkg MISSING_REQUIRED_PKGS "ffmpeg" ;;
+                ffmpegthumbnailer) add_unique_pkg MISSING_REQUIRED_PKGS "ffmpegthumbnailer" ;;
+                python3) add_unique_pkg MISSING_REQUIRED_PKGS "python3" ;;
+                systemctl|systemd-run) add_unique_pkg MISSING_REQUIRED_PKGS "systemd" ;;
+            esac
         fi
     done
     local has_video_backend=0
@@ -50,13 +82,23 @@ check_dependencies() {
     done
     if command -v hyprctl >/dev/null 2>&1; then
         printf 'OK       hyprctl (Hyprland)\n'
+    elif [ "$is_hyprland" -eq 1 ]; then
+        printf 'MANQUANT hyprctl (requis sous Hyprland pour détecter les écrans)\n' >&2
+        failed=1
+        add_unique_pkg MISSING_REQUIRED_COMMANDS "hyprctl"
     else
         printf 'OPTIONNEL hyprctl absent (requis uniquement sous Hyprland)\n'
     fi
+    if [ "$is_hyprland" -eq 1 ] && ! command -v mpvpaper >/dev/null 2>&1; then
+        printf 'MANQUANT mpvpaper (requis pour les fonds d’écran sous Hyprland)\n' >&2
+        failed=1
+        add_unique_pkg MISSING_REQUIRED_COMMANDS "mpvpaper"
+    fi
     if [ "$has_video_backend" -eq 0 ]; then
         printf 'ATTENTION aucun backend vidéo détecté (mpvpaper, mpv ou qdbus6)\n' >&2
+        add_unique_pkg MISSING_RECOMMENDED_PKGS "mpv"
     fi
-    if command -v deno >/dev/null 2>&1 || [ -x "$HOME/.local/bin/deno" ]; then
+    if command -v deno >/dev/null 2>&1 || [ -x "$HOME/.local/bin/deno" ] || [ -x "$HOME/.deno/bin/deno" ]; then
         printf 'OK       deno (défis JavaScript YouTube)\n'
     else
         printf 'RECOMMANDÉ deno (la méthode yt-dlp classique reste disponible)\n'
@@ -73,13 +115,80 @@ check_dependencies() {
     else
         printf 'MANQUANT python3-gi, gir1.2-gtk-4.0 ou gir1.2-adw-1\n' >&2
         failed=1
+        add_unique_pkg MISSING_REQUIRED_PKGS "python3-gi"
+        add_unique_pkg MISSING_REQUIRED_PKGS "gir1.2-gtk-4.0"
+        add_unique_pkg MISSING_REQUIRED_PKGS "gir1.2-adw-1"
     fi
     if python3 -c "import gi; gi.require_version('WebKit', '6.0')" 2>/dev/null; then
         printf 'OK       WebKitGTK 6.0 (navigateur intégré)\n'
     else
         printf 'OPTIONNEL WebKitGTK 6.0 absent; le navigateur intégré sera désactivé\n'
+        add_unique_pkg MISSING_RECOMMENDED_PKGS "gir1.2-webkit-6.0"
+    fi
+
+    if [ "${#MISSING_REQUIRED_PKGS[@]}" -gt 0 ]; then
+        printf 'Commande requise : sudo apt-get install -y %s\n' "${MISSING_REQUIRED_PKGS[*]}"
+    fi
+    if [ "${#MISSING_RECOMMENDED_PKGS[@]}" -gt 0 ]; then
+        printf 'Commande recommandée : sudo apt-get install -y %s\n' "${MISSING_RECOMMENDED_PKGS[*]}"
+    fi
+    if [ "${#MISSING_REQUIRED_COMMANDS[@]}" -gt 0 ]; then
+        printf 'À installer manuellement pour Hyprland : %s\n' "${MISSING_REQUIRED_COMMANDS[*]}" >&2
     fi
     return "$failed"
+}
+
+prompt_missing_dependencies() {
+    local req_count="${#MISSING_REQUIRED_PKGS[@]}"
+    local rec_count="${#MISSING_RECOMMENDED_PKGS[@]}"
+    if [ "$req_count" -eq 0 ] && [ "$rec_count" -eq 0 ]; then
+        return 0
+    fi
+    if [ ! -t 0 ] && [ "${MPVPAPER_ENGINE_PROMPT_DEPS:-0}" != 1 ]; then
+        if [ "$req_count" -gt 0 ]; then
+            printf 'il manque des dependance veiller choisir oui\n' >&2
+            return 1
+        fi
+        return 0
+    fi
+
+    printf '\nDes dépendances manquent (%d requises, %d recommandées).\n' "$req_count" "$rec_count"
+    printf 'Les téléchargements de fonds (y compris depuis le navigateur intégré) sont enregistrés dans : %s\n' "$HOME/Pictures/Wallpapers/Live"
+    printf 'Voulez-vous installer les dépendances [1] manquantes, [2] recommandées, [3/oui] tout, ou [non] ? '
+    local answer=""
+    read -r answer || answer="non"
+    local to_install=()
+    case "${answer,,}" in
+        oui|o|y|yes|3|tout|all)
+            to_install=("${MISSING_REQUIRED_PKGS[@]}" "${MISSING_RECOMMENDED_PKGS[@]}")
+            ;;
+        1|manquantes|requises)
+            to_install=("${MISSING_REQUIRED_PKGS[@]}")
+            ;;
+        2|recommandees|recommandées)
+            to_install=("${MISSING_RECOMMENDED_PKGS[@]}")
+            ;;
+        non|n|no|"")
+            printf 'il manque des dependance veiller choisir oui\n' >&2
+            [ "$req_count" -gt 0 ] && return 1
+            return 0
+            ;;
+        *)
+            printf 'il manque des dependance veiller choisir oui\n' >&2
+            [ "$req_count" -gt 0 ] && return 1
+            return 0
+            ;;
+    esac
+
+    if [ "${#to_install[@]}" -gt 0 ]; then
+        printf 'Exécution : sudo apt-get update && sudo apt-get install -y %s\n' "${to_install[*]}"
+        if command -v sudo >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y "${to_install[@]}"
+        else
+            apt-get update && apt-get install -y "${to_install[@]}"
+        fi
+        check_dependencies || true
+    fi
 }
 
 action="${1:-install}"
@@ -104,7 +213,12 @@ if [ "$action" != install ]; then
 fi
 
 if [ "${MPVPAPER_ENGINE_SKIP_DEPENDENCY_CHECK:-0}" != 1 ]; then
-    check_dependencies
+    check_dependencies || true
+    if [ "${#MISSING_REQUIRED_COMMANDS[@]}" -gt 0 ]; then
+        printf 'Installation interrompue : les commandes requises pour Hyprland sont absentes.\n' >&2
+        exit 1
+    fi
+    prompt_missing_dependencies
 fi
 
 if [ "${RAIN_CLOCK_SKIP_FONT_INSTALL:-0}" != 1 ]; then
@@ -160,39 +274,11 @@ mkdir -p "$install_dir/mpvpaper_engine/runtimes"
 for module in "$source_dir"/mpvpaper_engine/runtimes/*.py; do
     install -m 0644 "$module" "$install_dir/mpvpaper_engine/runtimes/$(basename "$module")"
 done
-# Desktop integrations (GNOME Shell extension + KDE Plasma 6 wallpaper plugin).
+# Keep the GNOME Shell bridge with the app. Engine offers installation only after
+# an explicit user choice from its Settings page; this installer does not enable it.
 if [ -d "$source_dir/integrations" ]; then
     rm -rf -- "$install_dir/integrations"
     cp -a "$source_dir/integrations" "$install_dir/integrations"
-    gnome_ext_src="$source_dir/integrations/gnome-shell/mpvpaper-engine-bg@kebemouhamet08.github.io"
-    gnome_ext_dst="$HOME/.local/share/gnome-shell/extensions/mpvpaper-engine-bg@kebemouhamet08.github.io"
-    if [ -d "$gnome_ext_src" ]; then
-        mkdir -p "$gnome_ext_dst"
-        cp -a "$gnome_ext_src/." "$gnome_ext_dst/"
-        if command -v gsettings >/dev/null 2>&1; then
-            gsettings set org.gnome.shell disable-user-extensions false >/dev/null 2>&1 || true
-            python3 -c '
-import ast, subprocess
-uuid = "mpvpaper-engine-bg@kebemouhamet08.github.io"
-raw = subprocess.check_output(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], text=True).strip()
-if raw.startswith("@as "):
-    raw = raw[4:]
-items = list(ast.literal_eval(raw)) if raw else []
-if uuid not in items:
-    items.append(uuid)
-    subprocess.run(["gsettings", "set", "org.gnome.shell", "enabled-extensions", str(items)], check=False)
-' >/dev/null 2>&1 || true
-        fi
-        if command -v gnome-extensions >/dev/null 2>&1; then
-            gnome-extensions enable mpvpaper-engine-bg@kebemouhamet08.github.io >/dev/null 2>&1 || true
-        fi
-    fi
-    plasma_src="$source_dir/integrations/plasma/io.github.kebemouhamet08.mpvpaper"
-    plasma_dst="$HOME/.local/share/plasma/wallpapers/io.github.kebemouhamet08.mpvpaper"
-    if [ -d "$plasma_src" ]; then
-        mkdir -p "$plasma_dst"
-        cp -a "$plasma_src/." "$plasma_dst/"
-    fi
 fi
 install -m 0755 "$source_dir/install-sddm-background.sh" "$install_dir/install-sddm-background.sh"
 install -m 0644 "$source_dir/sddm-background.patch" "$install_dir/sddm-background.patch"
@@ -212,10 +298,27 @@ install -m 0644 "$source_dir/mpvpaper-engine-prefetch.timer" \
     "$systemd_dir/mpvpaper-engine-prefetch.timer"
 install -m 0644 "$source_dir/mpvpaper-engine.service" \
     "$systemd_dir/mpvpaper-engine.service"
-# GTK resolves application icons from the user icon search path.
-mkdir -p "$HOME/.local/share/icons"
+# GTK, Waybar, and Rofi resolve application icons from hicolor & pixmaps.
+mkdir -p "$HOME/.local/share/icons" "$HOME/.local/share/pixmaps"
 install -m 0644 "$source_dir/icons/mpvpaper-engine.png" "$HOME/.local/share/icons/mpvpaper-engine.png"
 install -m 0644 "$source_dir/icons/mpvpaper-engine.png" "$HOME/.local/share/icons/io.github.kebemouhamet08.MPVpaperEngine.V2.png"
+install -m 0644 "$source_dir/icons/mpvpaper-engine.png" "$HOME/.local/share/pixmaps/mpvpaper-engine.png"
+for icon_size in 16 24 32 48 64 128 256 512; do
+    icon_dir="$HOME/.local/share/icons/hicolor/${icon_size}x${icon_size}/apps"
+    mkdir -p "$icon_dir"
+    if command -v ffmpeg >/dev/null 2>&1; then
+        ffmpeg -hide_banner -loglevel error -y -i "$source_dir/icons/mpvpaper-engine.png" \
+            -vf "scale=${icon_size}:${icon_size}:flags=lanczos" "$icon_dir/mpvpaper-engine.png" 2>/dev/null \
+            || install -m 0644 "$source_dir/icons/mpvpaper-engine.png" "$icon_dir/mpvpaper-engine.png"
+    else
+        install -m 0644 "$source_dir/icons/mpvpaper-engine.png" "$icon_dir/mpvpaper-engine.png"
+    fi
+    cp -f "$icon_dir/mpvpaper-engine.png" "$icon_dir/io.github.kebemouhamet08.MPVpaperEngine.V2.png"
+    cp -f "$icon_dir/mpvpaper-engine.png" "$icon_dir/io.github.kebemouhamet08.MPVpaperEngine.png"
+done
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+fi
 ln -sfn "$install_dir/mpvpaper-engine-launcher" "$bin_dir/mpvpaper-engine"
 ln -sfn "$install_dir/mpvpaper-enginectl.py" "$bin_dir/mpvpaper-enginectl"
 ln -sfn "$install_dir/mpvpaper-engine-toggle" "$bin_dir/mpvpaper-engine-toggle"
@@ -261,6 +364,7 @@ if [ "${MPVPAPER_ENGINE_SKIP_SYSTEMD:-0}" != 1 ]; then
 fi
 
 printf 'MPVpaper Engine installé. Sauvegarde : %s\n' "$backup_dir"
+printf 'Téléchargements (navigateur et URLs) enregistrés dans : %s\n' "$HOME/Pictures/Wallpapers/Live"
 printf 'Lancez-le avec : %s\n' "$bin_dir/mpvpaper-engine"
 
 mkdir -p "$(dirname "$version_file")"

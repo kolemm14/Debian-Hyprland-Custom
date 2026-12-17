@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "manifests" / "components.json"
 LEGACY_TSV = ROOT / "manifests" / "components.tsv"
-MATURITIES = {"stable", "beta", "experimental", "prototype", "planned", "deprecated"}
+MATURITIES = {"stable", "beta", "alpha", "experimental", "prototype", "planned", "deprecated"}
 IMPORTANCES = {"required", "recommended", "optional"}
 REQUIRED_FIELDS = {
     "id", "name", "description", "category", "type", "canonical_location",

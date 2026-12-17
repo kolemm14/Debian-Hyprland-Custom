@@ -138,9 +138,19 @@ def expand_user_path(value: str) -> Path:
 
 
 def version_tuple(value: str) -> tuple[int, ...] | None:
-    if not re.fullmatch(r"\d+(?:\.\d+)*", value):
+    match = re.fullmatch(
+        r"(\d+(?:\.\d+)*)(?:-(alpha|beta|rc)(?:[.-]?(\d+))?)?",
+        value,
+        re.IGNORECASE,
+    )
+    if not match:
         return None
-    return tuple(int(part) for part in value.split("."))
+    release = tuple(int(part) for part in match.group(1).split("."))
+    prerelease = match.group(2)
+    if prerelease is None:
+        return (*release, 4)
+    rank = {"alpha": 1, "beta": 2, "rc": 3}[prerelease.lower()]
+    return (*release, rank, int(match.group(3) or 0))
 
 
 def app_status(

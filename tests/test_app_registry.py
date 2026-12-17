@@ -20,6 +20,16 @@ import main as updater_main
 
 
 class ApplicationRegistryTests(unittest.TestCase):
+    def test_alpha_versions_sort_before_stable_versions(self):
+        self.assertLess(
+            registry.version_tuple("1.0.0-alpha"),
+            registry.version_tuple("1.0.0-beta"),
+        )
+        self.assertLess(
+            registry.version_tuple("1.0.0-beta"),
+            registry.version_tuple("1.0.0"),
+        )
+
     def test_discovers_valid_manifests(self):
         apps = registry.load_manifests(ROOT)
         self.assertEqual(
@@ -187,10 +197,11 @@ class ApplicationRegistryTests(unittest.TestCase):
         self.assertTrue({
             "ffmpeg", "ffmpegthumbnailer", "ffprobe", "python3", "python3-gi",
             "gir1.2-gtk-4.0", "gir1.2-adw-1", "systemctl", "systemd-run",
+            "mpvpaper", "hyprctl",
         }.issubset(runtime_dependencies))
-        self.assertTrue({"mpvpaper", "mpv", "qdbus6", "hyprctl", "gir1.2-webkit-6.0"}
+        self.assertTrue({"mpv", "qdbus6", "gir1.2-webkit-6.0"}
                         .issubset(optional_dependencies))
-        self.assertFalse({"hyprctl", "mpvpaper"} & runtime_dependencies)
+        self.assertFalse({"hyprctl", "mpvpaper"} & optional_dependencies)
         self.assertTrue((ROOT / "apps/system-apps/mpvpaper-engine" / app["app_entry"]).is_file())
         self.assertTrue((ROOT / "apps/system-apps/mpvpaper-engine" / app["ui_entry"]).is_file())
 
@@ -244,11 +255,11 @@ class ApplicationRegistryTests(unittest.TestCase):
             "home:.local/lib/mpvpaper-engine/integrations/gnome-shell/mpvpaper-engine-bg@kebemouhamet08.github.io/extension.js",
             inventory,
         )
-        self.assertIn(
+        self.assertNotIn(
             "home:.local/share/gnome-shell/extensions/mpvpaper-engine-bg@kebemouhamet08.github.io/extension.js",
             inventory,
         )
-        self.assertIn(
+        self.assertNotIn(
             "home:.local/share/plasma/wallpapers/io.github.kebemouhamet08.mpvpaper/contents/ui/main.qml",
             inventory,
         )

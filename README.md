@@ -240,6 +240,11 @@ Le HUD dispose d’un affichage de bureau indépendant du fond d’écran et d�
 Hugo Santos (@hugo-sants) :
 [réglages, dépendances et dépannage](docs/MPVPAPER-HUD.md).
 
+> **MPVpaper Engine 1.1.0 :** Hyprland Wayland est l’environnement de référence;
+> GNOME Wayland/X11 et KDE Plasma disposent aussi de lecteurs dédiés. La validation
+> visuelle dépend du bureau, du GPU et de l’écran. Voir le
+> [guide Engine](apps/system-apps/mpvpaper-engine/README.md).
+
 <p align="center">
   <a href="https://youtu.be/2UVaLgqGK7k?si=VjY4wZeRyzTsoTa_">
     <img src="https://img.youtube.com/vi/2UVaLgqGK7k/maxresdefault.jpg"

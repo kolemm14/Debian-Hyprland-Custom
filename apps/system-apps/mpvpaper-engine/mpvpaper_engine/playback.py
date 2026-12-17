@@ -24,7 +24,7 @@ from .hud import HudManager
 from .hud import normalized_hud, merge_hud, effective_hud
 from .hud_overlay import DesktopHud
 from .paths import EnginePaths
-from .profiles import effective_settings, mpv_option_fragments
+from .profiles import detect_hardware_context, effective_settings, mpv_option_fragments
 from .state import StateStore
 from .systemd import SystemdError, SystemdManager
 from .wallpaper_providers import WallpaperProviderManager
@@ -161,6 +161,16 @@ def color_filter(values: dict[str, Any]) -> str:
     )
 
 
+def _is_neutral_color_filter(profile: dict[str, Any]) -> bool:
+    temperature = int(round(float(profile.get("temperature", 6500))))
+    return (
+        temperature == 6500
+        and float(profile.get("red_balance", 0)) == 0.0
+        and float(profile.get("green_balance", 0)) == 0.0
+        and float(profile.get("blue_balance", 0)) == 0.0
+    )
+
+
 class PlaybackController:
     def __init__(
         self,
@@ -170,6 +180,9 @@ class PlaybackController:
         systemd: SystemdManager | None = None,
         provider_manager: WallpaperProviderManager | None = None,
         monitor_detector=None,
+        env_detector=None,
+        plasma_controller=None,
+        walpe_runtime=None,
     ):
         self.config = config
         self.paths = paths or EnginePaths.from_environment()
@@ -177,10 +190,52 @@ class PlaybackController:
         self.systemd = systemd or SystemdManager()
         self.provider_manager = provider_manager or WallpaperProviderManager()
         self.monitor_detector = monitor_detector
+        self.env_detector = env_detector
+        self._plasma_controller = plasma_controller
+        self._walpe_runtime = walpe_runtime
         self.hud = HudManager(self.paths.cache_home, self.paths.config_home)
         self.hud.configure(self.config.ui.get("hud", {}))
         self._hud_previews: dict[str, dict[str, Any]] = {}
         self.desktop_hud = DesktopHud(self.paths)
+        self._hardware_context = None
+
+    def _detect_env(self):
+        if self.env_detector is not None:
+            return self.env_detector()
+        from .system_integration import detect_environment
+        return detect_environment()
+
+    def _plasma(self):
+        if self._plasma_controller is None:
+            from .plasma_wallpaper import PlasmaWallpaperController
+            self._plasma_controller = PlasmaWallpaperController()
+        return self._plasma_controller
+
+    def _walpe(self):
+        if self._walpe_runtime is None:
+            from .runtimes.walpe_runtime import WalpeRuntime
+            self._walpe_runtime = WalpeRuntime(systemd=self.systemd)
+        return self._walpe_runtime
+
+    def _output_geometry(self, output: str) -> tuple[int, int, int, int] | None:
+        if output == "*":
+            return None
+        try:
+            detector = self.monitor_detector
+            if detector is None:
+                from .monitors import detect_all_monitors
+                detector = detect_all_monitors
+            for mon in detector():
+                if mon.name == output and mon.width and mon.height:
+                    return (int(mon.x or 0), int(mon.y or 0), int(mon.width), int(mon.height))
+        except Exception:
+            pass
+        return None
+
+    def _get_hardware_context(self):
+        if self._hardware_context is None:
+            self._hardware_context = detect_hardware_context()
+        return self._hardware_context
 
     def _validate_output(self, output: str) -> None:
         if not validate_output_name(output):
@@ -209,24 +264,37 @@ class PlaybackController:
             *(f"{key}={int(profile[key])}" for key in (
                 "brightness", "contrast", "gamma", "saturation", "hue"
             )),
-            f"vf={color_filter(profile)}",
+            *([f"vf={color_filter(profile)}"] if not _is_neutral_color_filter(profile) else []),
             *self._fit_options(profile.get("fit_mode", "cover")),
             "image-display-duration=inf", "keep-open=yes",
+            "vd-lavc-dr=yes", "vd-lavc-fast=yes", "framedrop=vo",
+            "demuxer-max-bytes=32MiB", "demuxer-max-back-bytes=8MiB",
         ]
         options.append("sub-auto=no")
         if profile.get("loop", True):
             options.append("loop-file=inf")
-        performance = effective_settings(profile.get("performance_profile", "auto"))
+        requested_profile = profile.get("performance_profile", "auto")
+        context = self._get_hardware_context() if requested_profile == "auto" else None
+        performance = effective_settings(requested_profile, context)
         is_image = wallpaper is not None and wallpaper.suffix.casefold() in {
             ".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"
         }
-        options.extend(
-            option for option in mpv_option_fragments(performance)
-            if not (is_image and option.startswith(("vf-add=fps=", "vf-add=scale="))) and not (
-                profile.get("hardware_decode", "auto") == "disabled"
-                and option.startswith("hwdec=")
-            )
+        hwdec_enabled = profile.get("hardware_decode", "auto") != "disabled"
+        keep_cpu_filters = (
+            performance.requested == PerformanceMode.ECO
+            or performance.effective == PerformanceMode.ECO
+            or not hwdec_enabled
         )
+        has_cpu_filters = (not _is_neutral_color_filter(profile)) or (not is_image and keep_cpu_filters)
+        for option in mpv_option_fragments(performance):
+            if option.startswith(("vf-add=fps=", "vf-add=scale=")) and (is_image or not keep_cpu_filters):
+                continue
+            if not hwdec_enabled and option.startswith("hwdec="):
+                continue
+            if option == "hwdec=auto-safe" and has_cpu_filters:
+                options.append("hwdec=auto-copy")
+            else:
+                options.append(option)
         if profile.get("muted", True) or int(profile.get("volume", 0)) <= 0:
             options.append("no-audio")
         else:
@@ -246,17 +314,28 @@ class PlaybackController:
 
     def play(self, output: str, wallpaper: Path) -> str:
         self._validate_output(output)
+        env = self._detect_env()
+        if not env.supports_video_wallpaper:
+            if env.compositor == "hyprland":
+                raise PlaybackError(
+                    "Hyprland détecté, mais mpvpaper est absent; installez-le pour appliquer un fond d’écran."
+                )
+            raise PlaybackError(f"{env.desktop} n'est pas pris en charge: aucun moteur de fond compatible détecté.")
         if output == "*":
             detector = self.monitor_detector
             if detector is None:
-                from .monitors import detect_monitors
-                detector = detect_monitors
+                from .monitors import detect_all_monitors
+                detector = detect_all_monitors
             monitors = detector()
             targets = [monitor.name for monitor in monitors]
             if not targets:
                 raise PlaybackError("no connected monitors for wildcard playback")
             strategies = [self.play(target, wallpaper) for target in targets]
-            return "loadfile" if all(strategy == "loadfile" for strategy in strategies) else "systemd"
+            if all(strategy == "loadfile" for strategy in strategies):
+                return "loadfile"
+            if all(strategy == "plasma_plugin" for strategy in strategies):
+                return "plasma_plugin"
+            return "systemd"
         return self._play_output(output, wallpaper)
 
     def _play_output(self, output: str, wallpaper: Path) -> str:
@@ -264,6 +343,16 @@ class PlaybackController:
         wallpaper = Path(wallpaper).expanduser().resolve()
         if not wallpaper.is_file() or wallpaper.suffix.casefold() not in MEDIA_EXTENSIONS:
             raise ValueError("wallpaper is missing or unsupported")
+        env = self._detect_env()
+        if env.video_backend == "walpe":
+            try:
+                self._walpe().apply(output, wallpaper)
+            except (RuntimeError, OSError, ValueError) as error:
+                self._state_update(output, status=PlaybackStatus.ERROR, last_error=str(error))
+                raise PlaybackError(str(error)) from error
+            self._state_update(output, path=wallpaper, status=PlaybackStatus.PLAYING,
+                               position=0.0, duration=None, last_error=None)
+            return "walpe"
         try:
             self.systemd.stop_output("*")
         except SystemdError:
@@ -271,11 +360,38 @@ class PlaybackController:
             pass
         try:
             self.provider_manager.stop_conflicting()
+            if hasattr(self.provider_manager, "stop_hyprland_shell_conflicts") and env.compositor in {
+                "hyprland", "sway", "niri", "wlroots"
+            }:
+                self.provider_manager.stop_hyprland_shell_conflicts()
         except Exception as error:
             raise PlaybackError(str(error)) from error
+
+        if env.video_backend == "plasma_plugin":
+            try:
+                self.systemd.stop_output(output)
+            except SystemdError:
+                pass
+            self._plasma().apply(
+                output,
+                wallpaper,
+                muted=bool(profile.get("muted", True)),
+                volume=int(profile.get("volume", 0)),
+                speed=float(profile.get("speed", 1.0)),
+                loop=bool(profile.get("loop", True)),
+                fit_mode=str(profile.get("fit_mode", "cover")),
+                paused=False,
+            )
+            self._state_update(
+                output, path=wallpaper, status=PlaybackStatus.PLAYING,
+                position=0.0, duration=None, last_error=None,
+            )
+            return "plasma_plugin"
+
+        is_image = wallpaper.suffix.casefold() in {".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"}
         client = self._client(output)
         try:
-            if wallpaper.suffix.casefold() in {".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"}:
+            if is_image:
                 filters = client.get_property("vf")
                 if isinstance(filters, list):
                     client.set_property("vf", [value for value in filters if value.get("name") != "fps"])
@@ -286,10 +402,21 @@ class PlaybackController:
             strategy = "loadfile"
         except PlaybackError:
             self.systemd.stop_output(output)
-            self.systemd.start_output(
-                output, wallpaper, self._mpv_options(output, profile, wallpaper),
-                auto_pause=bool(profile.get("auto_pause", True)),
-            )
+            if env.video_backend in {"gnome_wayland", "x11_mpv"}:
+                self.systemd.start_output(
+                    output,
+                    wallpaper,
+                    self._mpv_options(output, profile, wallpaper),
+                    auto_pause=bool(profile.get("auto_pause", True)),
+                    backend=env.video_backend,
+                    socket_path=self.paths.mpv_socket(output),
+                    geometry=self._output_geometry(output),
+                )
+            else:
+                self.systemd.start_output(
+                    output, wallpaper, self._mpv_options(output, profile, wallpaper),
+                    auto_pause=bool(profile.get("auto_pause", True)),
+                )
             strategy = "systemd"
         self._state_update(
             output, path=wallpaper, status=PlaybackStatus.PLAYING,
@@ -327,9 +454,9 @@ class PlaybackController:
         self._validate_output(output)
         if output != "*":
             return [output]
-        from .monitors import detect_monitors, MonitorError
+        from .monitors import detect_all_monitors, MonitorError
         try:
-            return [monitor.name for monitor in (self.monitor_detector or detect_monitors)()]
+            return [monitor.name for monitor in (self.monitor_detector or detect_all_monitors)()]
         except MonitorError:
             return list(self.state.outputs) if self.state is not None else []
 
@@ -365,18 +492,36 @@ class PlaybackController:
 
     def stop(self, output: str) -> None:
         self._validate_output(output)
+        if self._detect_env().video_backend == "plasma_plugin":
+            self._plasma().stop(output)
         self.systemd.stop_output(output)
         self._state_update(output, status=PlaybackStatus.STOPPED, position=None)
 
     def pause(self, output: str) -> None:
+        if self._detect_env().video_backend == "plasma_plugin":
+            self._plasma().update_settings(output, {"Paused": True})
+            self._state_update(output, status=PlaybackStatus.PAUSED)
+            return
         self._client(output).set_property("pause", True)
         self._state_update(output, status=PlaybackStatus.PAUSED)
 
     def resume(self, output: str) -> None:
+        if self._detect_env().video_backend == "plasma_plugin":
+            self._plasma().update_settings(output, {"Paused": False})
+            self._state_update(output, status=PlaybackStatus.PLAYING)
+            return
         self._client(output).set_property("pause", False)
         self._state_update(output, status=PlaybackStatus.PLAYING)
 
     def toggle_pause(self, output: str) -> bool:
+        if self._detect_env().video_backend == "plasma_plugin":
+            current = self.state.snapshot().outputs.get(output) if self.state is not None else None
+            paused = not (current is not None and current.status == PlaybackStatus.PAUSED)
+            self._plasma().update_settings(output, {"Paused": paused})
+            self._state_update(
+                output, status=PlaybackStatus.PAUSED if paused else PlaybackStatus.PLAYING
+            )
+            return paused
         client = self._client(output)
         paused = not bool(client.get_property("pause"))
         client.set_property("pause", paused)
@@ -387,6 +532,15 @@ class PlaybackController:
 
     def restart(self, output: str) -> None:
         self._validate_output(output)
+        if self._detect_env().video_backend == "plasma_plugin":
+            current = self.state.snapshot().outputs.get(output) if self.state is not None else None
+            path = current.path if current is not None else None
+            if path is None:
+                configured = self._profile(output).get("wallpaper")
+                path = Path(configured) if isinstance(configured, str) and configured else None
+            if path is not None and path.is_file():
+                self._play_output(output, path)
+                return
         self.systemd.restart_output(output)
         self._state_update(output, status=PlaybackStatus.LOADING, position=None)
 
@@ -425,6 +579,10 @@ class PlaybackController:
 
     def set_volume(self, output: str, volume: int) -> int:
         value = bounded_number(volume, 0, 0, 100)
+        if self._detect_env().video_backend == "plasma_plugin":
+            self._plasma().update_settings(output, {"Volume": value})
+            self._state_update(output, volume=value)
+            return value
         self._client(output).set_property("volume", value)
         self._state_update(output, volume=value)
         return value
@@ -432,11 +590,19 @@ class PlaybackController:
     def set_mute(self, output: str, muted: bool) -> None:
         if not isinstance(muted, bool):
             raise ValueError("muted must be boolean")
+        if self._detect_env().video_backend == "plasma_plugin":
+            self._plasma().update_settings(output, {"Muted": muted})
+            self._state_update(output, muted=muted)
+            return
         self._client(output).set_property("mute", muted)
         self._state_update(output, muted=muted)
 
     def set_speed(self, output: str, speed: float) -> float:
         value = bounded_number(speed, 1.0, 0.1, 5.0, float)
+        if self._detect_env().video_backend == "plasma_plugin":
+            self._plasma().update_settings(output, {"PlaybackRate": value})
+            self._state_update(output, speed=value)
+            return value
         self._client(output).set_property("speed", value)
         self._state_update(output, speed=value)
         return value
@@ -444,11 +610,17 @@ class PlaybackController:
     def set_loop(self, output: str, enabled: bool) -> None:
         if not isinstance(enabled, bool):
             raise ValueError("enabled must be boolean")
+        if self._detect_env().video_backend == "plasma_plugin":
+            self._plasma().update_settings(output, {"Loops": enabled})
+            return
         self._client(output).set_property("loop-file", "inf" if enabled else "no")
 
     def set_fit(self, output: str, mode: str) -> None:
-        client = self._client(output)
         options = self._fit_options(mode)
+        if self._detect_env().video_backend == "plasma_plugin":
+            self._plasma().update_settings(output, {"FillMode": mode})
+            return
+        client = self._client(output)
         for option in options:
             name, value = option.split("=", 1)
             converted: Any = float(value) if name == "panscan" else value == "yes"
@@ -470,6 +642,21 @@ class PlaybackController:
         self._state_update(output, color_profile=profile_name)
 
     def get_state(self, output: str) -> PlaybackState:
+        if self._detect_env().video_backend == "plasma_plugin":
+            existing = self.state.snapshot().outputs.get(output) if self.state is not None else None
+            if existing is not None:
+                return existing
+            profile = self._profile(output)
+            configured = profile.get("wallpaper")
+            return PlaybackState(
+                output=output,
+                status=PlaybackStatus.PLAYING if configured else PlaybackStatus.STOPPED,
+                path=Path(configured) if isinstance(configured, str) and configured else None,
+                volume=int(profile.get("volume", 0)),
+                muted=bool(profile.get("muted", True)),
+                speed=float(profile.get("speed", 1.0)),
+                performance_profile=PerformanceMode.AUTO,
+            )
         client = self._client(output)
         path = client.get_property("path")
         paused = client.get_property("pause")

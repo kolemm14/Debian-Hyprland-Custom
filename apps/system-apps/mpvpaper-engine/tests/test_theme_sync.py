@@ -195,6 +195,18 @@ class ThemeSyncTests(unittest.TestCase):
         self.assertEqual(len(files), 1)
         self.assertFalse(files[0].exists())
 
+    def test_terminal_configs_are_updated_when_directories_exist(self):
+        kitty_dir = self.paths.config_home.parent / "kitty"
+        alacritty_dir = self.paths.config_home.parent / "alacritty"
+        kitty_dir.mkdir(parents=True)
+        alacritty_dir.mkdir(parents=True)
+        palette = Palette(("#ff3366", "#224466"), "#eeeeee", "#111111", str(self.media), 4)
+        runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+        result = ThemeSync(self.paths, extractor=lambda *a, **kw: palette, runner=runner).apply(self.media)
+        self.assertIn("configs:kitty,alacritty", result.integrations["terminals"])
+        self.assertIn("foreground #eeeeee", (kitty_dir / "mpvpaper-theme.conf").read_text(encoding="utf-8"))
+        self.assertIn('background = "#111111"', (alacritty_dir / "mpvpaper-theme.toml").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

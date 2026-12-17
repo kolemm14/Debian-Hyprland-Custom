@@ -6,6 +6,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
+from html.parser import HTMLParser
 import json
 import math
 import os
@@ -15,12 +16,33 @@ import sqlite3
 import tempfile
 import time
 from urllib.parse import urlparse
+from urllib.parse import urljoin, urlsplit
+from urllib.request import Request, urlopen
 from .paths import EnginePaths
 
 
 MIN_SUGGESTIONS = 4
 MAX_SUGGESTIONS = 60
 DEFAULT_SUGGESTIONS = 16
+MAX_PREVIEW_BYTES = 4 * 1024 * 1024
+PREVIEW_HOSTS = {
+    "youtube.com", "youtube-nocookie.com", "ytimg.com", "moewalls.com",
+    "motionbgs.com", "steamcommunity.com", "steamstatic.com",
+    "steamuserimages-a.akamaihd.net",
+}
+
+
+class _PreviewParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.image = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag.casefold() != "meta" or self.image:
+            return
+        values = {key.casefold(): value for key, value in attrs if key and value}
+        if values.get("property", "").casefold() in {"og:image", "og:image:url"} or values.get("name", "").casefold() == "twitter:image":
+            self.image = values.get("content")
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +114,7 @@ class RecommendationEngine:
         self._atomic_write(values)
         return values
 
-    def recommend(self, *, limit=None, enabled_sources=None) -> list[Recommendation]:
+    def recommend(self, *, limit=None, enabled_sources=None, exclude_uris=()) -> list[Recommendation]:
         if not self.database.is_file():
             return []
         settings = self.settings()
@@ -111,8 +133,11 @@ class RecommendationEngine:
                 f"SELECT * FROM candidates WHERE source IN ({placeholders})",
                 selected_sources,
             ).fetchall()
+        excluded = set(exclude_uris)
         grouped = defaultdict(list)
         for row in rows:
+            if row["uri"] in excluded:
+                continue
             tags = tuple(filter(None, row["tags"].split()))
             affinity = sum(float(profile.get(tag, 0)) for tag in tags)
             public = self._public_score(row["external_views"], row["external_likes"])
@@ -135,8 +160,82 @@ class RecommendationEngine:
         while len(result) < wanted and any(grouped.values()):
             for source in ordered_sources:
                 if grouped[source] and len(result) < wanted:
-                    result.append(grouped[source].pop(0)[1])
+                    # Prefer candidates with fewer tags in common with what is
+                    # already shown, while retaining source round-robin.
+                    candidates = grouped[source]
+                    index = max(
+                        range(len(candidates)),
+                        key=lambda i: candidates[i][0] - max((
+                            len(set(candidates[i][1].tags) & set(item.tags)) /
+                            max(1, len(set(candidates[i][1].tags) | set(item.tags)))
+                            for item in result
+                        ), default=0) * 0.45,
+                    )
+                    result.append(candidates.pop(index)[1])
         return result
+
+    def fetch_thumbnail(self, uri: str) -> Path | None:
+        """Cache a bounded image preview from a known wallpaper source page."""
+        destination = self.thumbnail_path(uri)
+        if destination.is_file() and destination.stat().st_size:
+            return destination
+        parsed = urlsplit(uri)
+        host = (parsed.hostname or "").casefold().rstrip(".")
+        if parsed.scheme != "https" or not any(
+            host == allowed or host.endswith("." + allowed) for allowed in PREVIEW_HOSTS
+        ):
+            return None
+        image_url = None
+        if host in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}:
+            from .youtube_provider import youtube_video_id
+            video_id = youtube_video_id(uri)
+            if video_id:
+                image_url = f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+        if not image_url:
+            request = Request(uri, headers={"User-Agent": "MPVpaperEngine/2", "Accept": "text/html"})
+            try:
+                with urlopen(request, timeout=6) as response:
+                    final = urlsplit(response.geturl())
+                    if final.scheme != "https" or not self._preview_host_allowed(final.hostname):
+                        return None
+                    body = response.read(512 * 1024 + 1)
+                if len(body) > 512 * 1024:
+                    return None
+                parser = _PreviewParser()
+                parser.feed(body.decode("utf-8", errors="replace"))
+                if parser.image:
+                    image_url = urljoin(uri, parser.image)
+            except (OSError, ValueError):
+                return None
+        if not image_url:
+            return None
+        image = urlsplit(image_url)
+        if image.scheme != "https" or not self._preview_host_allowed(image.hostname):
+            return None
+        try:
+            request = Request(image_url, headers={"User-Agent": "MPVpaperEngine/2", "Accept": "image/*"})
+            with urlopen(request, timeout=6) as response:
+                final = urlsplit(response.geturl())
+                content_type = response.headers.get_content_type()
+                if final.scheme != "https" or not self._preview_host_allowed(final.hostname):
+                    return None
+                if not content_type.startswith("image/"):
+                    return None
+                data = response.read(MAX_PREVIEW_BYTES + 1)
+            if not data or len(data) > MAX_PREVIEW_BYTES:
+                return None
+            destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            temporary = destination.with_suffix(".tmp")
+            temporary.write_bytes(data)
+            temporary.replace(destination)
+            return destination
+        except (OSError, ValueError):
+            return None
+
+    @staticmethod
+    def _preview_host_allowed(hostname):
+        host = (hostname or "").casefold().rstrip(".")
+        return any(host == allowed or host.endswith("." + allowed) for allowed in PREVIEW_HOSTS)
 
     def feedback(self, uri: str, value: int) -> None:
         if value not in {-1, 1}:

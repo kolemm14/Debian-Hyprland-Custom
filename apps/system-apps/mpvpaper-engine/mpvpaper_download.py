@@ -9,8 +9,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import zipfile
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
@@ -51,6 +53,8 @@ class DownloadOutcome:
     path: Path | None
     message: str
     source: str
+    creator: str | None = None
+    like_count: int | None = None
 
 
 def _command_text(command, timeout=4):
@@ -181,9 +185,12 @@ def youtube_download_command(uri, output_template, height, *, firefox=False,
     ]
     format_selector = "/".join([*preferred_formats, fallback_format])
     command = [
-        *prefix, "--no-playlist", "--no-progress", "--continue",
-        "--concurrent-fragments", "8", "--buffer-size", "1M",
+        *prefix, "--no-playlist", "--continue",
+        "--concurrent-fragments", "4", "--buffer-size", "1M",
         "--retries", "10", "--fragment-retries", "10",
+        "--newline",
+        "--progress-template",
+        "download:__MPVPAPER_PROGRESS__%(progress.downloaded_bytes)s\t%(progress.total_bytes_estimate)s",
         "--file-access-retries", "5",
         "--retry-sleep", "http:exp=1:20",
         "--retry-sleep", "fragment:exp=1:20",
@@ -262,15 +269,16 @@ def steam_library_roots(home=None):
     for root in roots:
         if root.exists():
             discovered.append(root.resolve())
-        manifest = root / "steamapps/libraryfolders.vdf"
-        try:
-            text = manifest.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        for value in re.findall(r'"path"\s+"([^"]+)"', text):
-            path = Path(value.replace("\\\\", "\\"))
-            if path.exists():
-                discovered.append(path.resolve())
+        for rel_manifest in ("steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"):
+            manifest = root / rel_manifest
+            try:
+                text = manifest.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for value in re.findall(r'"path"\s+"([^"]+)"', text):
+                path = Path(value.replace("\\\\", "\\"))
+                if path.exists():
+                    discovered.append(path.resolve())
     return list(dict.fromkeys(discovered))
 
 
@@ -296,14 +304,35 @@ def _project_media(item_dir):
 
 def import_workshop_item(item_dir, library_dir, item_id, title=""):
     media = _project_media(item_dir)
-    if media is None:
-        return None
-    library_dir.mkdir(parents=True, exist_ok=True)
-    stem = _safe_title(title, f"Steam Workshop {item_id}")
-    destination = library_dir / f"{stem} [Steam-{item_id}]{media.suffix.casefold()}"
-    if destination.resolve() != media.resolve():
-        shutil.copy2(media, destination)
-    return destination
+    if media is not None:
+        library_dir.mkdir(parents=True, exist_ok=True)
+        stem = _safe_title(title, f"Steam Workshop {item_id}")
+        destination = library_dir / f"{stem} [Steam-{item_id}]{media.suffix.casefold()}"
+        if destination.resolve() != media.resolve():
+            shutil.copy2(media, destination)
+        return destination
+
+    scene_pkg = Path(item_dir) / "scene.pkg"
+    if scene_pkg.is_file():
+        try:
+            from mpvpaper_engine.pkg_extractor import extract_scene_media
+        except ImportError:
+            extract_scene_media = None
+        if extract_scene_media is not None:
+            with tempfile.TemporaryDirectory(prefix="mpvpaper-scene-") as tmp:
+                try:
+                    candidates = extract_scene_media(scene_pkg, Path(tmp))
+                except Exception:
+                    candidates = []
+                if candidates:
+                    # Pick the largest extracted image/video (main background asset).
+                    best = max(candidates, key=lambda p: p.stat().st_size if p.is_file() else 0)
+                    library_dir.mkdir(parents=True, exist_ok=True)
+                    stem = _safe_title(title, f"Steam Workshop {item_id}")
+                    destination = library_dir / f"{stem} [Steam-{item_id}]{best.suffix.casefold()}"
+                    shutil.copy2(best, destination)
+                    return destination
+    return None
 
 
 def adapt_image_to_height(path, target_height, runner=subprocess.run):
@@ -330,7 +359,8 @@ def adapt_image_to_height(path, target_height, runner=subprocess.run):
     return destination if result.returncode == 0 and destination.is_file() else path
 
 
-def adapt_video_to_height(path, target_height, runner=subprocess.run):
+def adapt_video_to_height(path, target_height, runner=subprocess.run,
+                         *, cancel_event=None, cancel_callback=None):
     """Transcode an over-height download atomically, preserving it on failure."""
     path = Path(path)
     if path.suffix.casefold() not in VIDEO_EXTENSIONS or target_height <= 0:
@@ -347,15 +377,55 @@ def adapt_video_to_height(path, target_height, runner=subprocess.run):
             suffix=".mp4", delete=False,
         ) as stream:
             temporary = Path(stream.name)
-        result = runner(
-            ["ffmpeg", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0",
-             "-map", "0:a:0?", "-vf", f"scale=-2:{target_height}",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
-             str(temporary)],
-            capture_output=True, text=True, timeout=1800, check=False,
-        )
-        if result.returncode != 0 or not temporary.is_file():
+        command = [
+            "ffmpeg", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0",
+            "-map", "0:a:0?", "-vf", f"scale=-2:{target_height}",
+            "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-crf", "20",
+            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(temporary),
+        ]
+        cancelled = False
+        if cancel_event is not None or cancel_callback is not None:
+            if cancel_event is not None and cancel_event.is_set():
+                return path
+            process = subprocess.Popen(
+                command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+
+            def terminate():
+                if process.poll() is not None:
+                    return
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    process.wait(timeout=1.5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                except OSError:
+                    pass
+
+            if cancel_callback is not None:
+                cancel_callback(terminate)
+            started = time.monotonic()
+            while process.poll() is None:
+                if cancel_event is not None and cancel_event.is_set():
+                    cancelled = True
+                    terminate()
+                    break
+                if time.monotonic() - started >= 1800:
+                    terminate()
+                    break
+                time.sleep(0.1)
+            return_code = process.wait()
+            cancelled = cancelled or bool(cancel_event and cancel_event.is_set())
+        else:
+            result = runner(command, capture_output=True, text=True, timeout=1800, check=False)
+            return_code = result.returncode
+        if cancelled or return_code != 0 or not temporary.is_file():
+            return path
+        if cancel_event is not None and cancel_event.is_set():
             return path
         _output_width, output_height = media_dimensions(temporary, runner=runner)
         if not output_height or output_height > target_height:
@@ -475,17 +545,32 @@ def force_steam_workshop_download(uri, library_dir, target_height, runner=subpro
             steamcmd, "+login", "anonymous", "+workshop_download_item",
             WALLPAPER_ENGINE_APP_ID, item_id, "validate", "+quit",
         ]
-        try:
-            result = runner(command, capture_output=True, text=True, timeout=1800, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            result = None
-        paths = [] if result is None else re.findall(r'(?i)downloaded item \d+ to "([^"]+)"', result.stdout)
+        result = None
+        for attempt in range(2):
+            try:
+                result = runner(command, capture_output=True, text=True, timeout=1800, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                result = None
+                break
+            combined = f"{result.stdout or ''}\n{result.stderr or ''}"
+            if "Timeout downloading item" in combined and attempt == 0:
+                continue
+            break
+        paths = [] if result is None else re.findall(r'(?i)downloaded item \d+ to "([^"]+)"', result.stdout or "")
         local = Path(paths[-1]) if paths else find_workshop_item(item_id)
         if local and local.is_dir():
             imported = import_workshop_item(local, library_dir, item_id, title)
             if imported:
                 imported = adapt_image_to_height(imported, target_height)
                 return DownloadOutcome(imported, "Téléchargement forcé par steamcmd", "steamcmd")
+        if result is not None:
+            combined_lower = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
+            if any(tok in combined_lower for tok in ("no cached credentials", "login failure", "not logged on", "requires a purchase")):
+                return DownloadOutcome(
+                    None,
+                    "Authentification Steam requise pour cet élément Workshop ; connectez-vous via Steam ou steamcmd.",
+                    "steam-auth",
+                )
 
     if details.get("preview_url"):
         return DownloadOutcome(

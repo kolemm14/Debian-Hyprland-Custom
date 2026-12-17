@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from html.parser import HTMLParser
+import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import locale
 import threading
+import time
 from typing import Callable
 from urllib.parse import urljoin, urlparse
+from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from mpvpaper_download import (
@@ -28,6 +32,7 @@ from mpvpaper_download import (
     steam_workshop_id,
     youtube_download_command,
 )
+from .youtube_provider import is_youtube_url
 
 
 MAX_PAGE_BYTES = 4 * 1024 * 1024
@@ -79,25 +84,50 @@ def _system_language() -> str:
 
 
 class _MediaLinks(HTMLParser):
+    CREATOR_META_KEYS = {
+        "author", "article:author", "og:video:author", "twitter:creator",
+        "creator", "dc.creator", "parsely-author",
+    }
+    LIKE_META_KEYS = {
+        "like_count", "likes_count", "likes", "og:like_count",
+        "twitter:like_count", "article:likes", "interaction:likes",
+    }
+
     def __init__(self):
         super().__init__()
         self.links: list[str] = []
         self.preferred_links: list[str] = []
+        self.creator: str | None = None
+        self.like_count: int | None = None
+        self._jsonld: list[str] | None = None
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
+        if tag == "meta":
+            key = (values.get("property") or values.get("name") or "").casefold()
+            content = (values.get("content") or "").strip()
+            if key in self.CREATOR_META_KEYS and content and self.creator is None:
+                self.creator = content[:500]
+            elif key in self.LIKE_META_KEYS and self.like_count is None:
+                self.like_count = _parse_like_count(content)
+        elif tag == "script" and "ld+json" in (values.get("type") or "").casefold():
+            self._jsonld = []
+
         candidates = []
         preferred = False
         if tag == "a":
             candidates.append(values.get("href", ""))
         elif tag == "meta":
             key = (values.get("property") or values.get("name") or "").casefold()
-            if key in {"og:image", "og:image:url", "twitter:image", "twitter:image:src"}:
+            if key in {
+                "og:video", "og:video:url", "og:video:secure_url", "twitter:player:stream",
+                "og:image", "og:image:url", "twitter:image", "twitter:image:src",
+            }:
                 candidates.append(values.get("content", ""))
                 preferred = True
         elif tag == "link":
-            rel = {item.casefold() for item in values.get("rel", "").split()}
-            if "preload" in rel and values.get("as", "").casefold() == "image":
+            rel = {item.casefold() for item in (values.get("rel") or "").split()}
+            if "preload" in rel and (values.get("as") or "").casefold() in {"image", "video"}:
                 candidates.append(values.get("href", ""))
                 preferred = True
         elif tag in {"img", "source", "video"}:
@@ -106,10 +136,87 @@ class _MediaLinks(HTMLParser):
                 value.strip().split(" ", 1)[0]
                 for value in values.get("srcset", "").split(",") if value.strip()
             )
+            if tag in {"source", "video"}:
+                preferred = True
         for value in candidates:
+            if not isinstance(value, str) or not value:
+                continue
             path = urlparse(value).path.casefold()
             if "/dl/" in path or Path(path).suffix in MEDIA_EXTENSIONS:
                 (self.preferred_links if preferred else self.links).append(value)
+
+    def handle_data(self, data):
+        if self._jsonld is not None:
+            self._jsonld.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._jsonld is not None:
+            try:
+                self._read_jsonld(json.loads("".join(self._jsonld)))
+            except json.JSONDecodeError:
+                pass
+            self._jsonld = None
+
+    def _read_jsonld(self, value):
+        if isinstance(value, list):
+            for entry in value:
+                self._read_jsonld(entry)
+            return
+        if not isinstance(value, dict):
+            return
+
+        if self.creator is None:
+            for key in ("author", "creator"):
+                name = _creator_name(value.get(key))
+                if name:
+                    self.creator = name
+                    break
+
+        statistics = value.get("interactionStatistic", ())
+        if isinstance(statistics, dict):
+            statistics = (statistics,)
+        if self.like_count is None and isinstance(statistics, (list, tuple)):
+            for statistic in statistics:
+                if not isinstance(statistic, dict):
+                    continue
+                action = statistic.get("interactionType")
+                action_types = (
+                    [action.get("@type", ""), action.get("@id", "")]
+                    if isinstance(action, dict) else [action or ""]
+                )
+                if any("likeaction" in str(item).casefold() for item in action_types):
+                    count = _parse_like_count(statistic.get("userInteractionCount"))
+                    if count is not None:
+                        self.like_count = count
+                        break
+
+        for nested in value.values():
+            if isinstance(nested, (dict, list)):
+                self._read_jsonld(nested)
+
+
+def _creator_name(value) -> str | None:
+    if isinstance(value, dict):
+        value = value.get("name")
+    if isinstance(value, list):
+        for entry in value:
+            name = _creator_name(entry)
+            if name:
+                return name
+        return None
+    if isinstance(value, str) and value.strip():
+        return value.strip()[:500]
+    return None
+
+
+def _parse_like_count(value) -> int | None:
+    if type(value) is int and value >= 0:
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().replace(",", "").replace(" ", "")
+        if normalized.isdecimal():
+            return int(normalized)
+    return None
 
 
 class DiscoveryDownloader:
@@ -129,11 +236,28 @@ class DiscoveryDownloader:
                  media_suffix_hint: str | None = None,
                  trusted_media_types: tuple[str, ...] = ("image/",),
                  preferred_codecs: tuple[str, ...] = (),
+                 destination_dir: Path | None = None,
                  cancel_event: threading.Event | None = None,
                  progress_callback: Callable[[int, int], None] | None = None,
                  phase_callback: Callable[[str], None] | None = None,
                  cancel_callback: Callable[[Callable[[], None]], None] | None = None) -> DownloadOutcome:
-        library_dir = self.library_dir
+        if media_suffix_hint is not None:
+            media_suffix_hint = media_suffix_hint.casefold()
+            parsed_uri = urlparse(uri)
+            if (
+                parsed_uri.scheme != "https"
+                or not parsed_uri.hostname
+                or media_suffix_hint not in VIDEO_EXTENSIONS
+            ):
+                raise ValueError(
+                    "Le téléchargement autorisé exige un lien HTTPS direct vers un fichier vidéo."
+                )
+        if destination_dir is not None and category:
+            raise ValueError("Choisissez une destination ou une catégorie, pas les deux.")
+        library_dir = (
+            Path(destination_dir).expanduser().resolve()
+            if destination_dir is not None else self.library_dir
+        )
         if category:
             base_dir = library_dir.resolve()
             category_dir = base_dir / localized_category_directory(category, language)
@@ -147,7 +271,10 @@ class DiscoveryDownloader:
             return force_steam_workshop_download(uri, library_dir, height)
         if phase_callback:
             phase_callback("Préparation de la source…")
-        media_uri = uri if media_suffix_hint else self._page_media(uri, height)
+        if media_suffix_hint:
+            media_uri, creator, like_count = uri, None, None
+        else:
+            media_uri, creator, like_count = self._resolve_page(uri, height)
         suffix = (media_suffix_hint or Path(urlparse(media_uri).path).suffix).casefold()
         if suffix in MEDIA_EXTENSIONS:
             try:
@@ -157,7 +284,8 @@ class DiscoveryDownloader:
                                     cancel_event=cancel_event,
                                     progress_callback=progress_callback,
                                     phase_callback=phase_callback,
-                                    cancel_callback=cancel_callback)
+                                    cancel_callback=cancel_callback,
+                                    resume_download=bool(media_suffix_hint))
             except DownloadCancelled as error:
                 return DownloadOutcome(None, str(error), "cancelled")
             if suffix in IMAGE_EXTENSIONS:
@@ -167,11 +295,17 @@ class DiscoveryDownloader:
             elif suffix in VIDEO_EXTENSIONS:
                 if phase_callback:
                     phase_callback("Adaptation de la qualité vidéo…")
-                path = adapt_video_to_height(path, height)
+                adapt_options = {}
+                if cancel_event is not None:
+                    adapt_options["cancel_event"] = cancel_event
+                if cancel_callback is not None:
+                    adapt_options["cancel_callback"] = cancel_callback
+                path = adapt_video_to_height(path, height, **adapt_options)
             if suffix in IMAGE_EXTENSIONS | VIDEO_EXTENSIONS:
                 if phase_callback:
                     phase_callback("Vérification de la qualité…")
                 if cancel_event and cancel_event.is_set():
+                    path.unlink(missing_ok=True)
                     return DownloadOutcome(None, "Téléchargement annulé", "cancelled")
                 _width, actual_height = media_dimensions(path)
                 if actual_height <= 0 or actual_height > height:
@@ -179,30 +313,55 @@ class DiscoveryDownloader:
                         None,
                         f"La limite {height}p n’a pas pu être vérifiée ou appliquée; le fichier source a été conservé.",
                         "quality",
+                        creator,
+                        like_count,
                     )
-            return DownloadOutcome(path, f"Média téléchargé · cible {height}p", "direct")
-        return self._yt_dlp(media_uri, title, height, firefox=firefox,
-                            library_dir=library_dir,
-                            preferred_codecs=preferred_codecs)
+            return DownloadOutcome(
+                path, f"Média téléchargé · cible {height}p", "direct",
+                creator, like_count,
+            )
+        outcome = self._yt_dlp(
+            media_uri, title, height, firefox=firefox,
+            library_dir=library_dir, preferred_codecs=preferred_codecs,
+            cancel_event=cancel_event, progress_callback=progress_callback,
+            phase_callback=phase_callback, cancel_callback=cancel_callback,
+        )
+        return DownloadOutcome(
+            outcome.path, outcome.message, outcome.source, creator, like_count
+        )
 
     def _page_media(self, uri: str, target_height: int) -> str:
+        return self._resolve_page(uri, target_height)[0]
+
+    def _resolve_page(
+        self, uri: str, target_height: int
+    ) -> tuple[str, str | None, int | None]:
+        if is_youtube_url(uri):
+            return uri, None, None
         if Path(urlparse(uri).path).suffix.casefold() in MEDIA_EXTENSIONS:
-            return uri
+            return uri, None, None
         try:
             request = Request(uri, headers={"User-Agent": "Mozilla/5.0 MPVpaperEngine/2"})
             with urlopen(request, timeout=20) as response:
                 contents = response.read(MAX_PAGE_BYTES + 1)
             if len(contents) > MAX_PAGE_BYTES:
-                return uri
+                return uri, None, None
             parser = _MediaLinks()
             parser.feed(contents.decode("utf-8", "replace"))
-            candidates = parser.preferred_links or parser.links
+            all_links = parser.preferred_links + parser.links
+            video_links = [
+                link for link in all_links
+                if Path(urlparse(link).path).suffix.casefold() in VIDEO_EXTENSIONS
+            ]
+            candidates = video_links or parser.preferred_links or parser.links
             links = {urljoin(uri, link) for link in candidates}
-            if links:
-                return max(links, key=lambda link: self._link_rank(link, target_height))
+            media_uri = (
+                max(links, key=lambda link: self._link_rank(link, target_height))
+                if links else uri
+            )
+            return media_uri, parser.creator, parser.like_count
         except (OSError, ValueError):
-            pass
-        return uri
+            return uri, None, None
 
     @staticmethod
     def _link_rank(uri: str, target_height: int):
@@ -215,7 +374,7 @@ class DiscoveryDownloader:
                 break
         within_target = resolution <= target_height
         is_video = Path(urlparse(uri).path).suffix.casefold() in VIDEO_EXTENSIONS
-        return within_target, resolution if within_target else -resolution, is_video
+        return is_video, within_target, resolution if within_target else -resolution
 
     def _direct(self, uri: str, title: str, suffix: str,
                 library_dir: Path | None = None,
@@ -224,7 +383,8 @@ class DiscoveryDownloader:
                 cancel_event: threading.Event | None = None,
                 progress_callback: Callable[[int, int], None] | None = None,
                 phase_callback: Callable[[str], None] | None = None,
-                cancel_callback: Callable[[Callable[[], None]], None] | None = None) -> Path:
+                cancel_callback: Callable[[Callable[[], None]], None] | None = None,
+                resume_download: bool = False) -> Path:
         library_dir = Path(library_dir or self.library_dir)
         library_dir.mkdir(parents=True, exist_ok=True)
         stem = re.sub(r"[^A-Za-z0-9._ -]+", "_", title).strip(" ._")[:150]
@@ -235,11 +395,20 @@ class DiscoveryDownloader:
             destination = library_dir / f"{stem}-{counter}{suffix}"
             counter += 1
         partial = destination.with_name(f".{destination.name}.part")
-        request = Request(uri, headers={
+        resume_offset = 0
+        if resume_download and partial.is_file():
+            resume_offset = partial.stat().st_size
+            if resume_offset > MAX_MEDIA_BYTES:
+                partial.unlink(missing_ok=True)
+                raise ValueError("fragment de reprise trop volumineux")
+        headers = {
             "User-Agent": "Mozilla/5.0 MPVpaperEngine/2",
             "Accept-Encoding": "identity",
             "Connection": "keep-alive",
-        })
+        }
+        if resume_offset:
+            headers["Range"] = f"bytes={resume_offset}-"
+        request = Request(uri, headers=headers)
         opener = None
         if trusted_redirect_hosts is not None:
             allowed_hosts = {host.lower() for host in trusted_redirect_hosts}
@@ -253,14 +422,35 @@ class DiscoveryDownloader:
                     return super().redirect_request(req, fp, code, msg, headers, newurl)
 
             opener = build_opener(SameHostRedirects())
-        total = 0
+        total = resume_offset
         try:
             if cancel_event and cancel_event.is_set():
                 raise DownloadCancelled("Téléchargement annulé")
             if phase_callback:
                 phase_callback("Téléchargement depuis la source…")
-            response_context = opener.open(request, timeout=20) if opener else urlopen(request, timeout=20)
-            with response_context as response, partial.open("wb") as stream:
+            try:
+                response_context = (
+                    opener.open(request, timeout=20)
+                    if opener else urlopen(request, timeout=20)
+                )
+            except HTTPError as error:
+                if resume_offset and error.code == 416:
+                    complete = re.fullmatch(
+                        r"bytes \*/(\d+)",
+                        (error.headers or {}).get("Content-Range", ""),
+                    )
+                    if complete and int(complete.group(1)) == resume_offset:
+                        if cancel_event and cancel_event.is_set():
+                            raise DownloadCancelled("Téléchargement annulé")
+                        os.replace(partial, destination)
+                        return destination
+                    partial.unlink(missing_ok=True)
+                    raise ValueError(
+                        "la source a refusé la reprise; le prochain téléchargement "
+                        "repartira de zéro"
+                    ) from error
+                raise
+            with response_context as response:
                 if cancel_callback:
                     cancel_callback(response.close)
                 if trusted_redirect_hosts is not None:
@@ -276,54 +466,188 @@ class DiscoveryDownloader:
                     expected_size = int(response_headers.get("Content-Length", "0"))
                 except ValueError:
                     expected_size = 0
-                if progress_callback:
-                    progress_callback(0, expected_size)
-                while True:
+                append = False
+                expected_total = expected_size
+                if resume_offset and getattr(response, "status", 200) == 206:
+                    content_range = response_headers.get("Content-Range", "")
+                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+|\*)", content_range)
+                    if (
+                        not match
+                        or int(match.group(1)) != resume_offset
+                        or int(match.group(2)) < resume_offset
+                        or (
+                            match.group(3) != "*"
+                            and int(match.group(2)) >= int(match.group(3))
+                        )
+                        or (
+                            expected_size
+                            and expected_size
+                            != int(match.group(2)) - resume_offset + 1
+                        )
+                    ):
+                        partial.unlink(missing_ok=True)
+                        raise ValueError("réponse de reprise invalide")
+                    append = True
+                    if match.group(3) != "*":
+                        expected_total = int(match.group(3))
+                    elif expected_size:
+                        expected_total = resume_offset + expected_size
+                elif resume_offset:
+                    total = 0
+                    expected_total = expected_size
+                mode = "ab" if append else "wb"
+                with partial.open(mode) as stream:
+                    if progress_callback:
+                        progress_callback(total, expected_total)
+                    while True:
+                        if cancel_event and cancel_event.is_set():
+                            raise DownloadCancelled("Téléchargement annulé")
+                        block = response.read(1024 * 1024)
+                        if not block:
+                            break
+                        total += len(block)
+                        if total > MAX_MEDIA_BYTES:
+                            raise ValueError("média distant trop volumineux")
+                        stream.write(block)
+                        if progress_callback:
+                            progress_callback(total, expected_total)
                     if cancel_event and cancel_event.is_set():
                         raise DownloadCancelled("Téléchargement annulé")
-                    block = response.read(1024 * 1024)
-                    if not block:
-                        break
-                    total += len(block)
-                    if total > MAX_MEDIA_BYTES:
-                        raise ValueError("média distant trop volumineux")
-                    stream.write(block)
-                    if progress_callback:
-                        progress_callback(total, expected_size)
-                if cancel_event and cancel_event.is_set():
-                    raise DownloadCancelled("Téléchargement annulé")
+                if expected_total and total != expected_total:
+                    raise ValueError("taille téléchargée différente de la taille annoncée")
             os.replace(partial, destination)
         except Exception as error:
             if cancel_event and cancel_event.is_set():
                 raise DownloadCancelled("Téléchargement annulé") from error
             raise
         finally:
-            partial.unlink(missing_ok=True)
+            if not resume_download:
+                partial.unlink(missing_ok=True)
         return destination
 
     def _yt_dlp(self, uri: str, title: str, height: int,
                 *, firefox=False, library_dir: Path | None = None,
-                preferred_codecs: tuple[str, ...] = ()) -> DownloadOutcome:
+                preferred_codecs: tuple[str, ...] = (),
+                cancel_event: threading.Event | None = None,
+                progress_callback: Callable[[int, int], None] | None = None,
+                phase_callback: Callable[[str], None] | None = None,
+                cancel_callback: Callable[[Callable[[], None]], None] | None = None) -> DownloadOutcome:
         library_dir = Path(library_dir or self.library_dir)
         library_dir.mkdir(parents=True, exist_ok=True)
         stem = re.sub(r"[^A-Za-z0-9._ -]+", "_", title).strip(" ._")[:150]
+        stem = stem or "wallpaper"
+        candidate = stem
+        counter = 2
+        while any(
+            path.name.startswith(candidate + ".")
+            and not path.name.endswith(".part")
+            and ".part-Frag" not in path.name
+            for path in library_dir.iterdir()
+        ):
+            candidate = f"{stem}-{counter}"
+            counter += 1
+        output_template = library_dir / f"{candidate}.%(ext)s"
         try:
             command = youtube_download_command(
-                uri, library_dir / f"{stem or '%(title).150B'}.%(ext)s",
+                uri, output_template,
                 height, firefox=firefox,
                 preferred_codecs=preferred_codecs,
             )
         except FileNotFoundError as error:
             return DownloadOutcome(None, str(error), "yt-dlp")
+
+        if cancel_event and cancel_event.is_set():
+            return DownloadOutcome(None, "Téléchargement annulé", "cancelled")
+        if phase_callback:
+            phase_callback("Téléchargement vidéo…")
+
+        if phase_callback:
+            phase_callback("Téléchargement de la vidéo…")
         try:
-            result = subprocess.run(command, capture_output=True, text=True,
-                                    timeout=1800, check=False)
-        except subprocess.TimeoutExpired:
-            return DownloadOutcome(None, "téléchargement interrompu après 30 minutes", "yt-dlp")
+            process = subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, bufsize=1, start_new_session=True,
+            )
         except OSError as error:
             return DownloadOutcome(None, str(error), "yt-dlp")
-        paths = [Path(line) for line in result.stdout.splitlines() if line.strip()]
-        path = paths[-1] if result.returncode == 0 and paths else None
+
+        recent_output: list[str] = []
+        output_paths: list[Path] = []
+
+        def terminate_download():
+            if process.poll() is not None:
+                return
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait(timeout=1.5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            except OSError:
+                pass
+
+        if cancel_callback:
+            cancel_callback(terminate_download)
+
+        def read_output():
+            if process.stdout is None:
+                return
+            for raw_line in process.stdout:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                marker = line.find("__MPVPAPER_PROGRESS__")
+                if marker >= 0:
+                    values = line[marker + len("__MPVPAPER_PROGRESS__"):].split("\t", 1)
+                    try:
+                        downloaded = int(values[0])
+                        total = int(values[1]) if len(values) > 1 and values[1].isdigit() else 0
+                        if progress_callback:
+                            progress_callback(downloaded, total)
+                    except (ValueError, IndexError):
+                        pass
+                elif line.startswith(str(library_dir)):
+                    output_paths.append(Path(line))
+                else:
+                    recent_output.append(line)
+                    del recent_output[:-8]
+
+        reader = threading.Thread(target=read_output, name="mpvpaper-ytdlp-output", daemon=True)
+        reader.start()
+        started = time.monotonic()
+        timed_out = False
+        try:
+            while process.poll() is None:
+                if cancel_event and cancel_event.is_set():
+                    terminate_download()
+                    break
+                if time.monotonic() - started >= 1800:
+                    timed_out = True
+                    terminate_download()
+                    break
+                time.sleep(0.1)
+            return_code = process.wait()
+        finally:
+            reader.join(timeout=2)
+            if process.stdout:
+                process.stdout.close()
+
+        cancelled = bool(cancel_event and cancel_event.is_set())
+        if cancelled or timed_out:
+            for completed_path in output_paths:
+                completed_path.unlink(missing_ok=True)
+            for partial in library_dir.iterdir():
+                if partial.name.startswith(candidate + ".") and (
+                    partial.name.endswith(".part") or ".part-Frag" in partial.name
+                ):
+                    partial.unlink(missing_ok=True)
+            if cancelled:
+                return DownloadOutcome(None, "Téléchargement annulé", "cancelled")
+            return DownloadOutcome(None, "téléchargement interrompu après 30 minutes", "yt-dlp")
+
+        path = output_paths[-1] if return_code == 0 and output_paths else None
         if path is not None and path.is_file():
             _width, actual_height = media_dimensions(path)
             if actual_height <= 0 or actual_height > height:
@@ -334,8 +658,7 @@ class DiscoveryDownloader:
                     "quality",
                 )
             return DownloadOutcome(path, f"Vidéo téléchargée · cible {height}p", "yt-dlp")
-        detail = result.stderr.strip().splitlines()
-        message = "\n".join(detail[-8:]) if detail else "aucun média détecté"
+        message = "\n".join(recent_output) if recent_output else "aucun média détecté"
         lowered = message.casefold()
         source = "authentication-required" if any(token in lowered for token in (
             "sign in", "not a bot", "cookies", "http error 403", "page needs to be reloaded",

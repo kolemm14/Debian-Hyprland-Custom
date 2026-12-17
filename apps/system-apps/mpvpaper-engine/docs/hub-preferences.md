@@ -1,18 +1,8 @@
-# MPVpaper Hub intégré à « Découvrir »
+# MPVpaper Hub externe et profil de goûts
 
-Dans **Découvrir → MPVpaper Hub**, l’interface Hub s’ouvre dans la fenêtre Engine. La barre principale et la navigation restent celles d’Engine ; l’ancienne barre latérale Hub est masquée en mode intégré. L’onglet **Pour vous** réutilise séparément le classement local de MPVpaper Engine.
+Le Hub web intégré a été retiré de MPVpaper Engine. Dans **Découvrir**, l’interface utilise uniquement le **Navigateur intégré** WebKit et l’onglet local **Pour vous** sans démarrer de serveur Node/Wrangler local.
 
-Le serveur Hub démarre à la première ouverture de l’onglet, écoute uniquement sur `127.0.0.1` avec un port éphémère et s’arrête quand la fenêtre Engine se ferme. Si les sources Hub ou les dépendances Node ne sont pas installées, les autres fonctions Engine restent disponibles. Les liens vers les fiches des sources s’ouvrent dans le navigateur par défaut.
-
-La recherche interroge le catalogue MPVpaper, Wallhaven SFW et NASA Images ; l’état de chaque source apparaît sous la recherche. Les tendances et les mieux notés utilisent les statistiques Hub disponibles. La vue Nouveautés trie uniquement les dates de publication transmises par les sources et indique quand aucune date fiable n’est disponible.
-
-Les images Wallhaven et les aperçus NASA importables sont téléchargés par le service Engine, enregistrés dans sa bibliothèque locale et indexés. Le contrat IPC `hub.v1.download` n’accepte que ces deux sources et leurs hôtes média enregistrés. Après téléchargement, **Appliquer le wallpaper** délègue à `hub.v1.apply`, qui ne peut appliquer qu’un média déjà indexé dans la bibliothèque Engine. Les favoris Hub externes deviennent des favoris Engine après import, afin d’éviter un deuxième stockage de favoris. Les autres fiches continuent d’utiliser les liens et modes de téléchargement propres à leur source.
-
-Le service Hub ne démarre pas avec Engine. Les dépendances Node doivent être installées dans le dossier `apps/system-apps/mpvpaper-engine/hub` pour afficher le module intégré.
-
-## Profil de goûts pour l’ancien lien web
-
-La commande `mpvpaper-enginectl hub` reste disponible pour l’usage web externe. Elle lit un résumé local uniquement à son invocation et ouvre le navigateur par défaut.
+La commande `mpvpaper-enginectl hub` et le schéma `mpvp://` restent disponibles pour l’usage éventuel avec le site web externe ([`mpvpaper-hub/`](../../../../mpvpaper-hub/README.md)). Elle lit un résumé local uniquement à son invocation et ouvre le navigateur par défaut.
 
 Le Hub doit autoriser le compte utilisé dans le navigateur ; son propriétaire gère la visibilité. Si une connexion ou redirection perd le profil, utiliser l'import JSON ci-dessous.
 

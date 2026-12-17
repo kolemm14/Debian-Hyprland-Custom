@@ -27,6 +27,7 @@ class EnginePaths:
     config_file: Path
     library_db: Path
     recommendations_db: Path
+    scenes_dir: Path
 
     thumbnail_dir: Path
     suggestion_cache_dir: Path
@@ -77,6 +78,7 @@ class EnginePaths:
             config_file=config_home / "config.json",
             library_db=data_home / "library.db",
             recommendations_db=data_home / "recommendations.db",
+            scenes_dir=data_home / "scenes",
             thumbnail_dir=cache_home / "thumbnails",
             suggestion_cache_dir=cache_home / "suggestions",
             temp_dir=cache_home / "temp",

@@ -22,7 +22,7 @@ from .models import MediaType, Wallpaper
 from .paths import EnginePaths
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 4
 
 
 SCHEMA = """
@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS wallpapers (
     thumbnail_path TEXT,
     source TEXT NOT NULL DEFAULT 'local',
     source_url TEXT,
+    creator TEXT,
+    like_count INTEGER,
+    license TEXT,
     favorite INTEGER NOT NULL DEFAULT 0,
     date_added TEXT NOT NULL,
     last_used TEXT,
@@ -128,6 +131,7 @@ class Library:
 
     def initialize(self) -> None:
         self.paths.data_home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.paths.scenes_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self._connection() as connection:
             connection.execute("PRAGMA journal_mode = WAL")
             existing = connection.execute("SELECT sql FROM sqlite_master WHERE name='wallpapers'").fetchone()
@@ -135,14 +139,37 @@ class Library:
                 # Keep primary keys and all referencing history/playlist/favorite rows.
                 connection.execute("PRAGMA foreign_keys = OFF")
                 create = SCHEMA.split(";", 1)[0].replace("IF NOT EXISTS wallpapers", "wallpapers_new")
+                existing_columns = {
+                    row["name"] for row in connection.execute("PRAGMA table_info(wallpapers)")
+                }
+                target_columns = [
+                    row["name"] for row in connection.execute("PRAGMA table_info(wallpapers)")
+                ]
+                target_columns.extend(("creator", "like_count", "license"))
+                copied_columns = [
+                    column for column in target_columns if column in existing_columns
+                ]
+                column_list = ", ".join(copied_columns)
                 with connection:
                     connection.execute("BEGIN IMMEDIATE")
                     connection.execute(create)
-                    connection.execute("INSERT INTO wallpapers_new SELECT * FROM wallpapers")
+                    connection.execute(
+                        f"INSERT INTO wallpapers_new ({column_list}) "
+                        f"SELECT {column_list} FROM wallpapers"
+                    )
                     connection.execute("DROP TABLE wallpapers")
                     connection.execute("ALTER TABLE wallpapers_new RENAME TO wallpapers")
                 connection.execute("PRAGMA foreign_keys = ON")
             connection.executescript(SCHEMA)
+            columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(wallpapers)")
+            }
+            if "creator" not in columns:
+                connection.execute("ALTER TABLE wallpapers ADD COLUMN creator TEXT")
+            if "like_count" not in columns:
+                connection.execute("ALTER TABLE wallpapers ADD COLUMN like_count INTEGER")
+            if "license" not in columns:
+                connection.execute("ALTER TABLE wallpapers ADD COLUMN license TEXT")
             connection.execute(
                 "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
                 (SCHEMA_VERSION, _utc_text()),
@@ -171,7 +198,27 @@ class Library:
         *,
         source: str = "local",
         source_url: str | None = None,
+        creator: str | None = None,
+        like_count: int | None = None,
+        license: str | None = None,
+        title: str | None = None,
     ) -> Wallpaper:
+        if creator is not None:
+            if not isinstance(creator, str) or not creator.strip():
+                raise ValueError("creator must be a non-empty string when provided")
+            creator = creator.strip()[:500]
+        if like_count is not None and (
+            type(like_count) is not int or like_count < 0
+        ):
+            raise ValueError("like_count must be a non-negative integer when provided")
+        if license is not None:
+            if not isinstance(license, str) or not license.strip():
+                raise ValueError("license must be a non-empty string when provided")
+            license = license.strip()[:2000]
+        if title is not None:
+            if not isinstance(title, str) or not title.strip():
+                raise ValueError("title must be a non-empty string when provided")
+            title = title.strip()[:500]
         self.initialize()
         path = Path(path).expanduser().resolve()
         if not path.is_file() or path.suffix.casefold() not in MEDIA_EXTENSIONS:
@@ -186,9 +233,26 @@ class Library:
                 and existing["file_size"] == info.st_size
                 and existing["mtime_ns"] == info.st_mtime_ns
             ):
+                updates = {}
                 if existing["missing"]:
+                    updates["missing"] = 0
+                if source != "local":
+                    updates["source"] = source
+                if source_url is not None:
+                    updates["source_url"] = source_url
+                if creator is not None:
+                    updates["creator"] = creator
+                if like_count is not None:
+                    updates["like_count"] = like_count
+                if license is not None:
+                    updates["license"] = license
+                if title is not None:
+                    updates["title"] = title
+                if updates:
+                    assignments = ", ".join(f"{key} = ?" for key in updates)
                     connection.execute(
-                        "UPDATE wallpapers SET missing = 0 WHERE id = ?", (existing["id"],)
+                        f"UPDATE wallpapers SET {assignments} WHERE id = ?",
+                        (*updates.values(), existing["id"]),
                     )
                     existing = connection.execute(
                         "SELECT * FROM wallpapers WHERE id = ?", (existing["id"],)
@@ -204,8 +268,9 @@ class Library:
                 INSERT INTO wallpapers (
                     path, title, type, duration, width, height, fps,
                     video_codec, audio_codec, bitrate, file_size, mtime_ns,
-                    fingerprint, content_signature, source, source_url, date_added
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    fingerprint, content_signature, source, source_url, creator,
+                    like_count, license, date_added
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(path) DO UPDATE SET
                     title=excluded.title, type=excluded.type,
                     duration=excluded.duration, width=excluded.width,
@@ -214,13 +279,18 @@ class Library:
                     bitrate=excluded.bitrate, file_size=excluded.file_size,
                     mtime_ns=excluded.mtime_ns, fingerprint=excluded.fingerprint,
                     content_signature=excluded.content_signature,
-                    source=excluded.source, source_url=excluded.source_url, missing=0
+                    source=excluded.source,
+                    source_url=COALESCE(excluded.source_url, wallpapers.source_url),
+                    creator=COALESCE(excluded.creator, wallpapers.creator),
+                    like_count=COALESCE(excluded.like_count, wallpapers.like_count),
+                    license=COALESCE(excluded.license, wallpapers.license),
+                    missing=0
             """, (
-                str(path), path.stem, metadata.media_type.value,
+                str(path), title or path.stem, metadata.media_type.value,
                 metadata.duration, metadata.width, metadata.height, metadata.fps,
                 metadata.video_codec, metadata.audio_codec, metadata.bitrate,
                 info.st_size, info.st_mtime_ns, fingerprint, signature,
-                source, source_url, now,
+                source, source_url, creator, like_count, license, now,
             ))
             row = connection.execute(
                 "SELECT * FROM wallpapers WHERE path = ?", (str(path),)
@@ -446,6 +516,8 @@ class Library:
             content_signature=row["content_signature"],
             thumbnail_path=Path(row["thumbnail_path"]) if row["thumbnail_path"] else None,
             source=row["source"], source_url=row["source_url"],
+            creator=row["creator"], like_count=row["like_count"],
+            license=row["license"],
             favorite=bool(row["favorite"]), date_added=_datetime(row["date_added"]),
             last_used=_datetime(row["last_used"]), usage_count=row["usage_count"],
             missing=bool(row["missing"]),

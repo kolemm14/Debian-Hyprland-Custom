@@ -90,11 +90,14 @@ class Wallpaper:
     thumbnail_path: Path | None = None
     source: str = "local"
     source_url: str | None = None
+    creator: str | None = None
+    like_count: int | None = None
     favorite: bool = False
     date_added: datetime = field(default_factory=utc_now)
     last_used: datetime | None = None
     usage_count: int = 0
     missing: bool = False
+    license: str | None = None
 
 
 @dataclass(slots=True)

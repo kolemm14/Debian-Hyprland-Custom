@@ -63,14 +63,18 @@ install_dependencies() {
 
 automatic() {
     diagnostic
-    local compatibility profile dependency_mode=automatic choice
+    local compatibility profile dependency_mode=automatic choice components_output
+    local -a components=() missing=()
     compatibility="$(deblestia_compatibility)"
     profile="${DEBLESTIA_PROFILE:-$(deblestia_profile)}"
     if [ "$compatibility" = UNSUPPORTED ] && [ "${DEBLESTIA_PLAN_ONLY:-0}" != 1 ]; then
         printf '\n' >&2; deblestia_t automatic_refused >&2; printf '\n' >&2
         return 1
     fi
-    mapfile -t components < <(deblestia_components_for_profile "$profile")
+    components_output="$(deblestia_components_for_profile "$profile")" || return $?
+    if [ -n "$components_output" ]; then
+        mapfile -t components <<<"$components_output"
+    fi
     mapfile -t missing < <(deblestia_missing_packages)
     printf '\n'; deblestia_t profile "$profile"; printf '\n'; deblestia_t gnome_kept; printf '\n'
     deblestia_t components_proposed "${components[*]}"; printf '\n'
@@ -105,9 +109,17 @@ component() {
     local id="${1:-}" label
     label="$(deblestia_component_field "$id" 2)"
     [ -n "$label" ] || { deblestia_t unknown_component "$id" >&2; printf '\n' >&2; return 2; }
+    local installer
+    installer="$(deblestia_component_field "$id" 3)"
     deblestia_t component "$label"; printf '\n'
     confirm || { deblestia_t cancelled; printf '\n'; return 0; }
-    deblestia_install_component "$id"
+    # Keep one central entrypoint while delegating exact dependency checks and
+    # installation behavior to the component's existing canonical installer.
+    if [ "$id" = deblestia-nova ]; then
+        "$repo_dir/$installer" install
+    else
+        deblestia_install_component "$id"
+    fi
 }
 
 manual() {
@@ -182,9 +194,13 @@ diagnostic_json() {
 }
 
 plan_json() {
-    local profile components packages comp_json pkg_json
+    local profile components_output comp_json pkg_json
+    local -a components=() packages=()
     profile="${DEBLESTIA_PROFILE:-$(deblestia_profile)}"
-    mapfile -t components < <(deblestia_components_for_profile "$profile")
+    components_output="$(deblestia_components_for_profile "$profile")" || return $?
+    if [ -n "$components_output" ]; then
+        mapfile -t components <<<"$components_output"
+    fi
     mapfile -t packages < <(deblestia_missing_packages)
     
     if [ ${#components[@]} -eq 0 ]; then comp_json="[]"; else comp_json="$(printf '%s\n' "${components[@]}" | jq -R . | jq -s .)"; fi
@@ -231,7 +247,8 @@ case "$action" in
         if [ "$json_mode" = 1 ]; then plan_json; else DEBLESTIA_PLAN_ONLY=1 automatic; fi;;
     verify) verify;;
     automatic|auto) automatic;; manual) manual ;;
-    component) component "${1:-}";; contribute) exec "$repo_dir/contribute.sh" "$@" ;;
+    component|--component) component "${1:-}";;
+    contribute) exec "$repo_dir/contribute.sh" "$@" ;;
     uninstall|restore) exec "$repo_dir/uninstall.sh" "$action" "$@" ;;
     help|-h|--help) usage;; *) usage >&2; exit 2 ;;
 esac

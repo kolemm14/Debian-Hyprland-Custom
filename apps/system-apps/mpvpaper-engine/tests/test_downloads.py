@@ -59,7 +59,7 @@ class DownloadPolicyTests(unittest.TestCase):
                 "https://youtube.test/watch?v=1", "/tmp/video.%(ext)s", 1080
             )
         self.assertIn("--continue", command)
-        self.assertEqual(command[command.index("--concurrent-fragments") + 1], "8")
+        self.assertEqual(command[command.index("--concurrent-fragments") + 1], "4")
         self.assertEqual(command[command.index("--buffer-size") + 1], "1M")
         self.assertEqual(command[command.index("--retries") + 1], "10")
         self.assertEqual(command[command.index("--fragment-retries") + 1], "10")

@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "profiles": [
+    {
+      "id": "LITE",
+      "name": "Deblestia Lite",
+      "description": "Lightweight configuration for limited or virtualized hardware.",
+      "default_shell": "hyprland-with-waybar",
+      "installed": ["hyprland"],
+      "recommended": ["deblestia-nova-lite"],
+      "optional": ["deblestia-bar", "nova2", "mpvpaper-engine", "periphx", "mirrorbridge", "aurora-core", "deblestia-nova", "deblestia-shell"],
+      "visual": {
+        "animations": "low",
+        "blur": "disabled",
+        "heavy_effects": false,
+        "static_wallpaper": true,
+        "video_wallpaper": false
+      },
+      "services": {
+        "optional_background_services": false
+      },
+      "performance": {
+        "default_wallpaper_profile": "eco"
+      },
+      "requirements": {
+        "levels": {
+          "ram": "recommended",
+          "storage": "informational",
+          "threads": "recommended"
+        },
+        "min_ram_mb": 2048,
+        "min_storage_mb": 5000,
+        "min_threads": 2
+      },
+      "conflicts": ["heavy_video_wallpaper"],
+      "compatible_variants": ["deblestia-nova-lite", "deblestia-bar", "nova2"]
+    },
+    {
+      "id": "BALANCED",
+      "name": "Deblestia Balanced",
+      "description": "Balanced configuration for modern desktop hardware.",
+      "default_shell": "hyprland-with-waybar",
+      "installed": ["hyprland", "deblestia-bar"],
+      "recommended": ["mpvpaper-engine", "periphx"],
+      "optional": ["nova2", "mirrorbridge", "aurora-core", "deblestia-nova", "deblestia-shell"],
+      "visual": {
+        "animations": "normal",
+        "blur": "enabled",
+        "heavy_effects": false,
+        "static_wallpaper": true,
+        "video_wallpaper": true
+      },
+      "services": {
+        "optional_background_services": true
+      },
+      "performance": {
+        "default_wallpaper_profile": "balanced"
+      },
+      "requirements": {
+        "levels": {
+          "ram": "recommended",
+          "storage": "informational",
+          "threads": "recommended"
+        },
+        "min_ram_mb": 6144,
+        "min_storage_mb": 10000,
+        "min_threads": 4
+      },
+      "conflicts": [],
+      "compatible_variants": ["deblestia-nova-lite", "deblestia-bar", "nova2", "deblestia-nova", "deblestia-shell", "aurora-core"]
+    },
+    {
+      "id": "FULL",
+      "name": "Deblestia Full",
+      "description": "Complete Deblestia experience for modern hardware with at least 12 GiB RAM.",
+      "default_shell": "deblestia-nova",
+      "installed": ["hyprland", "deblestia-nova"],
+      "recommended": ["mpvpaper-engine", "periphx"],
+      "optional": ["deblestia-bar", "deblestia-nova-lite", "nova2", "mirrorbridge", "aurora-core", "deblestia-shell"],
+      "visual": {
+        "animations": "full",
+        "blur": "enabled",
+        "heavy_effects": true,
+        "static_wallpaper": false,
+        "video_wallpaper": true
+      },
+      "services": {
+        "optional_background_services": true
+      },
+      "performance": {
+        "default_wallpaper_profile": "quality"
+      },
+      "requirements": {
+        "levels": {
+          "ram": "recommended",
+          "storage": "informational",
+          "threads": "recommended"
+        },
+        "min_ram_mb": 12288,
+        "min_storage_mb": 20000,
+        "min_threads": 8
+      },
+      "conflicts": [],
+      "compatible_variants": ["deblestia-nova-lite", "deblestia-nova", "deblestia-shell", "aurora-core", "deblestia-bar", "nova2"]
+    }
+  ]
+}

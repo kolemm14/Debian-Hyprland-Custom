@@ -182,9 +182,7 @@ if [ -f "$swaync_dir/style.css" ]; then
 fi
 
 for command_name in kitty ghostty rofi swaync-client; do
-    if command -v "$command_name" >/dev/null 2>&1; then
-        printf 'OK %s\n' "$command_name" || true
-    fi
+    command -v "$command_name" >/dev/null 2>&1 && printf 'OK %s\n' "$command_name" || true
 done
 if command -v kitty >/dev/null 2>&1; then
     kitty @ set-colors --all "$kitty_theme" >/dev/null 2>&1 || true
@@ -195,11 +193,10 @@ fi
 for pid in $(pidof ghostty 2>/dev/null || true); do
     kill -SIGUSR2 "$pid" >/dev/null 2>&1 || true
 done
-if command -v swaync-client >/dev/null 2>&1; then
-    swaync-client -rs >/dev/null 2>&1 || true
-fi
+command -v swaync-client >/dev/null 2>&1 && swaync-client -rs >/dev/null 2>&1 || true
 if [ "${1:-}" != --no-waybar-reload ]; then
-    if command -v pkill >/dev/null 2>&1; then
-        pkill -SIGUSR2 -x waybar >/dev/null 2>&1 || true
+    waybar_manager="$waybar_dir/deblestia-waybar-switch.sh"
+    if [ -x "$waybar_manager" ]; then
+        "$waybar_manager" --reload >/dev/null 2>&1 || true
     fi
 fi

@@ -1,15 +1,20 @@
 # MPVpaper Engine
 
-MPVpaper Engine est une application de bureau Linux pour gérer une bibliothèque
-locale de fonds vidéo et images, les appliquer aux écrans et contrôler la
-lecture. L’interface GTK fonctionne sans MPVpaper Hub; le Hub web local est une
-interface complémentaire qui nécessite Node.js.
+MPVpaper Engine est une application de bureau Linux (GTK4 + Libadwaita) pour gérer une bibliothèque locale de fonds vidéo et images, les appliquer par écran via `mpvpaper`/MPV et contrôler la lecture de manière fiable.
+
+## Version et compatibilité
+
+Cette release est `1.1.0`. Hyprland Wayland reste l'environnement de référence avec validation manuelle d'images et vidéos ([rapport runtime](./docs/runtime_validation.json), [validation Hyprland](./docs/steam_workshop_validation.md)). GNOME Wayland/X11, Plasma et X11 générique disposent de chemins de lecture dédiés; les tests automatisés et les essais sur la machine de développement ne remplacent pas une validation visuelle sur chaque version de bureau, GPU et écran.
+
+**GNOME Wayland utilise le lecteur MPV natif d’Engine et son extension Shell dédiée.** MPV applique les profils Engine de décodage matériel et de performance. L’extension place la fenêtre MPV Engine derrière les fenêtres GNOME, par écran. Elle doit être installée et activée depuis Réglages → Intégration GNOME Wayland d’Engine. Engine demande confirmation avant l’installation, copie dans l’espace utilisateur sans remplacer une extension existante, puis utilise `gnome-extensions` pour l’activer. Cette intégration utilise des API internes GNOME Shell et peut nécessiter une reconnexion après une mise à jour majeure de GNOME. GNOME X11 utilise également le lecteur MPV dédié. Plasma utilise le plugin Engine lorsqu'il est présent; sinon WalPE lorsqu'il est installé, et MPV sur Plasma X11 comme repli. WalPE ne permet pas l'arrêt individuel d'une sortie via sa CLI, donc l'arrêt d'un seul écran est refusé pour ce runtime afin de préserver les autres. Sway/Niri et les autres Wayland ne sont pas déclarés compatibles sans moteur WalPE présent et sorties confirmées.
+
+Pour la lecture sur la cible Hyprland, `mpvpaper`, `hyprctl`, `systemd --user`/`systemd-run` et `ffmpeg` sont nécessaires. `ffmpegthumbnailer` améliore les miniatures mais reste facultatif. `./install-mpvpaper-engine.sh check` vérifie les dépendances communes et signale `mpvpaper`/`hyprctl` manquants lorsqu'une session Hyprland est détectée. GTK4 et Libadwaita sont requis pour l'interface; WebKitGTK et le HUD restent facultatifs.
+
+Au lancement, l’application vérifie aussi les dépendances runtime manquantes et permet d’installer les requises ou toutes les options détectées. L’installation graphique passe par Polkit (`pkexec`) sur les distributions APT, DNF et Pacman reconnues; aucune installation n’est lancée sans votre choix et l’autorisation du système. Si Polkit n’est pas disponible, l’application affiche une commande à lancer manuellement. Le diagnostic peut être relancé depuis **Réglages → Dépendances système**.
 
 ## Télécharger et installer
 
-Le workflow de release publie le paquet Debian de l’installateur central, pas un
-paquet autonome de MPVpaper Engine. Téléchargez les sources de l’application
-avec un clone partiel du dépôt :
+La release autonome de MPVpaper Engine est déclenchée par un tag `mpvpaper-engine-v*`, indépendamment de la release de l’installateur Debian (`v*`). GitHub fournit automatiquement les archives source ZIP et tar.gz. Téléchargez les sources de l’application avec un clone partiel du dépôt :
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse \
@@ -28,89 +33,62 @@ Après installation, lancez l’application avec :
 mpvpaper-engine
 ```
 
-L’installateur place Engine dans `~/.local/lib/mpvpaper-engine`, crée les
-commandes dans `~/.local/bin`, installe le service utilisateur systemd et
-conserve une sauvegarde avant remplacement. Pour retirer Engine et restaurer
-les fichiers suivis par l’installateur :
+L’installateur place Engine dans `~/.local/lib/mpvpaper-engine`, crée les commandes dans `~/.local/bin`, installe le service utilisateur systemd et conserve une sauvegarde avant remplacement. Pour retirer Engine et restaurer les fichiers suivis par l’installateur :
 
 ```bash
 ./install-mpvpaper-engine.sh restore
 ```
 
-Gardez le clone partiel pour les mises à jour et la restauration. Il contient
-`update.sh` et les règles de propriété nécessaires à ces opérations.
-
-## Activer MPVpaper Hub
-
-L’installateur copie les sources du Hub avec Engine. Les dépendances Node ne
-sont pas installées automatiquement. Pour activer l’interface web intégrée,
-installez Node.js **22.13 ou plus récent**, activez pnpm **11.25.0**, puis
-construisez le Hub installé :
+Gardez le clone partiel pour les mises à jour et la restauration. Il contient `update.sh` et les règles de propriété nécessaires à ces opérations. Avant une mise à jour, examinez les changements prévus puis appliquez-les :
 
 ```bash
-npm install --global pnpm@11.25.0
-cd ~/.local/lib/mpvpaper-engine/hub
-bash scripts/install-pnpm.sh
-pnpm build
+./update.sh --dry-run
+./update.sh
 ```
 
-Ouvrez ensuite MPVpaper Engine et choisissez **Découvrir**. La fenêtre embarquée
-démarre le Hub sur une adresse loopback privée. Pour utiliser le Hub en mode
-développement depuis le clone :
+## Propriétés, sauvegarde et restauration
 
-```bash
-systemctl --user start mpvpaper-engine.service
-cd apps/system-apps/mpvpaper-engine
-./scripts/dev.sh
-```
-
-`./scripts/build.sh` construit la version locale. Après construction,
-`./scripts/start.sh` lance le Hub précompilé; `./scripts/stop.sh` arrête
-uniquement ce Hub. Le service Engine reste géré par systemd.
+- Les fichiers du programme sont gérés sous `~/.local/lib/mpvpaper-engine/`.
+- Les commandes et entrées desktop sont gérées sous `~/.local/bin/` et `~/.local/share/applications/`.
+- Les unités utilisateur sont gérées sous `${XDG_CONFIG_HOME:-~/.config}/systemd/user/`.
+- Les configurations et données utilisateur restent hors propriété du programme : bibliothèque, favoris, profils, configurations `~/.config/mpvpaper-engine/` et médias utilisateur.
+- `./update.sh --dry-run` doit précéder une mise à jour. Une modification utilisateur non gérée reste conservée ou devient une proposition `.new`.
+- Les transactions de mise à jour sont journalisées dans `${XDG_DATA_HOME:-~/.local/share}/debian-hyprland-custom/backups/` et récupèrent automatiquement une transaction interrompue.
+- `./install-mpvpaper-engine.sh restore` délègue au rollback/restore du dépôt central. Sans fichier de propriété enregistré, il refuse de supprimer des fichiers potentiellement inconnus.
+- Une mise à jour répétée conserve l’état actif/enabled des unités; elle ne force pas le démarrage d’un service ou timer auparavant désactivé.
 
 ## Fonctions
 
-- Bibliothèque locale avec favoris, playlists, historique et filtres.
-- Fonds vidéo appliqués par écran avec contrôles de lecture.
-- Téléchargement yt-dlp avec limite de résolution, reprise et fragments
-  parallèles pour les sources HLS/DASH.
-- Téléchargements Hub suivis par progression et annulables avant leur import
-  final dans la bibliothèque.
-- Runtimes MPVpaper et Linux Wallpaper Engine, selon leur disponibilité locale.
+- Bibliothèque locale avec favoris, playlists, historique et filtres (`Live · vidéos`, `Images`, `Scènes`).
+- Fonds vidéo et images appliqués par écran avec contrôles de lecture via l'IPC MPV et unités `systemd-run --user`.
+- Navigateur WebKit intégré et recommandations locales (`Pour vous`).
+- Téléchargements `yt-dlp` et HTTP directs suivis par progression et annulables, avec vérification de résolution, reprise et nettoyage des fichiers `.part` en cas d’interruption. `yt-dlp` est plafonné à quatre fragments simultanés pour limiter la concurrence avec la lecture vidéo; cette limite est fixe.
+- Source YouTube pour consulter titre, chaîne et miniature via oEmbed, ouvrir la vidéo et importer un fichier vidéo local ou un lien direct HTTPS fourni par une source autorisée. Le téléchargement direct depuis YouTube reste désactivé.
+- Gestionnaire de tâches asynchrone avec journal persistant et arrêt propre des processus enfants.
+- Runtimes MPVpaper et Linux Wallpaper Engine (scènes), selon leur disponibilité locale.
+- Le navigateur intégré est facultatif : sans WebKitGTK 6.0, la bibliothèque et la lecture restent disponibles.
 - HUD de bureau optionnel et intégration de thème.
-- Service local protégé par socket Unix et pont HTTP limité à `127.0.0.1`.
-
-Le Hub nécessite Internet pour rechercher ou télécharger certaines sources.
-L’usage de ces publications reste soumis aux conditions des sites d’origine.
+- Service local protégé par socket Unix (`0700`/`0600`).
 
 ## Tests et développement
 
 Depuis la racine du dépôt :
 
 ```bash
+python3 -m compileall -q apps/system-apps/mpvpaper-engine/mpvpaper_engine
 python3 -m unittest discover -s apps/system-apps/mpvpaper-engine/tests
-```
-
-Pour tester le Hub :
-
-```bash
-cd apps/system-apps/mpvpaper-engine/hub
-npm test
-npx tsc --noEmit
+python3 -m unittest discover -s tests -p test_mpvpaper_lifecycle.py
+python3 -m unittest discover -s tests -p test_update_system.py
 ```
 
 ## Arborescence
 
 ```text
 apps/system-apps/mpvpaper-engine/
-├── mpvpaper_engine/   # service, IPC, bibliothèque et téléchargement
-├── hub/               # application web locale et son runtime
-├── scripts/           # démarrage, construction et développement du Hub
-├── tests/             # tests Python du moteur et de ses intégrations
+├── mpvpaper_engine/   # service, IPC Unix, lecture MPV, bibliothèque et téléchargement
+├── tests/             # tests Python du moteur et de ses runtimes
 ├── manifest.yaml      # cycle d’installation et métadonnées
 └── README.md
 ```
 
-Le Hub web communautaire publié séparément se trouve dans
-[`mpvpaper-hub/`](../../../mpvpaper-hub/README.md); il n’est pas requis pour
-appliquer des fonds depuis la bibliothèque locale.
+Le Hub web communautaire publié séparément se trouve dans [`mpvpaper-hub/`](../../../mpvpaper-hub/README.md) ; il n’est pas intégré à Engine et n’est pas requis pour utiliser l’application.

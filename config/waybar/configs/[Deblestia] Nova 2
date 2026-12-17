@@ -7,23 +7,23 @@
     "$HOME/.config/waybar/Modules",
     "$HOME/.config/waybar/ModulesCustom"
   ],
-  "layer": "top",
+  "layer": "overlay",
   "position": "top",
-  "height": 40,
+  "height": 52,
   "exclusive": true,
   "fixed-center": true,
   "ipc": true,
   "spacing": 5,
   "margin-top": 5,
-  "margin-left": 8,
-  "margin-right": 8,
+  "margin-left": 2,
+  "margin-right": 2,
 
   "modules-left": [
     "group/identity",
     "group/workspace-island",
-    "group/launchers"
+    "group/launchers", "group/media-player"
   ],
-  "modules-center": ["group/media-player"],
+  "modules-center": ["clock"],
   "modules-right": [
     "group/focus",
     "group/system-monitor",
@@ -94,7 +94,7 @@
   },
   "group/session": {
     "orientation": "inherit",
-    "modules": ["clock", "custom/power"]
+    "modules": ["custom/power"]
   },
 
   "custom/debian-menu": {
@@ -199,7 +199,7 @@
     "on-click": "grim -g \"$(slurp)\" - | wl-copy",
     "on-click-right": "mkdir -p $HOME/Pictures/Screenshots && grim -g \"$(slurp)\" $HOME/Pictures/Screenshots/$(date +%F_%H-%M-%S).png"
   },
-  "custom/clipboard": {"format": "󰅌", "tooltip-format": "Presse-papiers", "on-click": "cliphist list | rofi -dmenu -i -p Presse-papiers | cliphist decode | wl-copy"},
+  "custom/clipboard": {"format": "󰅌", "tooltip-format": "Presse-papiers · suivi désactivé par défaut", "on-click": "$HOME/.config/waybar/deblestia-clipboard.sh menu"},
   "custom/hyprpicker": {"format": "", "tooltip-format": "Copier une couleur", "on-click": "hyprpicker | wl-copy"},
 
   "network": {
@@ -251,7 +251,7 @@
     ]
   },
   "tray": {"icon-size": 15, "spacing": 5},
-  "clock": {"interval": 60, "format": "{:%a %d · %H:%M}", "tooltip-format": "<big>{:%B %Y}</big>\n<tt><small>{calendar}</small></tt>"},
+  "clock": {"interval": 60, "format": "{:%H:%M}", "tooltip-format": "<big>{:%B %Y}</big>\n<tt><small>{calendar}</small></tt>"},
   "custom/power": {"format": "", "tooltip-format": "Session et alimentation", "on-click": "$HOME/.config/hypr/scripts/Wlogout.sh"}
 },
 {
@@ -262,19 +262,19 @@
     "$HOME/.config/waybar/Modules",
     "$HOME/.config/waybar/ModulesCustom"
   ],
-  "layer": "top",
+  "layer": "overlay",
   "position": "top",
-  "height": 40,
+  "height": 52,
   "exclusive": true,
   "fixed-center": true,
   "ipc": true,
   "spacing": 5,
   "margin-top": 5,
-  "margin-left": 8,
-  "margin-right": 8,
+  "margin-left": 2,
+  "margin-right": 2,
 
-  "modules-left": ["group/identity-secondary", "group/workspace-island"],
-  "modules-center": ["mpris#secondary"],
+  "modules-left": ["group/identity-secondary", "group/workspace-island", "mpris#secondary"],
+  "modules-center": ["clock"],
   "modules-right": ["group/status-core", "group/session-secondary"],
 
   "group/identity-secondary": {
@@ -291,7 +291,7 @@
   },
   "group/session-secondary": {
     "orientation": "inherit",
-    "modules": ["clock", "custom/power"]
+    "modules": ["custom/power"]
   },
 
   "custom/debian-menu": {

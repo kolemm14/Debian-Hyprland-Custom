@@ -23,10 +23,10 @@ accélération graphique n’est nécessaire pour l’updater.
 | `--rollback` | Restaure la dernière transaction réussie, si aucun fichier concerné n’a été modifié depuis |
 | `--yes` | Autorise les nouveaux paquets Debian affichés ; ne supprime aucun paquet |
 
-Les clones partiels doivent inclure `core/updater`, `core/transactions` et `manifests`. L'ancien chemin `core/update` reste disponible sous forme de liens symboliques de compatibilité :
+Les clones partiels doivent inclure `core/update` et `manifests` :
 
 ```bash
-git sparse-checkout add core/updater core/transactions manifests
+git sparse-checkout add core/update manifests
 ```
 
 Les origins officiels historiques HTTPS, SSH SCP et SSH URI sont reconnus par
@@ -51,9 +51,9 @@ installés.
 | `install-nova2.sh` et wrappers Bar/Nova Lite/Nova 2 | `$XDG_CONFIG_HOME/waybar`, `hypr/scripts`, `hypr/UserScripts`, includes Hyprland ; sélection dans `deblestia/ui-mode` | Scripts/assets suivis, configs protégées, sélection active conservée |
 | `install-v2.sh` / Deblestia Shell | `caelestia/shell.json`, includes/scripts Hyprland, état `debian-immersive-v2`, thèmes téléchargés | Les sept fichiers copiés sont suivis ; thèmes, profil et réglages restent personnels |
 | `install-nova-shell.sh` | `quickshell/deblestia-nova`, includes/scripts, `illogical-impulse/config.json`, backups Nova | Wrappers et réglages locaux suivis ; patches QML reconstruits sur le HEAD amont déjà installé |
-| `install-mpvpaper-engine.sh` | `~/.local/lib/mpvpaper-engine`, six liens dans `~/.local/bin`, `.desktop` dans `~/.local/share/applications`, trois unités dans `~/.config/systemd/user` | Programme/modules/launchers/unités mis à jour, tests inclus ; configuration et bibliothèques exclues |
+| `install-mpvpaper-engine.sh` | Sources dans `apps/system-apps/mpvpaper-engine/`; installation historique sous `~/.local/lib/mpvpaper-engine`, liens dans `~/.local/bin`, `.desktop` et unités utilisateur | Programme/modules/launchers/unités mis à jour, tests inclus ; configuration et bibliothèques exclues |
 | `install-v3.sh` / PeriphX | `~/.local/lib/debian-next-v3`, liens `periphx`, alias historique, CLI, `pericored`, desktop, unité `$XDG_CONFIG_HOME/systemd/user` | Programme, launcher généré et binaire Rust suivis ; données utilisateur exclues |
-| `install-mirrorbridge.sh` | Binaire `~/.local/bin/mirrorbridge`, desktop utilisateur | Compilation différentielle puis remplacement transactionnel |
+| `install-mirrorbridge.sh` | Binaire `~/.local/bin/mirrorbridge`, desktop utilisateur | Compilation différentielle depuis `apps/system-apps/mirrorbridge/` puis remplacement transactionnel |
 | `install-aurora.sh` | Lien `~/.local/bin/aurora` vers le clone ; état/profil généré dans `~/.config/aurora` | Lien suivi, code du clone avancé ; choix et profil généré conservés |
 | Helpers SDDM et `install-v2.sh pam-fix` | `/usr/share/sddm/themes/simple_sddm_2`, `/etc/tmpfiles.d/deblestia-caelestia-faillock.conf` | Opérations administrateur explicites hors mise à jour utilisateur |
 
@@ -89,7 +89,7 @@ compilés enregistrent aussi l’empreinte de leurs sources. Le manifest et la
 version ne changent qu’après vérification complète d’une mise à jour. Une
 installation initiale réussie enregistre séparément ses fichiers réels.
 
-Les installateurs appellent `core/updater/record.sh` après leur réussite. `core/update/record.sh` reste un alias historique. Les
+Les installateurs appellent `core/update/record.sh` après leur réussite. Les
 restaurations/désinstallations disponibles retirent le composant du suivi et
 l’excluent des détections historiques jusqu’à sa réinstallation. Les composants
 non choisis ne sont jamais installés par le simple ajout d’un mapping.
@@ -196,7 +196,7 @@ bash -n update.sh
 bash -n install.sh
 ./contribute.sh test
 python3 -m unittest discover -s apps/system-apps/mpvpaper-engine/tests -v
-python3 -m unittest discover -s apps/system-apps/periphx/tests -v
+python3 -m unittest discover -s config/v3/tests -v
 ```
 
 Les tests updater utilisent de vrais dépôts Git temporaires et un HOME isolé.

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import http.server
-import json
 import logging
 import os
 from pathlib import Path
@@ -31,7 +29,7 @@ from .playlists import PlaylistManager
 from .recommendations import RecommendationEngine
 
 
-ENGINE_VERSION = "2.0-d3"
+ENGINE_VERSION = "1.0.0-alpha"
 LOGGER = logging.getLogger(__name__)
 
 
@@ -74,88 +72,6 @@ def initial_state_from_config(config: EngineConfig) -> EngineState:
     )
 
 
-class _LoopbackHTTPHandler(http.server.BaseHTTPRequestHandler):
-    def log_message(self, format: str, *args: Any) -> None:
-        pass
-
-    def do_GET(self) -> None:
-        if self.path.startswith("/media?"):
-            from urllib.parse import parse_qs, urlparse
-            query = parse_qs(urlparse(self.path).query)
-            target = query.get("path", [None])[0]
-            if not target:
-                self.send_response(400)
-                self.end_headers()
-                return
-            # Strict security checks: reject relative paths, traversal tokens, and disallowed extensions
-            if not os.path.isabs(target) or ".." in Path(target).parts:
-                self.send_response(403)
-                self.end_headers()
-                return
-            real_target = os.path.realpath(target)
-            allowed_roots = [
-                str(Path.home().resolve()),
-                "/tmp",
-                os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
-            ]
-            if not any(real_target.startswith(root.rstrip("/") + "/") or real_target == root for root in allowed_roots):
-                self.send_response(403)
-                self.end_headers()
-                return
-            ext = os.path.splitext(real_target)[1].lower()
-            if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp"):
-                self.send_response(403)
-                self.end_headers()
-                return
-            if not os.path.isfile(real_target):
-                self.send_response(404)
-                self.end_headers()
-                return
-            try:
-                with open(real_target, "rb") as f:
-                    content = f.read()
-                mime = "image/jpeg" if ext in (".jpg", ".jpeg") else f"image/{ext[1:]}"
-                self.send_response(200)
-                self.send_header("Content-Type", mime)
-                self.send_header("Content-Length", str(len(content)))
-                self.send_header("Cache-Control", "private, max-age=3600")
-                self.end_headers()
-                self.wfile.write(content)
-            except Exception:
-                self.send_response(500)
-                self.end_headers()
-            return
-        self.send_response(404)
-        self.end_headers()
-
-    def do_POST(self) -> None:
-        if self.path != "/rpc":
-            self.send_response(404)
-            self.end_headers()
-            return
-        content_len = int(self.headers.get("Content-Length", 0))
-        if content_len > 1024 * 1024:
-            self.send_response(413)
-            self.end_headers()
-            return
-        body = self.rfile.read(content_len)
-        try:
-            req = json.loads(body.decode("utf-8"))
-            if not isinstance(req, dict):
-                raise ValueError("JSON object expected")
-            if "id" not in req:
-                req["id"] = 1
-            resp = self.server.engine_server.handle_request(req)  # type: ignore[attr-defined]
-        except Exception as e:
-            resp = {"id": 1, "ok": False, "error": {"code": "invalid_request", "message": str(e)}}
-        data = json.dumps(resp).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-
 class EngineService:
     def __init__(
         self,
@@ -181,9 +97,6 @@ class EngineService:
         self._stop_event = threading.Event()
         self._started = False
         self._hud_thread: threading.Thread | None = None
-        self._http_port = int(os.environ.get("MPVPAPER_ENGINE_PORT", "48199"))
-        self._http_server: http.server.ThreadingHTTPServer | None = None
-        self._http_thread: threading.Thread | None = None
 
     def _methods(self):
         return {
@@ -262,7 +175,7 @@ class EngineService:
         settings = params["settings"]
         if output == "*" or not isinstance(settings, dict) or not settings:
             raise RPCError("invalid_params", "Concrete output and settings required")
-        allowed = {"volume", "muted", "speed", "loop", "performance_profile"}
+        allowed = {"volume", "muted", "speed", "loop", "performance_profile", "fit_mode"}
         if set(settings) - allowed:
             raise RPCError("invalid_params", "Unknown playback setting")
         for key, value in settings.items():
@@ -270,6 +183,8 @@ class EngineService:
                 valid = type(value) is bool
             elif key == "performance_profile":
                 valid = isinstance(value, str) and value in {"auto", "eco", "balanced", "performance", "ultra", "quality"}
+            elif key == "fit_mode":
+                valid = isinstance(value, str) and value in {"cover", "contain", "stretch"}
             else:
                 low, high = (0, 100) if key == "volume" else (.1, 5)
                 valid = type(value) in {int, float} and math.isfinite(value) and low <= value <= high
@@ -341,12 +256,20 @@ class EngineService:
             "system_integration": {
                 "desktop": sys_info.desktop,
                 "session_type": sys_info.session_type,
+                "compositor": sys_info.compositor,
+                "video_backend": sys_info.video_backend,
+                "supports_layer_shell": sys_info.supports_layer_shell,
+                "supports_video_wallpaper": sys_info.supports_video_wallpaper,
+                "extension_installed": sys_info.extension_installed,
+                "extension_enabled": sys_info.extension_enabled,
+                "plasma_plugin_installed": sys_info.plasma_plugin_installed,
+                "walpe_installed": sys_info.walpe_installed,
                 "lock_supported": sys_info.lock_supported,
                 "screensaver_supported": sys_info.screensaver_supported,
                 "detected_lock_tool": sys_info.detected_lock_tool,
                 "detected_idle_tool": sys_info.detected_idle_tool,
             },
-            "runtimes": ["mpv", "lwe_scene"],
+            "runtimes": [sys_info.video_backend, "mpv", "lwe_scene"],
         }
 
     def _media_estimate(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -378,8 +301,9 @@ class EngineService:
             Path.home() / "Videos" / "Wallpapers",
             Path.home() / "Videos" / "wallpapers",
             self.paths.data_home / "wallpapers",
+            self.paths.scenes_dir,
         ]
-        return [p for p in candidates if p.exists()] or [Path.home() / "Pictures" / "Wallpapers"]
+        return [p for p in candidates if p.exists() or p == self.paths.scenes_dir] or [Path.home() / "Pictures" / "Wallpapers"]
 
     @staticmethod
     def _wallpaper_to_dict(w: Any) -> dict[str, Any]:
@@ -401,6 +325,9 @@ class EngineService:
             "thumbnail_path": str(w.thumbnail_path) if getattr(w, "thumbnail_path", None) else None,
             "source": getattr(w, "source", "local"),
             "source_url": getattr(w, "source_url", None),
+            "creator": getattr(w, "creator", None),
+            "like_count": getattr(w, "like_count", None),
+            "license": getattr(w, "license", None),
             "favorite": bool(getattr(w, "favorite", False)),
             "date_added": (
                 w.date_added.isoformat()
@@ -682,6 +609,13 @@ class EngineService:
     def _stop(self, params):
         output = self._output(params)
         result = self._invoke(self.runtimes.stop, output)
+        if output != "*" and isinstance(result, dict) and result.get("ok") is False:
+            raise RPCError("unsupported_operation", result.get("error", "Wallpaper runtime refused to stop"))
+        if output == "*" and isinstance(result, dict):
+            errors = [item.get("error") for item in result.values()
+                      if isinstance(item, dict) and item.get("ok") is False]
+            if errors:
+                raise RPCError("unsupported_operation", "; ".join(errors))
         for target in (list(self.state.snapshot().outputs) if output == "*" else [output]):
             if target in self.state.snapshot().outputs:
                 self.state.update_output(target, status=PlaybackStatus.STOPPED)
@@ -719,7 +653,9 @@ class EngineService:
         return {"restarted": True}
 
     def _require_mpv(self, output):
-        if self.config.outputs.get(output, {}).get("runtime") == "linux-wallpaperengine":
+        if self.config.outputs.get(output, {}).get("runtime") in {
+            "linux-wallpaperengine", "walpe", "hanabi", "gnome_static"
+        }:
             raise RPCError("unsupported_operation", "This control is available for MPV media only")
 
     def _seek(self, params):
@@ -807,15 +743,6 @@ class EngineService:
         self._hud_thread.start()
         self._monitor_thread = threading.Thread(target=self._monitor_events, name="mpvpaper-monitors", daemon=True)
         self._monitor_thread.start()
-        try:
-            self._http_server = http.server.ThreadingHTTPServer(("127.0.0.1", self._http_port), _LoopbackHTTPHandler)
-            self._http_server.engine_server = self.server  # type: ignore[attr-defined]
-            self._http_thread = threading.Thread(target=self._http_server.serve_forever, name="mpvpaper-http-bridge", daemon=True)
-            self._http_thread.start()
-        except OSError as e:
-            LOGGER.warning("Could not start loopback HTTP bridge on port %d: %s", self._http_port, e)
-            self._http_server = None
-            self._http_thread = None
 
     def _schedule_theme(self, output):
         # One global desktop palette: selected output, or focused screen at restore.
@@ -823,9 +750,9 @@ class EngineService:
         if mode == "off":
             return
         if output == "*":
-            from .monitors import detect_monitors, MonitorError
+            from .monitors import detect_all_monitors, MonitorError
             try:
-                monitors = detect_monitors()
+                monitors = detect_all_monitors()
             except MonitorError as error:
                 LOGGER.warning("Theme monitor discovery: %s", error)
                 return
@@ -947,13 +874,6 @@ class EngineService:
         if self._hud_thread is not None:
             self._hud_thread.join(timeout=5)
         self._hud_thread = None
-        if self._http_server is not None:
-            try:
-                self._http_server.shutdown()
-            except Exception:
-                pass
-            self._http_server = None
-        self._http_thread = None
         self.playback.stop_hud()
         try:
             self.server.shutdown()

@@ -17,6 +17,7 @@ workspace_include="$hypr_dir/deblestia-workspaces.conf"
 ui_include="$hypr_dir/deblestia-ui.conf"
 launch_target="$hypr_dir/scripts/deblestia-nova-shell-launch.sh"
 mode_target="$hypr_dir/scripts/desktop-shell-mode.sh"
+waybar_manager_target="$waybar_dir/deblestia-waybar-switch.sh"
 palette_target="$hypr_dir/UserScripts/WaybarWallpaperSync.sh"
 lock_target="$hypr_dir/scripts/deblestia-nova-lock.sh"
 backup_root="$config_home/deblestia-nova-backups"
@@ -27,14 +28,6 @@ source_line="source = $hypr_include"
 input_source_line="source = $input_include"
 workspace_source_line="source = $workspace_include"
 ui_source_line="source = $ui_include"
-source_or_legacy() {
-    local canonical="$1" legacy="$2"
-    if [ -f "$repo_dir/$canonical" ]; then
-        printf '%s\n' "$repo_dir/$canonical"
-    else
-        printf '%s\n' "$repo_dir/$legacy"
-    fi
-}
 
 usage() {
     cat <<'EOF'
@@ -88,8 +81,7 @@ record_file() {
 }
 
 merge_settings() {
-    local preset output
-    preset="$(source_or_legacy apps/desktop-shells/nova-shell/config/debian-config.json config/nova-shell/debian-config.json)"
+    local preset="$repo_dir/config/nova-shell/debian-config.json" output
     mkdir -p "$settings_dir"
     if [ ! -f "$settings_file" ]; then
         install -m 0644 "$preset" "$settings_file"
@@ -139,14 +131,14 @@ install_shell() {
     revision="$(git -C "$staging/source" rev-parse HEAD)"
     local patch_file
     for patch_file in \
-        "$(source_or_legacy apps/desktop-shells/nova-shell/patches/qt68-compat.patch config/nova-shell/qt68-compat.patch)" \
-        "$(source_or_legacy apps/desktop-shells/nova-shell/patches/mpvpaper-integration.patch config/nova-shell/mpvpaper-integration.patch)" \
-        "$(source_or_legacy apps/desktop-shells/nova-shell/patches/hyprland-ipc-compat.patch config/nova-shell/hyprland-ipc-compat.patch)"; do
+        "$repo_dir/config/nova-shell/qt68-compat.patch" \
+        "$repo_dir/config/nova-shell/mpvpaper-integration.patch" \
+        "$repo_dir/config/nova-shell/hyprland-ipc-compat.patch"; do
         git -C "$staging/source" apply --whitespace=nowarn "$patch_file"
     done
 
     mkdir -p "$backup_dir/files" "$state_dir" "$hypr_dir/scripts" \
-        "$(dirname "$target")" "$waybar_dir/configs" "$hypr_dir/UserScripts"
+        "$(dirname "$target")" "$waybar_dir" "$waybar_dir/configs" "$hypr_dir/UserScripts"
     : >"$backup_dir/manifest.tsv"
     record_file "$target" quickshell "$backup_dir"
     record_file "$settings_file" settings.json "$backup_dir"
@@ -156,6 +148,7 @@ install_shell() {
     record_file "$ui_include" ui-include.conf "$backup_dir"
     record_file "$launch_target" launch.sh "$backup_dir"
     record_file "$mode_target" desktop-shell-mode.sh "$backup_dir"
+    record_file "$waybar_manager_target" waybar-manager.sh "$backup_dir"
     record_file "$palette_target" waybar-wallpaper-sync.sh "$backup_dir"
     record_file "$lock_target" lock.sh "$backup_dir"
     record_file "$hypr_main" hyprland.conf "$backup_dir"
@@ -165,15 +158,16 @@ install_shell() {
     fi
     mv "$staging/source" "$target"
 
-    install -m 0644 "$(source_or_legacy apps/desktop-shells/nova-shell/hyprland/deblestia-nova-shell.conf config/hypr/deblestia-nova-shell.conf)" "$hypr_include"
-    install -m 0644 "$(source_or_legacy shared/hyprland/deblestia-input.conf config/hypr/deblestia-input.conf)" "$input_include"
-    install -m 0644 "$(source_or_legacy shared/hyprland/deblestia-workspaces.conf config/hypr/deblestia-workspaces.conf)" "$workspace_include"
-    install -m 0644 "$(source_or_legacy shared/hyprland/deblestia-ui.conf config/hypr/deblestia-ui.conf)" "$ui_include"
-    install -m 0755 "$(source_or_legacy apps/desktop-shells/nova-shell/scripts/deblestia-nova-shell-launch.sh config/hypr/scripts/deblestia-nova-shell-launch.sh)" "$launch_target"
-    install -m 0755 "$(source_or_legacy shared/hyprland/scripts/desktop-shell-mode.sh config/hypr/scripts/desktop-shell-mode.sh)" "$mode_target"
-    install -m 0755 "$(source_or_legacy shared/hyprland/UserScripts/WaybarWallpaperSync.sh config/hypr/UserScripts/WaybarWallpaperSync.sh)" \
+    install -m 0644 "$repo_dir/config/hypr/deblestia-nova-shell.conf" "$hypr_include"
+    install -m 0644 "$repo_dir/config/hypr/deblestia-input.conf" "$input_include"
+    install -m 0644 "$repo_dir/config/hypr/deblestia-workspaces.conf" "$workspace_include"
+    install -m 0644 "$repo_dir/config/hypr/deblestia-ui.conf" "$ui_include"
+    install -m 0755 "$repo_dir/config/hypr/scripts/deblestia-nova-shell-launch.sh" "$launch_target"
+    install -m 0755 "$repo_dir/config/hypr/scripts/desktop-shell-mode.sh" "$mode_target"
+    install -m 0755 "$repo_dir/config/waybar/deblestia-waybar-switch.sh" "$waybar_manager_target"
+    install -m 0755 "$repo_dir/config/hypr/UserScripts/WaybarWallpaperSync.sh" \
         "$palette_target"
-    install -m 0755 "$(source_or_legacy apps/desktop-shells/nova-shell/scripts/deblestia-nova-lock.sh config/hypr/scripts/deblestia-nova-lock.sh)" "$lock_target"
+    install -m 0755 "$repo_dir/config/hypr/scripts/deblestia-nova-lock.sh" "$lock_target"
     merge_settings
     disable_conflicting_shell_source
 
@@ -212,8 +206,6 @@ launch_shell() {
         return 1
     fi
     if [ -x "$mode_target" ]; then
-        mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/deblestia"
-        printf 'nova-shell\n' >"${XDG_STATE_HOME:-$HOME/.local/state}/deblestia/ui-mode"
         "$mode_target" nova-shell
     else
         "$launch_target" --force
@@ -278,7 +270,7 @@ case "$action" in
 esac
 
 # Record exact ownership for subsequent incremental updates.
-source "$repo_dir/core/updater/record.sh"
+source "$repo_dir/core/update/record.sh"
 if [ "$action" = install ] || [ "$action" = update ]; then
     deblestia_update_record "deblestia-nova"
 fi

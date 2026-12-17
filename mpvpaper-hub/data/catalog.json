@@ -322,5 +322,34 @@
     "sourcePolicy": "Usage personnel et non commercial selon les conditions du détenteur des droits.",
     "sourcePolicyUrl": "https://backiee.com/terms-and-conditions",
     "previewUrl": null
+  },
+  {
+    "id": "youtube:42dBHBv1scA",
+    "title": "Furina Montagem Shirt Blue! 😳",
+    "source": "YouTube",
+    "sourceUrl": "https://www.youtube.com/watch?v=42dBHBv1scA",
+    "author": "TeshiiLatte",
+    "authorRole": "Chaîne YouTube",
+    "thumbnail": "https://i.ytimg.com/vi/42dBHBv1scA/hqdefault.jpg",
+    "category": "Anime",
+    "tags": [
+      "Furina",
+      "Genshin Impact",
+      "montage",
+      "anime"
+    ],
+    "resolution": null,
+    "width": null,
+    "height": null,
+    "sizeMB": null,
+    "duration": null,
+    "type": "video",
+    "downloadUrl": null,
+    "downloadMode": "source",
+    "checkedAt": "2026-11-14",
+    "sourcePolicy": "Lecture via le lecteur intégré de YouTube. Les droits restent ceux de la chaîne et des ayants droit ; le Hub ne télécharge ni ne réhéberge la vidéo.",
+    "sourcePolicyUrl": "https://www.youtube.com/t/terms",
+    "previewUrl": null,
+    "previewEmbedUrl": "https://www.youtube-nocookie.com/embed/42dBHBv1scA?autoplay=1&rel=0"
   }
 ]

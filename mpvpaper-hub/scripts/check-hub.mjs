@@ -8,22 +8,40 @@ const database=new DatabaseSync(':memory:');
 for(const file of (await readdir('drizzle')).filter(f=>f.endsWith('.sql')).sort())database.exec(await readFile('drizzle/'+file,'utf8'));
 globalThis.__HUB_DB__={prepare(sql){let args=[];return {bind(...values){args=values;return this;},async run(){return database.prepare(sql).run(...args);},async all(){return {results:database.prepare(sql).all(...args)};}}}};
 await mkdir('.sites-runtime',{recursive:true});
-for(const name of ['hub','catalog','download','interactions','manifest']) {
- const filename=name==='hub'?'lib/hub.ts':'app/api/'+name+'/route.ts';
+for(const name of ['hub','catalog','download','interactions','manifest','search','sources']) {
+ const filename=name==='hub'?'lib/hub.ts':name==='sources'?'lib/sources/wallpaper-search.ts':'app/api/'+name+'/route.ts';
  let source=await readFile(filename,'utf8');
  source=source.replace('import { env } from "cloudflare:workers";', 'const env={DB:globalThis.__HUB_DB__};');
  source=source.replace('import catalogData from "@/data/catalog.json";', 'const catalogData='+await readFile('data/catalog.json','utf8')+';');
  source=source.replaceAll('"@/lib/hub"','"./check-hub.mjs"');
+ source=source.replaceAll('"@/lib/sources/wallpaper-search"','"./check-sources.mjs"');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
- await writeFile('.sites-runtime/check-'+name+'.mjs',compiled);
+ await writeFile('.sites-runtime/'+(name==='sources'?'check-sources': 'check-'+name)+'.mjs',compiled);
 }
-const [catalogRoute,downloadRoute,interactionsRoute,manifestRoute,hub]=await Promise.all(['catalog','download','interactions','manifest','hub'].map(n=>import(path.join(root,'.sites-runtime/check-'+n+'.mjs'))));
-const api={catalog:catalogRoute.GET,download:downloadRoute.GET,interact:interactionsRoute.POST,manifest:manifestRoute.GET,validDownload:hub.validDownload};
+const [catalogRoute,downloadRoute,interactionsRoute,manifestRoute,searchRoute,hub]=await Promise.all(['catalog','download','interactions','manifest','search','hub'].map(n=>import(path.join(root,'.sites-runtime/check-'+n+'.mjs'))));
+const api={catalog:catalogRoute.GET,download:downloadRoute.GET,interact:interactionsRoute.POST,manifest:manifestRoute.GET,search:searchRoute.GET,validDownload:hub.validDownload};
 const origin='https://hub.test';
 const userHeaders={Origin:origin,'Content-Type':'application/json','oai-authenticated-user-id':'test-a','oai-authenticated-user-email':'a@example.test'};
 const request=(endpoint,body,headers=userHeaders)=>new Request(origin+endpoint,{method:'POST',headers,body:typeof body==='string'?body:JSON.stringify(body)});
 const first=await (await api.catalog(new Request(origin+'/api/catalog',{headers:userHeaders}))).json();
-assert.equal(first.items.length,12);assert.equal(first.statsAvailable,true);assert.equal(first.signedIn,true);assert(first.items.every(w=>w.score===null&&w.downloads===0));
+assert.equal(first.items.length,13);assert.equal(first.statsAvailable,true);assert.equal(first.signedIn,true);assert(first.items.every(w=>w.score===null&&w.downloads===0));
+const whFixture={id:'ab12CD',url:'https://wallhaven.cc/w/ab12CD',category:'general',resolution:'3840x2160',dimension_x:3840,dimension_y:2160,file_size:1048576,path:'https://w.wallhaven.cc/full/ab/ab12CD.jpg',thumbs:{large:'https://th.wallhaven.cc/lg/ab/ab12CD.jpg'},uploader:{username:'fixture-author'},tags:[{name:'space'}]};
+const nasaFixture={collection:{items:[{data:[{nasa_id:'fixture_001',title:'Fixture nebula',keywords:['nebula','space'],media_type:'image'}],links:[{href:'https://images-assets.nasa.gov/image/fixture_001/preview.jpg',rel:'preview',render:'image'}]}]}};
+const originalFetch=globalThis.fetch;
+let sourceCalls=0;
+globalThis.fetch=async input=>{sourceCalls++;const url=new URL(String(input));return Response.json(url.hostname==='wallhaven.cc'?{data:[whFixture]}:nasaFixture);};
+const searchResponse=await api.search(new Request(origin+'/api/search?q=fixture',{headers:userHeaders}));
+const searchResult=await searchResponse.json();
+assert.equal(searchResponse.status,200);assert.deepEqual(searchResult.sources.map(s=>s.status),['available','available','available']);
+assert.equal(searchResult.items.length,2);assert(searchResult.items.every(w=>w.external===true&&w.downloadUrl===null&&w.checkedAt===null));
+assert.equal(searchResult.items.find(w=>w.source==='Wallhaven').width,3840);assert.equal(searchResult.items.find(w=>w.source==='NASA Images').resolution,null);
+await api.search(new Request(origin+'/api/search?q=fixture',{headers:userHeaders}));assert.equal(sourceCalls,2,'identical source queries use the short-lived cache');
+await new Promise(resolve=>setTimeout(resolve,1450));
+globalThis.fetch=async input=>{const url=new URL(String(input));return url.hostname==='wallhaven.cc'?new Response('{}',{status:429}):Response.json({collection:{items:[]}});};
+const partialSearch=await (await api.search(new Request(origin+'/api/search?q=limited',{headers:userHeaders}))).json();
+assert.equal(partialSearch.sources.find(s=>s.id==='wallhaven').status,'rate_limited');assert.equal(partialSearch.sources.find(s=>s.id==='nasa').status,'available');
+globalThis.fetch=originalFetch;
+const shortSearch=await (await api.search(new Request(origin+'/api/search?q=x',{headers:userHeaders}))).json();assert.equal(shortSearch.items.length,0);assert.equal(shortSearch.sources.length,0);
 const id=first.items[0].id;
 assert.equal((await api.interact(request('/api/interactions',{id,action:'rating',value:5}))).status,200);
 assert.equal((await api.interact(request('/api/interactions',{id,action:'favorite',value:true}))).status,200);
@@ -38,6 +56,29 @@ assert.equal((await api.interact(request('/api/interactions',{id,action:'view'})
 assert.equal((await api.interact(request('/api/interactions',{id,action:'view'}))).status,200);
 const direct=first.items.filter(w=>w.downloadMode==='direct');assert.equal(direct.length,4);
 for(const item of direct){const r=await api.download(new Request(origin+'/api/download?id='+encodeURIComponent(item.id),{headers:userHeaders}));assert.equal(r.status,302);assert.equal(r.headers.get('location'),item.downloadUrl);assert(api.validDownload(item.downloadUrl));}
+const firstDirect=direct[0];
+globalThis.fetch=async(input,init)=>{
+  assert.equal(new URL(String(input)).hostname,new URL(firstDirect.downloadUrl).hostname);
+  assert.equal(init.redirect,'manual');
+  return new Response(new Uint8Array([1,2,3,4]),{headers:{'content-type':'video/mp4','content-length':'4'}});
+};
+const streamed=await api.download(new Request(origin+'/api/download?id='+encodeURIComponent(firstDirect.id)+'&stream=1',{headers:userHeaders}));
+assert.equal(streamed.status,200);assert.equal(streamed.headers.get('content-length'),'4');
+assert.equal(streamed.headers.get('x-download-filename'),firstDirect.id.replace(/[^a-zA-Z0-9_-]/g,'-')+'.mp4');
+assert.deepEqual([...new Uint8Array(await streamed.arrayBuffer())],[1,2,3,4]);
+let upstreamCancelled=false;
+globalThis.fetch=async()=>new Response(new ReadableStream({
+  pull(controller){controller.enqueue(new Uint8Array([1]));},
+  cancel(){upstreamCancelled=true;},
+}),{headers:{'content-type':'video/mp4'}});
+const cancellable=await api.download(new Request(origin+'/api/download?id='+encodeURIComponent(firstDirect.id)+'&stream=1',{headers:userHeaders}));
+await cancellable.body.cancel('user cancelled');
+assert.equal(upstreamCancelled,true,'cancelling the client stream cancels the upstream response');
+let redirectFetches=0;
+globalThis.fetch=async()=>{redirectFetches++;return new Response(null,{status:302,headers:{location:'https://evil.test/wallpaper.mp4'}});};
+const blockedRedirect=await api.download(new Request(origin+'/api/download?id='+encodeURIComponent(firstDirect.id)+'&stream=1',{headers:userHeaders}));
+assert.equal(blockedRedirect.status,502);assert.equal(redirectFetches,1,'a redirect to a non-allowlisted host is never fetched');
+globalThis.fetch=originalFetch;
 await api.download(new Request(origin+'/api/download?id='+encodeURIComponent(id),{headers:userHeaders}));
 assert.equal((await api.download(new Request(origin+'/api/download?id=unknown'))).status,404);
 const sourceOnly=first.items.find(w=>w.downloadMode==='source');assert.equal((await api.download(new Request(origin+'/api/download?id='+encodeURIComponent(sourceOnly.id)))).status,409);
@@ -48,6 +89,6 @@ const w=second.items.find(w=>w.id===id);assert.equal(w.votes,1);assert.equal(w.a
 const other=await (await api.catalog(new Request(origin+'/api/catalog',{headers:{...userHeaders,'oai-authenticated-user-id':'test-b'}}))).json();assert.equal(other.items.find(w=>w.id===id).favorite,false);assert.equal(other.items.find(w=>w.id===id).rating,null);assert.equal(other.items.find(w=>w.id===id).votes,1);
 assert.equal((await api.interact(request('/api/interactions',{id,action:'favorite',value:false}))).status,200);
 assert.equal((await (await api.catalog(new Request(origin+'/api/catalog',{headers:userHeaders}))).json()).items.find(w=>w.id===id).favorites,0);
-const result={status:'passed',checks:['D1 migrations','zero initial statistics','rating replacement','favorites persistence and isolation','vote validation','cross-origin rejection','anonymous write rejection','malformed bodies','unknown IDs','four source download redirects','download URL allowlist','daily deduplication','attribution-preserving manifest','common ranking bounds'],catalogue:12,directDownloads:4};
+const result={status:'passed',checks:['D1 migrations','zero initial statistics','rating replacement','favorites persistence and isolation','vote validation','cross-origin rejection','anonymous write rejection','malformed bodies','unknown IDs','Wallhaven and NASA fixture normalization','bounded duplicate-query cache','independent source failure and upstream rate limiting','short query avoids upstream calls','four source download redirects','streamed download bytes and headers','client cancellation aborts upstream body','non-allowlisted download redirect blocked','download URL allowlist','daily deduplication','attribution-preserving manifest','common ranking bounds'],catalogue:13,directDownloads:4};
 await writeFile('.sites-runtime/check-result.json',JSON.stringify(result,null,2)+'\n');
 console.log(JSON.stringify(result));database.close();

@@ -24,6 +24,7 @@ from mpvpaper_engine.playback import (  # noqa: E402
     color_filter,
     mpv_socket_candidates,
 )
+from mpvpaper_engine.system_integration import DesktopEnvironmentInfo  # noqa: E402
 
 
 def temporary_paths(root):
@@ -69,8 +70,16 @@ class PlaybackTests(unittest.TestCase):
             "outputs": {"DP-1": {"fit_mode": "contain", "contrast": 4}},
         })
         self.systemd = mock.Mock()
+        self.environment = DesktopEnvironmentInfo(
+            desktop="Hyprland", session_type="wayland",
+            lock_supported=True, screensaver_supported=True,
+            detected_lock_tool="hyprlock", detected_idle_tool="hypridle",
+            details="Hyprland test environment", compositor="hyprland",
+            video_backend="mpvpaper", supports_video_wallpaper=True,
+        )
         self.controller = PlaybackController(
-            self.config, self.paths, systemd=self.systemd
+            self.config, self.paths, systemd=self.systemd,
+            env_detector=lambda: self.environment,
         )
         self.wallpaper = Path(self.temporary.name) / "wall.mp4"
         self.wallpaper.write_bytes(b"video")
@@ -79,6 +88,7 @@ class PlaybackTests(unittest.TestCase):
         return PlaybackController(
             self.config, self.paths, systemd=self.systemd,
             provider_manager=mock.Mock(), monitor_detector=detector,
+            env_detector=lambda: self.environment,
         )
 
     def tearDown(self):
@@ -161,6 +171,33 @@ class PlaybackTests(unittest.TestCase):
             mock.call("eDP-1", self.wallpaper),
             mock.call("HDMI-A-1", self.wallpaper),
         ])
+
+    def test_gnome_playback_is_rejected_before_output_detection_or_side_effects(self):
+        image = Path(self.temporary.name) / "still.png"
+        image.write_bytes(b"image")
+        gnome = DesktopEnvironmentInfo(
+            desktop="GNOME", session_type="wayland",
+            lock_supported=True, screensaver_supported=True,
+            detected_lock_tool="gsettings", detected_idle_tool="gsettings",
+            details="GNOME", compositor="mutter", video_backend="unsupported",
+        )
+        monitor_detector = mock.Mock(return_value=[])
+        systemd = mock.Mock()
+        provider_manager = mock.Mock()
+        controller = PlaybackController(
+            self.config, self.paths, systemd=systemd,
+            provider_manager=provider_manager, monitor_detector=monitor_detector,
+            env_detector=lambda: gnome,
+        )
+
+        with self.assertRaisesRegex(PlaybackError, "GNOME n'est pas pris en charge"):
+            controller.play("*", self.wallpaper)
+        with self.assertRaisesRegex(PlaybackError, "GNOME n'est pas pris en charge"):
+            controller.play("DP-1", image)
+
+        monitor_detector.assert_not_called()
+        systemd.stop_output.assert_not_called()
+        provider_manager.stop_conflicting.assert_not_called()
 
     def test_generated_service_options_disable_terminal_spam(self):
         options = self.controller._mpv_options("DP-1", self.controller._profile("DP-1"))
@@ -328,6 +365,45 @@ class PlaybackTests(unittest.TestCase):
     def test_performance_profile_rejects_unknown_mode(self):
         with self.assertRaisesRegex(ValueError, "invalid performance"):
             self.controller.set_performance_profile("DP-1", "turbo")
+
+    def test_gpu_zero_copy_omits_redundant_cpu_filters_in_performance_and_auto(self):
+        profile = self.controller._profile("DP-1")
+        profile["hardware_decode"] = "auto"
+        for mode in ("auto", "performance", "ultra"):
+            profile["performance_profile"] = mode
+            with mock.patch.object(
+                self.controller,
+                "_get_hardware_context",
+                return_value=mock.Mock(
+                    power_saver=False,
+                    on_battery=False,
+                    is_software_renderer=False,
+                    is_vm=False,
+                    system_profile="",
+                    cpu_count=8,
+                    ram_gib=15.0,
+                    gpu_class="integrated",
+                    total_output_pixels=2_073_600,
+                    available_hwdec=("vaapi",),
+                    media_fps=None,
+                    media_height=None,
+                ),
+            ):
+                options = self.controller._mpv_options("DP-1", profile, self.wallpaper)
+            self.assertIn("hwdec=auto-safe", options)
+            self.assertIn("vd-lavc-dr=yes", options)
+            self.assertNotIn("vf=", options)
+            self.assertNotIn("vf-add=fps=", options)
+            self.assertNotIn("vf-add=scale=", options)
+
+    def test_eco_profile_uses_auto_copy_hwdec_for_video_filters(self):
+        profile = self.controller._profile("DP-1")
+        profile["hardware_decode"] = "auto"
+        profile["performance_profile"] = "eco"
+        options = self.controller._mpv_options("DP-1", profile, self.wallpaper)
+        self.assertIn("hwdec=auto-copy", options)
+        self.assertIn("vf-add=fps=fps=24", options)
+        self.assertIn("vf-add=scale=-2:720", options)
 
 
 class FakeClock:

@@ -2,11 +2,11 @@
 
 ## Files created
 
-- `core/updater/main.py` : orchestration, fetch temporaire, commits, CLI, dépendances.
-- `core/updater/files.py` : mappings, références, plan différentiel, validation et écritures atomiques.
-- `core/transactions/transaction.py` : verrou, sauvegardes, journal durable, rollback et systemd. `core/updater/transaction.py` est un lien interne pour préserver les imports historiques du moteur.
-- `core/updater/patches.py` : reconstruction des patches Nova hors de l’installation active.
-- `core/updater/record.sh` : enregistrement après installation réussie ; `core/update/*` conserve les chemins historiques via liens symboliques.
+- `core/update/main.py` : orchestration, fetch temporaire, commits, CLI, dépendances.
+- `core/update/files.py` : mappings, références, plan différentiel, validation et écritures atomiques.
+- `core/update/transaction.py` : verrou, sauvegardes, journal durable, rollback et systemd.
+- `core/update/patches.py` : reconstruction des patches Nova hors de l’installation active.
+- `core/update/record.sh` : enregistrement après installation réussie.
 - `manifests/update-files.json` : destinations auditées, politiques et services par composant.
 - `tests/test_update_system.py` : transactions et scénarios d’installation/mise à jour isolés.
 - `docs/UPDATER.md` et ce rapport.
@@ -14,9 +14,9 @@
 ## Files modified
 
 `update.sh` remplace le précédent simple pull par le point d’entrée de l’updater.
-Les installateurs `install-mpvpaper-engine.sh`, `install-nova2.sh`,
+Les installateurs `install-mpvpaper-engine.sh` (sources dans `apps/system-apps/mpvpaper-engine/`), `install-nova2.sh`,
 `install-v2.sh`, `install-v3.sh`, `install-nova-shell.sh`,
-`install-mirrorbridge.sh` et `install-aurora.sh` enregistrent leurs fichiers après
+`install-mirrorbridge.sh` (sources dans `apps/system-apps/mirrorbridge/`) et `install-aurora.sh` enregistrent leurs fichiers après
 succès ; les restaurations disponibles retirent le composant du suivi.
 
 `tests/test_repository_update.py` réutilise le nouveau point d’entrée dans ses

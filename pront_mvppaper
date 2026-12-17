@@ -1,0 +1,185 @@
+# MISSION CODEX — Évolution de MPVpaper Hub
+
+Tu es chargé de faire évoluer le projet **MPVpaper Hub** en réutilisant au maximum le code existant. Travaille directement dans le dépôt ouvert.
+
+## 1. Règles impératives
+
+- Audite le projet avant toute modification : architecture, technologies, composants, fonctionnalités, dépendances et tests.
+- Le dossier du site **MPVpaper-Hub existant est la base officielle**. Ne crée pas un second site et ne reconstruis pas l'application inutilement.
+- Conserve le framework, les conventions, les composants et les fonctions déjà présents lorsqu'ils sont adaptés.
+- Ne réécris pas les modules fonctionnels sans raison technique démontrée.
+- Ne supprime aucun fichier, fonctionnalité ou donnée sans justification.
+- Évite les nouvelles dépendances. Justifie toute dépendance indispensable.
+- Ne modifie pas les parties sans rapport avec cette mission.
+- Ne demande pas de confirmation pour les décisions techniques réversibles : adopte la solution la plus simple et cohérente.
+- Ne prétends jamais qu'une fonctionnalité est compatible sans l'avoir vérifié.
+
+## 2. Objectif du produit
+
+Faire de **MPVpaper Hub une application locale de gestion et de personnalisation de l'affichage Linux**, intégrée à MPVpaper Engine.
+
+L'application doit fonctionner localement sans dépendance obligatoire au cloud. Les connexions Internet servent uniquement aux sources externes, à la découverte et aux téléchargements lorsque cela est nécessaire.
+
+### Organisation fonctionnelle
+
+Toutes ces fonctions doivent être regroupées dans MPVpaper Hub, sans conserver les anciennes entrées comme applications ou sections indépendantes :
+
+1. **Découverte** : navigateur intégré et exploration des sources.
+2. **Suggestions IA** : recommandations de fonds d'écran.
+3. **Hub personnel** : préférences, goûts, favoris, historique et playlists.
+4. **Projets Web** : catalogue et gestion des fonds d'écran Web, y compris ceux indisponibles.
+5. **Bibliothèque** : gestion des images, vidéos, scènes et contenus téléchargés.
+6. **Optimisation** : préparation des contenus pour améliorer les performances.
+7. **Écran de verrouillage** : personnalisation lorsque l'environnement Linux le permet.
+8. **Écran de veille** : choix du contenu, délai d'activation et paramètres compatibles.
+9. **Gestion des écrans** : paramètres par moniteur et aperçu des configurations.
+
+Les trois anciennes fonctions « Navigateur intégré », « Suggestions IA », « Hub avec mes goûts » et « Projets Web » deviennent des fonctionnalités internes de MPVpaper Hub.
+
+## 3. Séparation des responsabilités
+
+Respecte strictement cette architecture :
+
+- **MPVpaper Hub** : interface, catalogue, recherche, préférences, recommandations, téléchargements et configurations.
+- **MPVpaper Engine** : chargement, lecture et application des fonds d'écran.
+- **Intégrations système** : communication avec les environnements Linux pour le verrouillage, la veille et les écrans.
+
+Utilise les mécanismes de communication déjà présents. Sinon, étudie une API locale ou IPC légère avant d'ajouter une nouvelle architecture.
+
+Ne fusionne pas le code de l'interface avec le moteur d'exécution.
+
+## 4. Optimisation des contenus
+
+L'utilisateur doit choisir manuellement les paramètres. 
+
+**Interdiction d'utiliser la détection automatique du matériel pour sélectionner ou modifier la qualité.** Ne réduis jamais automatiquement la qualité en fonction du PC.
+
+### Vidéos
+
+Prévoir, selon les capacités réelles du projet :
+
+- Résolution : originale, 4K, 1440p, 1080p ou 720p.
+- FPS : original, 60, 30 ou 24.
+- Codec : H.264 ou H.265 si compatible.
+- Compression : faible, moyenne ou forte.
+- Taille cible personnalisable.
+- Conservation de l'original.
+
+### Images
+
+Prévoir :
+
+- Résolution : originale, 4K, 1440p, 1080p ou 720p.
+- Formats : PNG, JPEG, WebP ou AVIF selon la compatibilité.
+- Qualité et compression réglables.
+- Taille cible personnalisable.
+- Conservation de l'original.
+
+Valeurs initiales du profil personnalisé : **720p et 150 Mo maximum**, modifiables par l'utilisateur.
+
+Règles :
+- Vérifier la compatibilité technique avec le moteur avant application.
+- Ne jamais confondre réduction de résolution et compression.
+- Présenter les paramètres et une estimation du résultat lorsque possible.
+- Demander confirmation avant toute conversion avec perte de qualité.
+- Ne jamais écraser l'original.
+- Limiter les traitements simultanés par défaut pour éviter de saturer les machines modestes.
+
+Utilise les outils déjà disponibles dans le projet. FFmpeg/FFprobe peuvent être utilisés pour les vidéos si leur intégration est justifiée. Évite d'ajouter plusieurs outils faisant la même chose.
+
+## 5. Verrouillage et écran de veille
+
+Prévoir des intégrations modulaires pour différents environnements Linux.
+
+- Identifier les capacités de l'environnement de session lorsque nécessaire.
+- Séparer les adaptateurs de GNOME, KDE, Hyprland et des autres environnements réellement pris en charge.
+- Ne pas supposer que tous utilisent le même système de verrouillage ou de veille.
+- Permettre de choisir un fond distinct de celui du bureau.
+- Permettre de prévisualiser les changements.
+- Ne jamais remplacer le gestionnaire de verrouillage du système sans nécessité.
+- Afficher clairement les fonctions non prises en charge.
+
+L'intégration doit échouer proprement lorsqu'un environnement ne permet pas une opération.
+
+## 6. Interface utilisateur
+
+Conserve l'identité visuelle existante et privilégie une interface sombre, immersive et légère.
+
+Pour le catalogue :
+- Grille de contenus avec miniatures, titres et tags.
+- Recherche et filtres.
+- Prévisualisation optimisée.
+- Panneau de détails contextuel.
+- Propriétés, informations, actions et paramètres disponibles selon la source.
+- Interface adaptative avec panneau latéral ou tiroir.
+
+N'invente aucune fonction externe (commentaires, abonnements, notation, etc.) lorsqu'une source ne la propose pas.
+
+## 7. Méthode de travail
+
+Travaille dans cet ordre :
+
+**Phase A — Audit**
+- Identifier le bon dossier et le dépôt Git.
+- Examiner les points d'entrée, l'architecture et les dépendances.
+- Repérer les fonctionnalités déjà réutilisables.
+- Identifier les manques et les éventuels conflits.
+- Vérifier l'état Git avant toute intervention.
+
+**Phase B — Plan minimal**
+- Présenter une courte liste des fichiers à conserver, modifier, créer ou supprimer.
+- Identifier les dépendances réellement nécessaires.
+- Préserver les interfaces existantes autant que possible.
+
+**Phase C — Implémentation**
+- Faire évoluer le projet existant par petites modifications cohérentes.
+- Réutiliser les composants et fonctions disponibles.
+- Garder les modules indépendants et les responsabilités séparées.
+- Ne pas créer de couche d'abstraction inutile.
+
+**Phase D — Vérification**
+- Lancer les tests concernés.
+- Ajouter des tests ciblés pour les nouvelles fonctionnalités.
+- Vérifier les erreurs, les régressions, la syntaxe et le fonctionnement local.
+- Vérifier que l'original des médias reste intact.
+- Signaler les environnements ou fonctions non testés.
+
+Ne fais pas de refactorisation générale simplement pour rendre le code différent.
+
+## 8. Optimisation de l'utilisation des tokens
+
+Applique ces règles pendant toute la mission :
+
+- Inspecte uniquement les fichiers nécessaires à la tâche.
+- Ne relis pas un fichier déjà examiné sans raison.
+- Utilise des recherches ciblées plutôt que de parcourir tout le dépôt.
+- Ne copie jamais de gros fichiers ou de logs entiers dans tes réponses.
+- Résume les résultats des commandes en ne conservant que les erreurs et informations utiles.
+- Ne répète pas le contexte, les objectifs ou les décisions déjà établis.
+- Ne produis pas de documentation volumineuse sans utilité concrète.
+- Ne multiplie pas les plans, analyses et rapports intermédiaires.
+- Regroupe les vérifications similaires.
+- En cas d'erreur, cherche d'abord sa cause avant de relancer les mêmes commandes.
+- Ne lance pas de tests complets après chaque petite modification : utilise les tests ciblés, puis une vérification globale à la fin.
+- N'effectue aucune recherche Internet si les informations du dépôt suffisent.
+
+## 9. Protection du dépôt
+
+Avant toute modification :
+- Vérifie `git status`.
+- Identifie les changements préexistants.
+- Ne supprime, ne réinitialise et ne remplace aucun changement de l'utilisateur.
+- Ne lance pas `git reset --hard`, `git clean`, ni de commande destructive.
+- Ne fais pas de commit ou de push sans demande explicite.
+
+## 10. Résultat attendu
+
+À la fin, fournis uniquement un bilan concis :
+
+1. Fonctionnalités réalisées.
+2. Fichiers principaux modifiés ou créés.
+3. Tests exécutés et résultats.
+4. Fonctionnalités non terminées ou incompatibilités constatées.
+5. Prochaine étape technique prioritaire.
+
+**Commence par l'audit du dépôt existant, puis réalise le travail. L'objectif est d'améliorer le projet, pas de le reconstruire.**

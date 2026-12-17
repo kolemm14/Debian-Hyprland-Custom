@@ -17,7 +17,7 @@
   border-radius: 0;
   min-height: 0;
   font-family: "JetBrainsMono Nerd Font", sans-serif;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -29,16 +29,29 @@ window#waybar {
 #identity, #identity-secondary, #workspace-island, #launchers,
 #media-player, #focus, #system-monitor, #tools, #status,
 #status-core, #session, #session-secondary, #mpris {
-  background: @nova_bg;
+  background: mix(@nova_bg, #141522, 0.85);
   border-radius: 13px;
   margin: 1px 0;
   padding: 2px 5px;
 }
 
 #workspace-island {
-  background: @nova_bg_soft;
+  background: mix(@nova_bg_soft, #141522, 0.85);
   border: 1px solid alpha(@nova_accent, 0.20);
   padding: 2px 4px;
+}
+
+/* Extrémités extérieures arrondies, sans modifier les îlots intérieurs. */
+#identity, #identity-secondary {
+  border-top-left-radius: 24px;
+  border-bottom-left-radius: 24px;
+  padding-left: 9px;
+}
+
+#session, #session-secondary {
+  border-top-right-radius: 24px;
+  border-bottom-right-radius: 24px;
+  padding-right: 9px;
 }
 
 #media-player {
@@ -78,7 +91,7 @@ window#waybar {
 
 #custom-debian-menu {
   color: @nova_accent_strong;
-  font-size: 16px;
+  font-size: 18px;
   padding: 3px 8px;
 }
 
@@ -180,7 +193,7 @@ window#waybar {
 }
 
 window#waybar.deblestia-nova-2-secondary #mpris {
-  background: @nova_bg;
+  background: mix(@nova_bg, #141522, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.055);
   min-width: 80px;
 }
@@ -215,10 +228,19 @@ window#waybar.deblestia-nova-2-secondary #mpris {
 #idle_inhibitor.activated, #battery.charging { color: @nova_good; }
 #temperature.critical, #battery.critical { color: @nova_danger; }
 #battery.warning, #custom-updates.pending { color: @nova_warning; }
-#custom-power { color: @nova_danger; font-size: 14px; }
+#custom-power { color: @nova_danger; font-size: 16px; }
 
 #tray { padding-left: 4px; padding-right: 4px; }
-#clock { color: @nova_text; }
+#clock {
+  color: @nova_text;
+  font-family: sans-serif;
+  font-size: 16px;
+  min-width: 0;
+  padding: 4px 6px;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+}
 
 tooltip {
   background: rgba(20, 21, 34, 0.97);
@@ -241,3 +263,49 @@ tooltip label {
   min-height: 28px;
   padding: 0 8px;
 }
+
+/* Dark glass: a fine illuminated rim without a screen-wide frame. */
+window#waybar { background: transparent; border: none; box-shadow: none; }
+#identity, #identity-secondary, #workspace-island, #launchers,
+#media-player, #focus, #system-monitor, #tools, #status,
+#session, #session-secondary {
+  background-image: linear-gradient(165deg, rgba(40, 35, 49, 0.94), rgba(14, 14, 21, 0.91));
+  border: 1px solid rgba(211, 185, 230, 0.23);
+  border-radius: 22px;
+  box-shadow: inset 0 1px rgba(255, 224, 240, 0.07);
+}
+#status-core { background: transparent; border: none; box-shadow: none; }
+
+/* Compact and expanded surfaces share one restrained red/black glass palette. */
+@define-color nova_accent #d55367;
+@define-color nova_accent_strong #ff8798;
+@define-color nova_hover rgba(213, 83, 103, 0.20);
+@define-color nova_bg rgba(12, 12, 17, 0.88);
+@define-color nova_bg_soft rgba(26, 19, 24, 0.80);
+@define-color nova_danger #ff647d;
+
+window#waybar {
+  color: #f7f2f3;
+}
+#identity, #identity-secondary, #workspace-island, #launchers,
+#media-player, #focus, #system-monitor, #tools, #status,
+#session, #session-secondary {
+  background-image: linear-gradient(165deg, rgba(39, 24, 30, 0.96), rgba(11, 11, 16, 0.94));
+  border-color: rgba(231, 104, 126, 0.22);
+  box-shadow: inset 0 1px rgba(255, 225, 230, 0.055);
+}
+#workspace-island, #media-player {
+  border-color: rgba(231, 104, 126, 0.32);
+}
+#custom-debian-menu, #custom-focus, #custom-system,
+#custom-toolbox, #custom-theme, #custom-notes {
+  color: #ff9aaa;
+}
+#custom-media-play-pause {
+  background: #d55367;
+  color: #170b0e;
+}
+#clock:hover { background: rgba(213, 83, 103, 0.16); }
+
+/* Keep the native Waybar row visually quiet while the liquid panel morphs. */
+window#waybar.nova-panel-open { background: transparent; }

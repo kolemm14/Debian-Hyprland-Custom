@@ -104,6 +104,26 @@ class GuiBackendTests(unittest.TestCase):
             saved["outputs"]["DP-1"]["wallpaper"], str(self.wallpaper.path)
         )
         self.assertTrue(saved["outputs"]["DP-1"]["autostart"])
+        self.assertEqual(saved["outputs"]["DP-1"]["fit_mode"], "cover")
+        self.client.request.assert_called_once_with("save_playback_settings", {
+            "output": "DP-1", "settings": {"performance_profile": "balanced", "fit_mode": "cover"},
+        })
+
+    def test_apply_persists_selected_fit_mode(self):
+        self.client.play.return_value = {"strategy": "loadfile"}
+
+        self.backend.apply(self.wallpaper.id, "DP-1", fit_mode="contain")
+
+        self.assertEqual(self.backend.config.outputs["DP-1"]["fit_mode"], "contain")
+        self.client.request.assert_called_once_with("save_playback_settings", {
+            "output": "DP-1", "settings": {"performance_profile": "balanced", "fit_mode": "contain"},
+        })
+
+    def test_apply_rejects_unknown_fit_mode_before_side_effects(self):
+        with self.assertRaisesRegex(ValueError, "dimensionnement"):
+            self.backend.apply(self.wallpaper.id, "DP-1", fit_mode="invalid")
+        self.client.play.assert_not_called()
+        self.client.request.assert_not_called()
 
     def test_theme_sync_failure_does_not_reverse_successful_apply(self):
         self.client.play.return_value = {"strategy": "loadfile"}
@@ -128,7 +148,7 @@ class GuiBackendTests(unittest.TestCase):
 
     def test_apply_without_hyprland_outputs_fails_before_saving(self):
         self.backend.monitor_detector = lambda: []
-        with self.assertRaisesRegex(ValueError, "session Hyprland"):
+        with self.assertRaisesRegex(ValueError, "Hyprland Wayland"):
             self.backend.apply(self.wallpaper.id, "*")
         self.assertFalse(self.paths.config_file.exists())
         self.client.play.assert_not_called()
@@ -310,7 +330,8 @@ class GuiBackendTests(unittest.TestCase):
         self.assertEqual(saved["ui"]["hud"]["outputs"]["HDMI-A-1"], settings)
         self.client.configure_hud.assert_called_once()
 
-    def test_pasted_url_is_sent_to_discovery_downloader(self):
+    def test_youtube_url_is_rejected_before_discovery_downloader(self):
+        from mpvpaper_download import DownloadOutcome
         downloader = mock.Mock()
         downloader.download.return_value = mock.Mock(path=None)
         backend = GuiBackend(
@@ -319,14 +340,27 @@ class GuiBackendTests(unittest.TestCase):
             theme_sync=self.theme_sync, downloader=downloader,
         )
 
-        backend.download_discovery_page(
+        result = backend.download_discovery_page(
             "https://www.youtube.com/watch?v=example", "wallpaper", 1080
         )
 
-        downloader.download.assert_called_once_with(
-            "https://www.youtube.com/watch?v=example", "wallpaper", 1080,
-            firefox=False, preferred_codecs=(),
+        self.assertIsInstance(result, DownloadOutcome)
+        self.assertEqual(result.source, "youtube-disabled")
+        downloader.download.assert_not_called()
+
+    def test_default_library_roots_include_managed_scenes_folder(self):
+        backend = GuiBackend(
+            self.paths, library=self.library, client=self.client,
+            monitor_detector=lambda: [], theme_sync=self.theme_sync,
         )
+        self.assertIn(self.paths.scenes_dir, backend.library_roots)
+
+    def test_default_library_roots_include_managed_scenes_folder(self):
+        backend = GuiBackend(
+            self.paths, library=self.library, client=self.client,
+            monitor_detector=lambda: [], theme_sync=self.theme_sync,
+        )
+        self.assertIn(self.paths.scenes_dir, backend.library_roots)
 
     def test_external_download_indexes_only_the_downloaded_file(self):
         from mpvpaper_download import DownloadOutcome
@@ -334,19 +368,134 @@ class GuiBackendTests(unittest.TestCase):
         downloaded.write_bytes(b"image")
         self.backend.downloader = mock.Mock()
         self.backend.downloader.download.return_value = DownloadOutcome(
-            downloaded, "ok", "direct"
+            downloaded, "ok", "direct", creator="Wallpaper Artist",
+            like_count=27,
         )
-        with mock.patch.object(self.library, "scan") as scan, \
-                mock.patch.object(self.library, "import_file") as import_file:
+        with mock.patch.object(self.library, "scan") as scan:
             result = self.backend.download_discovery_page(
                 "https://wallpapercave.com/categories/anime-manga", "Anime", 1080
             )
         self.assertEqual(result.path, downloaded)
         scan.assert_not_called()
-        import_file.assert_called_once_with(
-            downloaded, source="discovery",
-            source_url="https://wallpapercave.com/categories/anime-manga",
+        item = self.library.get_by_path(downloaded)
+        self.assertEqual(item.creator, "Wallpaper Artist")
+        self.assertEqual(item.like_count, 27)
+        self.assertEqual(
+            item.source_url,
+            "https://wallpapercave.com/categories/anime-manga",
         )
+
+    def test_authorized_direct_video_download_persists_youtube_attribution(self):
+        from mpvpaper_download import DownloadOutcome
+
+        direct_url = "https://creator.example/download/wallpaper.mp4"
+        video = self.root / "creator-wallpaper.mp4"
+        video.write_bytes(b"video")
+        self.backend.downloader = mock.Mock()
+        self.backend.downloader.download.return_value = DownloadOutcome(
+            video, "ok", "direct"
+        )
+
+        result = self.backend.download_discovery_page(
+            direct_url,
+            "Creator wallpaper",
+            source="youtube",
+            source_url="https://www.youtube.com/watch?v=jpjmIVt5KI4",
+            creator="Creator",
+            license="Creator permission",
+            media_suffix_hint=".mp4",
+            destination_dir=self.root,
+        )
+
+        self.assertEqual(result.path, video)
+        self.backend.downloader.download.assert_called_once()
+        kwargs = self.backend.downloader.download.call_args.kwargs
+        self.assertEqual(kwargs["media_suffix_hint"], ".mp4")
+        self.assertEqual(kwargs["destination_dir"], self.root)
+        item = self.library.get_by_path(video)
+        self.assertEqual(item.source, "youtube")
+        self.assertEqual(item.source_url, "https://www.youtube.com/watch?v=jpjmIVt5KI4")
+        self.assertEqual(item.creator, "Creator")
+        self.assertEqual(item.license, "Creator permission")
+        self.assertEqual(item.title, "Creator wallpaper")
+
+    def test_youtube_download_refuses_without_direct_creator_file(self):
+        self.backend.downloader = mock.Mock()
+
+        result = self.backend.download_discovery_page(
+            "https://creator.example/download/wallpaper.mp4",
+            "Creator wallpaper",
+            source="youtube",
+        )
+
+        self.assertEqual(result.source, "authorized-source-required")
+        self.backend.downloader.download.assert_not_called()
+
+    def test_youtube_local_import_preserves_source_and_attribution(self):
+        downloads = Path(self.temp.name) / "Downloads"
+        downloads.mkdir()
+        source = downloads / "creator-wallpaper.mp4"
+        source.write_bytes(b"video")
+
+        imported = self.backend.import_discovery_file(
+            source,
+            source="youtube",
+            source_url="https://www.youtube.com/watch?v=jpjmIVt5KI4",
+            title="Creator wallpaper",
+            creator="Creator",
+            license="Creator permission",
+        )
+
+        self.assertEqual(imported.source, "youtube")
+        self.assertEqual(
+            imported.source_url,
+            "https://www.youtube.com/watch?v=jpjmIVt5KI4",
+        )
+        self.assertEqual(imported.title, "Creator wallpaper")
+        self.assertEqual(imported.creator, "Creator")
+        self.assertEqual(imported.license, "Creator permission")
+
+    def test_browser_download_import_is_copied_into_library_without_overwriting(self):
+        downloads = Path(self.temp.name) / "Downloads"
+        downloads.mkdir()
+        source = downloads / "night.mp4"
+        source.write_bytes(b"browser download")
+        existing = self.root / "night.mp4"
+        existing.write_bytes(b"existing library media")
+
+        imported = self.backend.import_discovery_file(
+            source, source_url="https://wall.example/page"
+        )
+
+        self.assertEqual(imported.path, self.root / "night-2.mp4")
+        self.assertEqual(imported.path.read_bytes(), b"browser download")
+        self.assertEqual(existing.read_bytes(), b"existing library media")
+        self.assertEqual(source.read_bytes(), b"browser download")
+        self.assertEqual(imported.source_url, "https://wall.example/page")
+
+    def test_browser_download_import_rejects_unsupported_files(self):
+        downloads = Path(self.temp.name) / "Downloads"
+        downloads.mkdir()
+        source = downloads / "notes.txt"
+        source.write_text("not media", encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "image ou une vidéo"):
+            self.backend.import_discovery_file(source)
+
+        self.assertEqual(list(self.root.iterdir()), [self.root / "night.mp4"])
+
+    def test_browser_download_import_removes_copy_if_library_registration_fails(self):
+        downloads = Path(self.temp.name) / "Downloads"
+        downloads.mkdir()
+        source = downloads / "wallpaper.jpg"
+        source.write_bytes(b"image")
+
+        with mock.patch.object(
+            self.library, "import_file", side_effect=ValueError("invalid media")
+        ), self.assertRaisesRegex(ValueError, "invalid media"):
+            self.backend.import_discovery_file(source)
+
+        self.assertFalse((self.root / "wallpaper.jpg").exists())
 
     def test_cancelled_download_removes_result_without_importing(self):
         import threading
@@ -376,6 +525,122 @@ class GuiBackendTests(unittest.TestCase):
         selected, _result = self.backend.play_next(playlist.id, "DP-1")
         self.assertEqual(selected.id, self.wallpaper.id)
         self.assertEqual(self.backend.history.list()[0].reason, "playlist")
+
+    def test_apply_lockscreen_and_screensaver_without_desktop(self):
+        thumb = self.root / "thumb.jpg"
+        thumb.write_bytes(b"img")
+        self.backend.ensure_thumbnail = mock.Mock(return_value=thumb)
+        adapter = mock.Mock()
+        adapter.apply_screensaver.return_value = {"ok": True}
+        adapter.apply_lockscreen.return_value = {"ok": True}
+        self.backend.system_adapter = adapter
+
+        result = self.backend.apply(
+            self.wallpaper.id,
+            "DP-1",
+            apply_targets=("screensaver", "lockscreen"),
+        )
+
+        self.client.play.assert_not_called()
+        adapter.apply_screensaver.assert_called_once_with(str(thumb))
+        adapter.apply_lockscreen.assert_called_once_with(str(thumb))
+        self.assertEqual(result["screensaver"], {"ok": True})
+        self.assertEqual(result["lockscreen"], {"ok": True})
+
+    def test_apply_requires_at_least_one_target(self):
+        with self.assertRaises(ValueError):
+            self.backend.apply(self.wallpaper.id, "DP-1", apply_targets=())
+
+    def test_apply_all_targets_runs_desktop_screensaver_and_lockscreen(self):
+        import base64
+        image = self.root / "wall.png"
+        image.write_bytes(base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        ))
+        with mock.patch.object(
+            self.library,
+            "probe",
+            return_value=MediaMetadata(MediaType.IMAGE, None, 1, 1, None, None, None, 67),
+        ):
+            item = self.library.import_file(image)
+        self.client.play.return_value = {"ok": True}
+        adapter = mock.Mock()
+        adapter.apply_screensaver.return_value = {"ok": True}
+        adapter.apply_lockscreen.return_value = {"ok": True}
+        self.backend.system_adapter = adapter
+
+        result = self.backend.apply(
+            item.id,
+            "DP-1",
+            apply_targets=("desktop", "screensaver", "lockscreen"),
+        )
+
+        self.client.play.assert_called_once_with("DP-1", str(image))
+        adapter.apply_screensaver.assert_called_once_with(str(image))
+        adapter.apply_lockscreen.assert_called_once_with(str(image))
+        self.assertIn("screensaver", result)
+        self.assertIn("lockscreen", result)
+
+    def test_list_and_restore_from_trash(self):
+        image = self.root / "restore-me.png"
+        image.write_bytes(b"pngdata")
+        trash_dir = self.backend._trash_dir()
+        (trash_dir / "files").mkdir(parents=True, exist_ok=True)
+        (trash_dir / "info").mkdir(parents=True, exist_ok=True)
+        (trash_dir / "files" / "restore-me.png").write_bytes(image.read_bytes())
+        image.unlink()
+        (trash_dir / "info" / "restore-me.png.trashinfo").write_text(
+            f"[Trash Info]\nPath={image}\nDeletionDate=2026-12-14T20:00:00\n",
+            encoding="utf-8",
+        )
+
+        items = self.backend.list_trash()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["title"], "restore-me.png")
+
+        restored = self.backend.restore_from_trash("restore-me.png")
+        self.assertTrue(image.is_file())
+        self.assertEqual(restored.path, image.resolve())
+        self.assertEqual(self.backend.list_trash(), [])
+
+    def test_optimize_video_preserves_original_and_imports_h264(self):
+        def fake_runner(cmd, **_kwargs):
+            Path(cmd[-1]).write_bytes(b"mp4-optimized")
+            return mock.Mock(returncode=0, stderr="")
+
+        optimized = self.backend.optimize_video(
+            self.wallpaper.id,
+            resolution="1080p",
+            codec="h264",
+            runner=fake_runner,
+        )
+        self.assertTrue(self.wallpaper.path.is_file())
+        self.assertEqual(optimized.path.name, "night_1080p_h264.mp4")
+        self.assertTrue(optimized.path.is_file())
+
+    def test_decoding_status_reports_hardware_or_software(self):
+        self.assertFalse(self.backend.decoding_status("DP-1")["active"])
+
+        sock = self.paths.mpv_socket("DP-1")
+        sock.parent.mkdir(parents=True, exist_ok=True)
+        import socket as pysock
+        server = pysock.socket(pysock.AF_UNIX, pysock.SOCK_STREAM)
+        server.bind(str(sock))
+        server.listen(1)
+        try:
+            with mock.patch("mpvpaper_engine.playback.MpvClient.get_property", side_effect=["vaapi", "h264", 60.0]):
+                info = self.backend.decoding_status("DP-1")
+            self.assertTrue(info["active"])
+            self.assertTrue(info["hardware_active"])
+            self.assertIn("vaapi", info["label"])
+
+            with mock.patch("mpvpaper_engine.playback.MpvClient.get_property", side_effect=["no", "av1", 24.0]):
+                sw = self.backend.decoding_status("DP-1")
+            self.assertTrue(sw["active"])
+            self.assertFalse(sw["hardware_active"])
+            self.assertIn("logiciel", sw["label"])
+        finally:
+            server.close()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,125 @@
+# Packages of the official Arch repositories. One per line; '#' starts a comment.
+# install.sh installs them with `pacman -S --needed`: what is already installed is skipped.
+
+# --- to build the shell
+meson
+ninja
+gcc
+pkgconf
+wayland
+wayland-protocols
+wlr-protocols
+cairo
+pango
+gdk-pixbuf2
+librsvg
+libxkbcommon
+pam
+systemd-libs
+fontconfig
+# Play3r (the music player): ffmpeg decodes, TagLib reads the tags, PipeWire plays (and has the headers)
+ffmpeg
+taglib
+pipewire
+# View3r (the PDF viewer): poppler reads and draws the pages
+poppler-glib
+
+# --- the session (the compositors themselves are in packages/compositors/: you pick them in the installer)
+hyprpicker
+xdg-desktop-portal-gtk
+xdg-utils
+xdg-user-dirs
+gnome-keyring
+libsecret
+geoclue
+dbus
+
+# --- colours and themes
+matugen
+python
+python-pillow
+plasma-integration
+kde-cli-tools
+kvantum
+qt5ct
+qt6ct
+papirus-icon-theme
+breeze-icons
+
+# --- terminal and shell
+
+# --- screenshots, recording, clipboard
+grim
+slurp
+wf-recorder
+wl-clipboard
+cliphist
+swappy
+jq
+zenity
+imagemagick
+libnotify
+
+# --- the Downloader tab of Play3r (audio from a link)
+yt-dlp
+
+# --- audio, media
+pipewire
+# View3r (the PDF viewer): poppler reads and draws the pages
+poppler-glib
+pipewire-pulse
+pipewire-alsa
+wireplumber
+playerctl
+
+# --- network, bluetooth, power
+networkmanager
+bluez
+bluez-utils
+upower
+power-profiles-daemon
+brightnessctl
+ddcutil
+
+# --- launchers and small tools the key binds call
+curl
+wlsunset
+pacman-contrib
+
+# --- file manager (the default one; Super+E and 'Show in folder' open it)
+dolphin
+
+# --- video: wallpaper stills and thumbnails, the video on the lock screen (ffmpeg), the trim preview of Tools (mpv; mpvpaper from the AUR needs it too)
+ffmpeg
+mpv
+
+# --- settings the shell reads: the icon theme in use (gsettings)
+glib2
+dconf
+gsettings-desktop-schemas
+
+# --- archives (Fil3s uses zip, 7z, tar, bsdtar and unrar for its Compress and Extract entries); Ark adds Extract / Compress to the menu of Dolphin; the others are what it calls to open each format
+ark
+zip
+unzip
+7zip
+libarchive
+unrar
+
+# --- fonts
+ttf-jetbrains-mono-nerd
+ttf-nerd-fonts-symbols
+otf-font-awesome
+noto-fonts
+noto-fonts-emoji
+inter-font
+
+# --- accessibility and search: the on-screen keyboard (wtype), text recognition (tesseract), file search in the launcher (fd), alarm sounds
+wtype
+tesseract
+tesseract-data-eng
+qrencode
+zxing-cpp
+udisks2
+fd
+libcanberra

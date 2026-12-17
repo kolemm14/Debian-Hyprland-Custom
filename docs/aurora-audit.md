@@ -1,5 +1,11 @@
 # Aurora Desktop Experience - Phase 0 Audit
 
+> **Document historique, non prescriptif.** Ce brouillon précède la direction
+> actuelle de Deblestia Aurora, qui doit évoluer depuis Nova principalement en
+> Quickshell/QML. Son plan Waybar/Hyprland ci-dessous ne doit pas servir à
+> remplacer cette architecture par le prototype C++/Meson importé. Conserver
+> ce document comme référence historique jusqu'à une revue dédiée.
+
 ## 1. Architecture Actuelle du Dépôt
 
 Le projet `Debian-Hyprland-Custom` repose sur une structure d'installation modulaire :

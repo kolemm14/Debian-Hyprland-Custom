@@ -25,6 +25,7 @@ class EnginePathsTests(unittest.TestCase):
 
             self.assertEqual(paths.config_file, root / "configuration/mpvpaper-engine/config.json")
             self.assertEqual(paths.library_db, root / "data/mpvpaper-engine/library.db")
+            self.assertEqual(paths.scenes_dir, root / "data/mpvpaper-engine/scenes")
             self.assertEqual(paths.log_dir, root / "cache/mpvpaper-engine/logs")
             self.assertEqual(paths.state_file, root / "runtime/mpvpaper-engine/state.json")
 
@@ -50,6 +51,7 @@ class EnginePathsTests(unittest.TestCase):
 
             self.assertFalse(paths.config_home.exists())
             self.assertFalse(paths.data_home.exists())
+            self.assertFalse(paths.scenes_dir.exists())
             self.assertFalse(paths.cache_home.exists())
             self.assertFalse(paths.runtime_home.exists())
 

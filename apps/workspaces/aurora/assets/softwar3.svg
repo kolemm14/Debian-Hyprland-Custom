@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#D4D9E0"/>
+      <stop offset="1" stop-color="#8F9AAB"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.32"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Softwar3: a lead-grey rounded square with a shopping bag and a smile, centred on the square -->
+  <rect x="8" y="10" width="112" height="112" rx="32" fill="#1C222C" opacity="0.18"/>
+  <rect x="8" y="6" width="112" height="112" rx="32" fill="url(#bg)"/>
+  <rect x="8" y="6" width="112" height="112" rx="32" fill="url(#shine)"/>
+  <g fill="#2A313D">
+    <path d="M34 50 Q34 46 38 46 L90 46 Q94 46 94 50 L98 88 Q98.5 96 91 96 L37 96 Q29.5 96 30 88 Z" opacity="0.9"/>
+  </g>
+  <path d="M50 52 L50 44 Q50 32 64 32 Q78 32 78 44 L78 52" fill="none" stroke="#2A313D" stroke-width="6" stroke-linecap="round"/>
+  <path d="M52 70 Q64 82 76 70" fill="none" stroke="#D4D9E0" stroke-width="5.5" stroke-linecap="round"/>
+</svg>

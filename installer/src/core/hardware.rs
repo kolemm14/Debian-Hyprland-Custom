@@ -21,7 +21,7 @@ pub struct HardwareDetails {
     pub ram_mb: u32,
     pub gpu: Vec<String>,
     pub gpu_type: String,
-    pub storage_free_mb: u32,
+    pub storage_free_mb: Option<u32>,
     pub battery: bool,
 }
 
@@ -63,7 +63,7 @@ impl Default for HardwareInfo {
                 ram_mb: 0,
                 gpu: vec![],
                 gpu_type: "unknown".to_string(),
-                storage_free_mb: 0,
+                storage_free_mb: None,
                 battery: false,
             },
             software: SoftwareInfo {
@@ -84,12 +84,22 @@ fn command_output(cmd: &str, args: &[&str]) -> String {
         .args(args)
         .output()
         .ok()
-        .and_then(|o| if o.status.success() { Some(String::from_utf8_lossy(&o.stdout).trim().to_string()) } else { None })
+        .and_then(|o| {
+            if o.status.success() {
+                Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
+            } else {
+                None
+            }
+        })
         .unwrap_or_default()
 }
 
 fn which(cmd: &str) -> bool {
-    Command::new("which").arg(cmd).output().map(|o| o.status.success()).unwrap_or(false)
+    Command::new("which")
+        .arg(cmd)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
 }
 
 pub fn detect() -> Result<HardwareInfo> {
@@ -139,16 +149,20 @@ pub fn detect() -> Result<HardwareInfo> {
             }
         }
     }
-    info.hardware.cpu_threads = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
+    info.hardware.cpu_threads = std::thread::available_parallelism()
+        .map(|n| n.get() as u32)
+        .unwrap_or(1);
 
     // GPU
     let lspci = command_output("lspci", &[]);
     for line in lspci.lines() {
-        if line.to_lowercase().contains("vga compatible") || line.to_lowercase().contains("3d controller") {
+        if line.to_lowercase().contains("vga compatible")
+            || line.to_lowercase().contains("3d controller")
+        {
             info.hardware.gpu.push(line.to_string());
         }
     }
-    
+
     // Check graphics acceleration
     if Path::new("/dev/dri").exists() {
         info.hardware.gpu_type = "hw_accelerated".to_string();
@@ -157,28 +171,48 @@ pub fn detect() -> Result<HardwareInfo> {
     }
 
     // Battery
-    info.hardware.battery = Path::new("/sys/class/power_supply").read_dir().map(|mut d| d.any(|e| e.ok().map_or(false, |p| p.file_name().to_string_lossy().starts_with("BAT")))).unwrap_or(false);
+    info.hardware.battery = Path::new("/sys/class/power_supply")
+        .read_dir()
+        .map(|mut d| {
+            d.any(|e| {
+                e.ok().map_or(false, |p| {
+                    p.file_name().to_string_lossy().starts_with("BAT")
+                })
+            })
+        })
+        .unwrap_or(false);
 
-    // Storage
-    let statvfs_cmd = command_output("df", &["-m", "/"]);
-    let df_lines: Vec<&str> = statvfs_cmd.lines().collect();
-    if df_lines.len() >= 2 {
-        let parts: Vec<&str> = df_lines[1].split_whitespace().collect();
-        if parts.len() >= 4 {
-            if let Ok(mb) = parts[3].parse::<u32>() {
-                info.hardware.storage_free_mb = mb;
+    // Measure the same per-user filesystem as the Python compatibility tool.
+    if let Some(home) = dirs::home_dir() {
+        let home = home.to_string_lossy();
+        let statvfs_cmd = command_output("df", &["-B1", home.as_ref()]);
+        let df_lines: Vec<&str> = statvfs_cmd.lines().collect();
+        if df_lines.len() >= 2 {
+            let parts: Vec<&str> = df_lines[1].split_whitespace().collect();
+            if parts.len() >= 4 {
+                if let Ok(bytes) = parts[3].parse::<u64>() {
+                    if let Ok(mb) = u32::try_from(bytes / (1024 * 1024)) {
+                        info.hardware.storage_free_mb = Some(mb);
+                    }
+                }
             }
         }
     }
 
     // Software
     info.software.session = env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "unknown".to_string());
-    info.software.current_desktop = env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "unknown".to_string());
-    info.software.wayland = env::var("WAYLAND_DISPLAY").is_ok() || info.software.session == "wayland";
-    
+    info.software.current_desktop =
+        env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "unknown".to_string());
+    info.software.wayland =
+        env::var("WAYLAND_DISPLAY").is_ok() || info.software.session == "wayland";
+
     info.software.hyprland_installed = which("Hyprland") || which("hyprctl");
-    info.software.gnome_installed = info.software.current_desktop.to_lowercase().contains("gnome") || 
-        Path::new("/usr/share/xsessions/gnome.desktop").exists();
+    info.software.gnome_installed = info
+        .software
+        .current_desktop
+        .to_lowercase()
+        .contains("gnome")
+        || Path::new("/usr/share/xsessions/gnome.desktop").exists();
 
     // Virtualization
     let virt = command_output("systemd-detect-virt", &[]);

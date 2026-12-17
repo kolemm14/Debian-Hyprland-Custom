@@ -1,0 +1,2 @@
+# Hyprland is not in Fedora: its COPR is the one that follows the releases (hyprland, hyprlock, hypridle... and hyprpicker).
+lionheartp/Hyprland

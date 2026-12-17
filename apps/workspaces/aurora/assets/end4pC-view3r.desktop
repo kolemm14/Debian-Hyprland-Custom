@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=View3r
+GenericName=Document Viewer
+Comment=A light PDF viewer: search, links, text selection and zoom
+# @DIR@ is the folder of the shell (~/.config/end4pC); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
+Exec=@DIR@/build/end4pC-view3r %f
+Icon=@DIR@/assets/view3r.svg
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupWMClass=end4pC-view3r
+Keywords=pdf;document;reader;viewer;

@@ -1,0 +1,23 @@
+name: MPVpaper Engine Release
+
+on:
+  push:
+    tags:
+      - "mpvpaper-engine-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set release version
+        run: echo "VERSION=${GITHUB_REF_NAME#mpvpaper-engine-}" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: MPVpaper Engine ${{ env.VERSION }}
+          generate_release_notes: false
+          body_path: apps/system-apps/mpvpaper-engine/RELEASE_NOTES.md

@@ -2,10 +2,61 @@
 
 **Français** · [English](README.en.md)
 
-Ce dépôt regroupe **Deblestia Bar**, **Deblestia Nova**, **Deblestia Nova Lite**,
-**Deblestia Shell**, **MPVpaper Engine**, **PeriphX** et **MirrorBridge**. Les
+## Catalogue des composants
+
+Les chemins ci-dessous sont les emplacements présents dans ce checkout ; la
+migration vers `apps/` reste progressive. Chaque lien pointe vers le guide du
+composant ou de sa zone de configuration actuelle.
+
+| Composant | Catégorie | Dossier réel | Documentation |
+| --- | --- | --- | --- |
+| Deblestia Bar, Nova/Nova Lite, Nova 2 / Nova Mini | Waybar | [`config/waybar/`](config/waybar/) | [Guide Waybar](config/waybar/README.md) |
+| Custom Debian V2 Immersive | Desktop Shell | [`config/v2/`](config/v2/) | [Guide V2](config/v2/README.md) |
+| Caelestia | Desktop Shell | [`config/caelestia/`](config/caelestia/) | [Guide Caelestia](config/caelestia/README.md) |
+| Nova Shell | Desktop Shell | [`config/nova-shell/`](config/nova-shell/) | [Guide Nova Shell](config/nova-shell/README.md) |
+| Aurora | Workspace | [`apps/workspaces/aurora/`](apps/workspaces/aurora/) | [Guide d’intégration Aurora](apps/workspaces/aurora/AURORA.md) |
+| MPVpaper Engine | Application système | [`apps/system-apps/mpvpaper-engine/`](apps/system-apps/mpvpaper-engine/) | [Guide MPVpaper Engine](apps/system-apps/mpvpaper-engine/README.md) |
+| MirrorBridge | Application système | [`apps/system-apps/mirrorbridge/`](apps/system-apps/mirrorbridge/) | [Guide MirrorBridge](apps/system-apps/mirrorbridge/README.md) |
+| MPVpaper Hub | Application web | [`mpvpaper-hub/`](mpvpaper-hub/) | [Guide MPVpaper Hub](mpvpaper-hub/README.md) |
+| PeriphX | Application système | [`config/v3/`](config/v3/) | [Guide PeriphX](config/v3/README.md) |
+| Aurora (profil et configuration historique) | Configuration | [`config/aurora/`](config/aurora/) | [Guide de configuration](config/aurora/README.md) |
+| Custom Manager | Gestionnaire optionnel | [`manager/`](manager/) | [Guide Manager](manager/README.md) |
+
+Vue des catégories : [apps/README.md](apps/README.md). Le répertoire `apps/workspaces/aurora/` accueille maintenant la coquille Aurora.
+HyprScape fait partie d’Aurora et son code applicatif est maintenant sous
+`apps/workspaces/aurora/hyprscape/`. Le dépôt NabyScape de référence reste à son
+ancien emplacement, hors du code migré.
+
+Ce dépôt regroupe **Aurora**, **Deblestia Bar**, **Deblestia Nova**,
+**Deblestia Nova Lite**, **Deblestia Shell**, **MPVpaper Engine**, **PeriphX** et
+**MirrorBridge**. Les
 commandes historiques, dont Deblestia Nova 2, restent disponibles pour préserver
 les installations existantes.
+
+## Applications et architecture
+
+Le dépôt évolue vers un monorepo à applications indépendantes. Les **Waybars**
+(barres système) et les **Workspaces** (environnements de bureau complets) sont
+des catégories distinctes ; un Workspace peut choisir une Waybar compatible sans
+en dépendre. Les applications système restent indépendantes, et le Custom
+Manager demeure facultatif. [MirrorBridge](apps/system-apps/mirrorbridge/README.md)
+et [MPVpaper Engine](apps/system-apps/mpvpaper-engine/README.md) ont été déplacés
+sous `apps/system-apps/`; leurs installateurs à la racine sont conservés.
+Les autres applications restent à leurs chemins historiques tant que leurs
+installations et mises à jour ne sont pas validées. Consultez la [cartographie des applications](docs/architecture/applications.md),
+la [vue monorepo](docs/architecture/monorepo.md), le [guide de migration](docs/development/migration-guide.md)
+et [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Les documents Deblestia font aussi la distinction entre les chemins actuels et
+la cible progressive : [architecture](docs/architecture/DEBLESTIA-ARCHITECTURE.md),
+[catalogue des composants](docs/architecture/COMPONENT-CATALOG.md),
+[installation et profils](docs/architecture/INSTALLATION-AND-PROFILES.md) et
+[plan de migration](docs/architecture/MIGRATION-PLAN.md).
+
+Le catalogue central enregistre les métadonnées de composants dans
+`manifests/components.json`; les profils Lite, Balanced et Full sont dans
+`manifests/profiles.json`. Les anciens manifestes TSV/INI/TOML et les
+installateurs racines restent utilisables comme interfaces de compatibilité.
 
 ## 🎬 Démonstration Deblestia
 
@@ -89,10 +140,24 @@ continue de mettre à jour son propre projet amont.
 
 ## Télécharger et installer un seul composant
 
+Le workflow de release publie le paquet Debian de l’installateur central et
+son checksum; il ne génère pas de paquet autonome pour chaque application.
+Téléchargez donc les sources de chaque application depuis ce dépôt et suivez son
+guide. La page des [releases](https://github.com/kolemm14/Debian-Hyprland-Custom/releases)
+ne proposera des binaires qu’après publication d’un tag et réussite du workflow.
+
+Depuis un clone complet, l'entrée centrale accepte aussi `./install.sh
+--component ID` (par exemple `deblestia-bar` ou `mirrorbridge`) ; elle délègue
+aux installateurs canoniques et à leurs contrôles existants. `./install.sh`
+installe les prérequis partagés du profil sélectionné, pas tous les extras de
+toutes les applications. Les composants qui ont des prérequis amont ou de
+compilation spécifiques doivent encore réussir leur propre action `check` avant
+installation. Il n'existe pas encore de catalogue unifié/d'installation
+automatique pour toutes les dépendances facultatives.
+
 Chaque bloc ci-dessous crée son propre dossier et utilise le clonage partiel de
-Git. Il télécharge le script racine et les chemins nécessaires au composant,
-notamment ses sources canoniques sous `apps/`, les ressources partagées et, selon
-le composant, les manifestes ou configurations historiques encore requis.
+Git. Il télécharge le script racine et les chemins `config/` ou `apps/` requis,
+ainsi que les fichiers partagés nécessaires à l'installation et aux mises à jour.
 Exécutez un bloc à la fois depuis le dossier dans lequel vous souhaitez conserver
 les sources.
 
@@ -134,7 +199,7 @@ position des sorties.
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/kolemm14/Debian-Hyprland-Custom.git deblestia-nova2
 cd deblestia-nova2
-git sparse-checkout set apps/waybars/deblestia-nova-2 shared/waybar shared/hyprland config/hypr docs core/updater core/transactions manifests
+git sparse-checkout set config/waybar config/hypr docs core/update manifests
 ./install-deblestia-nova2.sh check
 ./install-deblestia-nova2.sh install
 ```
@@ -150,7 +215,7 @@ Immersive et le mémorise pour la prochaine connexion.
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/kolemm14/Debian-Hyprland-Custom.git deblestia-nova-shell
 cd deblestia-nova-shell
-git sparse-checkout set apps/desktop-shells/nova-shell shared/hyprland core/updater core/transactions manifests
+git sparse-checkout set config/nova-shell config/hypr core/update manifests
 ./install-deblestia-nova-shell.sh check
 ./install-deblestia-nova-shell.sh install
 ./install-deblestia-nova-shell.sh launch
@@ -161,7 +226,7 @@ git sparse-checkout set apps/desktop-shells/nova-shell shared/hyprland core/upda
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/kolemm14/Debian-Hyprland-Custom.git custom-debian-v2
 cd custom-debian-v2
-git sparse-checkout set apps/desktop-shells/caelestia-v2 shared/hyprland config/v2 core/updater core/transactions manifests
+git sparse-checkout set config/caelestia config/hypr config/v2 core/update manifests
 ./install-custom-debian-v2.sh check
 ./install-custom-debian-v2.sh install
 ```
@@ -175,6 +240,11 @@ Le HUD dispose d’un affichage de bureau indépendant du fond d’écran et d�
 Hugo Santos (@hugo-sants) :
 [réglages, dépendances et dépannage](docs/MPVPAPER-HUD.md).
 
+> **MPVpaper Engine 1.1.0 :** Hyprland Wayland est l’environnement de référence;
+> GNOME Wayland/X11 et KDE Plasma disposent aussi de lecteurs dédiés. La validation
+> visuelle dépend du bureau, du GPU et de l’écran. Voir le
+> [guide Engine](apps/system-apps/mpvpaper-engine/README.md).
+
 <p align="center">
   <a href="https://youtu.be/2UVaLgqGK7k?si=VjY4wZeRyzTsoTa_">
     <img src="https://img.youtube.com/vi/2UVaLgqGK7k/maxresdefault.jpg"
@@ -185,7 +255,7 @@ Hugo Santos (@hugo-sants) :
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/kolemm14/Debian-Hyprland-Custom.git mpvpaper-engine
 cd mpvpaper-engine
-git sparse-checkout set apps/system-apps/mpvpaper-engine core/updater core/transactions manifests
+git sparse-checkout set apps/system-apps/mpvpaper-engine core/update manifests update.sh
 ./install-mpvpaper-engine.sh check
 ./install-mpvpaper-engine.sh install
 ```
@@ -195,7 +265,7 @@ git sparse-checkout set apps/system-apps/mpvpaper-engine core/updater core/trans
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/kolemm14/Debian-Hyprland-Custom.git periphx
 cd periphx
-git sparse-checkout set apps/system-apps/periphx core/updater core/transactions manifests
+git sparse-checkout set config/v3 core/update manifests
 ./install-periphx.sh check
 ./install-periphx.sh install
 ./install-periphx.sh launch
@@ -206,7 +276,7 @@ git sparse-checkout set apps/system-apps/periphx core/updater core/transactions 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/kolemm14/Debian-Hyprland-Custom.git mirrorbridge
 cd mirrorbridge
-git sparse-checkout set apps/system-apps/mirrorbridge core/updater core/transactions manifests
+git sparse-checkout set apps/system-apps/mirrorbridge core/update manifests update.sh
 ./install-mirrorbridge.sh check
 ./install-mirrorbridge.sh install
 ./install-mirrorbridge.sh launch
@@ -580,11 +650,9 @@ SDDM ne prenant pas en charge `mpvpaper`, l'écran de connexion reste une image 
 
 ## PeriphX — centre de contrôle matériel
 
-PeriphX est préparé comme un composant indépendant. Son manifeste canonique se
-trouve dans `apps/system-apps/periphx/components.tsv`; le chemin historique
-`config/v3/components.tsv` reste disponible comme compatibilité. Sa feuille de
-route se trouve dans `docs/V3-ROADMAP.md`. Il ne modifie aucune des trois
-interfaces conservées.
+PeriphX est préparé comme un composant indépendant. Son manifeste se
+trouve dans `config/v3/components.tsv` et sa feuille de route dans
+`docs/V3-ROADMAP.md`. Il ne modifie aucune des trois interfaces conservées.
 
 Installez le centre de contrôle matériel avec :
 

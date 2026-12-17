@@ -10,18 +10,10 @@ hypr_main="$hypr_dir/hyprland.conf"
 state_dir="$config_home/debian-immersive-v2"
 state_file="$state_dir/state"
 ui_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/deblestia"
-ui_state_file="$ui_state_dir/ui-mode"
+desktop_state_file="$ui_state_dir/active_desktop"
 history_file="$state_dir/history.log"
 backup_root="$config_home/debian-immersive-v2-backups"
 component_manifest="$repo_dir/config/v2/components.tsv"
-source_or_legacy() {
-    local canonical="$1" legacy="$2"
-    if [ -f "$repo_dir/$canonical" ]; then
-        printf '%s\n' "$repo_dir/$canonical"
-    else
-        printf '%s\n' "$repo_dir/$legacy"
-    fi
-}
 theme_manifest="$repo_dir/config/v2/themes.tsv"
 theme_root="$config_home/debian-immersive-v2/themes"
 theme_override="$hypr_dir/debian-immersive-v2-theme.conf"
@@ -32,13 +24,14 @@ ui_source_line="source = $ui_include"
 dry_run=0
 
 sources=(
-    "$(source_or_legacy apps/desktop-shells/caelestia-v2/shell.json config/caelestia/shell.json)"
-    "$(source_or_legacy apps/desktop-shells/caelestia-v2/hyprland/caelestia-v2.conf config/hypr/caelestia-v2.conf)"
-    "$(source_or_legacy apps/desktop-shells/caelestia-v2/scripts/caelestia-v2-launch.sh config/hypr/scripts/caelestia-v2-launch.sh)"
-    "$(source_or_legacy apps/desktop-shells/caelestia-v2/scripts/caelestia-v2-lock.sh config/hypr/scripts/caelestia-v2-lock.sh)"
-    "$(source_or_legacy apps/desktop-shells/caelestia-v2/scripts/caelestia-v2-display-profile.sh config/hypr/scripts/caelestia-v2-display-profile.sh)"
-    "$(source_or_legacy shared/hyprland/scripts/desktop-shell-mode.sh config/hypr/scripts/desktop-shell-mode.sh)"
-    "$(source_or_legacy shared/hyprland/deblestia-ui.conf config/hypr/deblestia-ui.conf)"
+    "$repo_dir/config/caelestia/shell.json"
+    "$repo_dir/config/hypr/caelestia-v2.conf"
+    "$repo_dir/config/hypr/scripts/caelestia-v2-launch.sh"
+    "$repo_dir/config/hypr/scripts/caelestia-v2-lock.sh"
+    "$repo_dir/config/hypr/scripts/caelestia-v2-display-profile.sh"
+    "$repo_dir/config/hypr/scripts/desktop-shell-mode.sh"
+    "$repo_dir/config/waybar/deblestia-waybar-switch.sh"
+    "$repo_dir/config/hypr/deblestia-ui.conf"
 )
 targets=(
     "$caelestia_dir/shell.json"
@@ -47,9 +40,10 @@ targets=(
     "$hypr_dir/scripts/caelestia-v2-lock.sh"
     "$hypr_dir/scripts/caelestia-v2-display-profile.sh"
     "$hypr_dir/scripts/desktop-shell-mode.sh"
+    "$config_home/waybar/deblestia-waybar-switch.sh"
     "$ui_include"
 )
-modes=(0644 0644 0755 0755 0755 0755 0644)
+modes=(0644 0644 0755 0755 0755 0755 0755 0644)
 
 usage() {
     cat <<'EOF'
@@ -365,7 +359,7 @@ install_v2() {
         printf 'installed_at=%s\n' "$timestamp"
         printf 'last_backup=%s\n' "$backup_dir"
     } >"$state_file"
-    printf 'debian-v2\n' >"$ui_state_file"
+    printf 'debian-v2\n' >"$desktop_state_file"
     printf '%s\tinstall\t%s\n' "$timestamp" "$backup_dir" >>"$history_file"
     hyprctl reload >/dev/null 2>&1 || true
     printf 'Custom Debian V2 Immersive installé. Sauvegarde : %s\n' "$backup_dir"
@@ -473,7 +467,7 @@ case "$action" in
 esac
 
 # Record exact ownership for subsequent incremental updates.
-source "$repo_dir/core/updater/record.sh"
+source "$repo_dir/core/update/record.sh"
 if [ "$action" = install ] && ((dry_run == 0)); then
     deblestia_update_record "deblestia-shell"
 fi

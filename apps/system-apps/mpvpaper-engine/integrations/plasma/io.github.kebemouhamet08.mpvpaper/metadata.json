@@ -1,0 +1,19 @@
+{
+  "KPackageStructure": "Plasma/Wallpaper",
+  "KPlugin": {
+    "Authors": [
+      {
+        "Email": "kebemouhamet08@gmail.com",
+        "Name": "Mouhamet Kebe"
+      }
+    ],
+    "Category": "Wallpaper",
+    "Description": "Video and animated wallpaper plugin controlled by MPVpaper Engine",
+    "Icon": "video-x-generic",
+    "Id": "io.github.kebemouhamet08.mpvpaper",
+    "License": "GPL-3.0",
+    "Name": "MPVpaper Engine",
+    "Version": "2.0.0"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

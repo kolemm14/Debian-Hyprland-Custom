@@ -2,6 +2,20 @@
 
 set -euo pipefail
 
+# Enrich PATH when launched from bars, desktop menus, or minimal systemd scopes.
+for extra_dir in "$HOME/.local/bin" "$HOME/.deno/bin" "$HOME/.cargo/bin"; do
+    if [ -d "$extra_dir" ] && [[ ":$PATH:" != *":$extra_dir:"* ]]; then
+        PATH="$extra_dir:$PATH"
+    fi
+done
+if [ -d "$HOME/.nvm/versions/node" ]; then
+    latest_node="$(ls -1d "$HOME/.nvm/versions/node"/*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
+    if [ -n "$latest_node" ] && [ -d "$latest_node" ] && [[ ":$PATH:" != *":$latest_node:"* ]]; then
+        PATH="$latest_node:$PATH"
+    fi
+fi
+export PATH
+
 install_dir="${XDG_DATA_HOME:-$HOME/.local/share}/../lib/mpvpaper-engine"
 if [ ! -d "$install_dir" ]; then
     install_dir="$HOME/.local/lib/mpvpaper-engine"
@@ -11,6 +25,15 @@ case "${1:-}" in
     --colors|--prefetch|--prefetch-continuous|--prefetch-all|--legacy)
         if [ "${1:-}" = --legacy ]; then shift; fi
         exec "$install_dir/mpvpaper-engine.py" "$@"
+        ;;
+    --detach)
+        shift
+        if command -v setsid >/dev/null 2>&1; then
+            setsid -f "$install_dir/mpvpaper-engine-v2.py" "$@" >/dev/null 2>&1 </dev/null
+            exit 0
+        fi
+        nohup "$install_dir/mpvpaper-engine-v2.py" "$@" >/dev/null 2>&1 </dev/null &
+        exit 0
         ;;
     *)
         exec "$install_dir/mpvpaper-engine-v2.py" "$@"

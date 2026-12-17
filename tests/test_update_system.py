@@ -11,8 +11,8 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).parents[1]
-sys.path.insert(0, str(ROOT / 'core/updater'))
-from files import Locations, UpdateError, fingerprint, json_write, snapshot
+sys.path.insert(0, str(ROOT / 'core/update'))
+from files import Locations, UpdateError, detect_components, fingerprint, json_write, snapshot
 from transaction import Lock, Services, apply, recover, rollback
 
 
@@ -36,8 +36,7 @@ class UpdateSystemTests(unittest.TestCase):
         self.git('config', 'user.name', 'Test')
         self.git('config', 'user.email', 'test@example.invalid')
         shutil.copy2(ROOT / 'update.sh', self.repo / 'update.sh')
-        shutil.copytree(ROOT / 'core/updater', self.repo / 'core/updater', ignore=shutil.ignore_patterns('__pycache__'))
-        shutil.copytree(ROOT / 'core/transactions', self.repo / 'core/transactions', ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copytree(ROOT / 'core/update', self.repo / 'core/update', ignore=shutil.ignore_patterns('__pycache__'))
         (self.repo / 'manifests').mkdir()
         self.rules = [
             {'component': 'sample', 'source': 'config/sample/*.py', 'destination': 'home:.local/lib/sample/{name}', 'policy': 'managed', 'mode': '0755'},
@@ -97,6 +96,30 @@ class UpdateSystemTests(unittest.TestCase):
     def tree(self):
         return {str(p.relative_to(self.home)): snapshot(p) for p in self.home.rglob('*')
                 if p.is_file() or p.is_symlink()}
+
+    def test_desktop_and_waybar_states_detect_components_independently(self):
+        state = self.home / '.local/state/deblestia'
+        state.mkdir(parents=True, exist_ok=True)
+        (state / 'active_waybar').write_text('nova2\n')
+        components = detect_components(self.locations, set())
+        self.assertIn('nova2', components)
+        self.assertNotIn('deblestia-shell', components)
+        self.assertNotIn('deblestia-nova', components)
+
+        (state / 'active_desktop').write_text('debian-v2\n')
+        (state / 'ui-mode').write_text('nova-shell\n')
+        components = detect_components(self.locations, set())
+        self.assertIn('nova2', components)
+        self.assertIn('deblestia-shell', components)
+        self.assertNotIn('deblestia-nova', components)
+
+        (state / 'active_desktop').write_text('[CUSTOM] Debian Glass V2 - Immersive\n')
+        self.assertIn('deblestia-shell', detect_components(self.locations, set()))
+
+        (state / 'active_waybar').unlink()
+        (state / 'active_desktop').unlink()
+        components = detect_components(self.locations, set())
+        self.assertIn('deblestia-nova', components)
 
     def test_no_update_and_five_runs_are_idempotent(self):
         before = self.tool.stat().st_mtime_ns
@@ -205,6 +228,26 @@ class UpdateSystemTests(unittest.TestCase):
         self.assertEqual(self.tool.read_text(), 'print("one")\n')
         self.assertEqual(self.git('rev-parse', 'HEAD'), self.initial)
         self.assertEqual(json.loads(self.locations.manifest.read_text())['commit'], self.initial)
+
+    def test_generated_app_version_updates_and_rolls_back_transactionally(self):
+        version_file = self.locations.roots['state'] / 'deblestia/apps/sample.version'
+        rule = {'component': 'sample', 'source': 'apps/sample/manifest.json',
+                'destination': 'state:deblestia/apps/sample.version',
+                'generate_app_version': True, 'mode': '0644'}
+        self.write(self.upstream, 'apps/sample/manifest.json', '{"version":"1.0.0"}\n')
+        self.write(self.upstream, 'manifests/update-files.json', json.dumps({
+            'schema': 1, 'rules': self.rules + [rule], 'services': {}, 'packages': {},
+        }))
+        self.publish()
+        self.update()
+        self.assertEqual(version_file.read_text(), '1.0.0\n')
+
+        self.write(self.upstream, 'apps/sample/manifest.json', '{"version":"1.1.0"}\n')
+        self.publish()
+        self.update()
+        self.assertEqual(version_file.read_text(), '1.1.0\n')
+        self.update('--rollback')
+        self.assertEqual(version_file.read_text(), '1.0.0\n')
 
     def test_rollback_refuses_later_user_edit(self):
         self.write(self.upstream, 'config/sample/tool.py', 'print("two")\n')
@@ -316,6 +359,107 @@ class UpdateSystemTests(unittest.TestCase):
         before = trace.read_text()
         self.update()
         self.assertEqual(trace.read_text(), before)
+
+    def test_mpvpaper_restore_removes_owned_files_and_preserves_user_files(self):
+        trace = self.fake_systemd()
+        trace.touch()
+        production = json.loads((ROOT / 'manifests/update-files.json').read_text())
+        mapping = {
+            'schema': 1,
+            'rules': self.rules + [
+                rule for rule in production['rules']
+                if rule['component'] == 'mpvpaper-engine'
+            ],
+            'services': {'mpvpaper-engine': [
+                'mpvpaper-engine.service',
+                'mpvpaper-engine-prefetch.service',
+                'mpvpaper-engine-prefetch.timer',
+            ]},
+            'packages': {},
+        }
+        self.write(self.repo, 'manifests/update-files.json', json.dumps(mapping))
+        self.write(self.upstream, 'manifests/update-files.json', json.dumps(mapping))
+        self.write(self.repo, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.py',
+                   'print("engine v1")\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.py',
+                   'print("engine v2")\n')
+        self.write(self.repo, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.service',
+                   '[Service]\nExecStart=/bin/true\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine.service',
+                   '[Service]\nExecStart=/bin/true\n')
+        self.write(self.repo, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine-prefetch.service',
+                   '[Service]\nExecStart=/bin/true\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine-prefetch.service',
+                   '[Service]\nExecStart=/bin/true\n')
+        self.write(self.repo, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine-prefetch.timer',
+                   '[Timer]\nOnBootSec=30s\n')
+        self.write(self.upstream, 'apps/system-apps/mpvpaper-engine/mpvpaper-engine-prefetch.timer',
+                   '[Timer]\nOnBootSec=30s\n')
+        self.commit(self.repo)
+        self.initial = self.git('rev-parse', 'HEAD')
+        self.publish()
+
+        self.write(self.home, '.local/lib/mpvpaper-engine/mpvpaper-engine.py',
+                   'print("engine v1")\n', 0o755)
+        self.write(self.home, '.local/bin/mpvpaper-engine', '#!/bin/sh\n', 0o755)
+        self.write(
+            self.home,
+            '.config/systemd/user/mpvpaper-engine.service',
+            '[Service]\nExecStart=/bin/true\n',
+        )
+        self.write(
+            self.home,
+            '.config/systemd/user/mpvpaper-engine-prefetch.service',
+            '[Service]\nExecStart=/bin/true\n',
+        )
+        self.write(
+            self.home,
+            '.config/systemd/user/mpvpaper-engine-prefetch.timer',
+            '[Timer]\nOnBootSec=30s\n',
+        )
+        timer_custom = self.write(
+            self.home,
+            '.config/systemd/user/mpvpaper-engine-prefetch.timer',
+            '[Timer]\nOnBootSec=99s\n',
+        )
+        config = self.write(
+            self.home,
+            '.config/mpvpaper-engine/config.json',
+            '{"outputs":{"DP-1":{"wallpaper":"personal.mp4"}}}',
+        )
+        media = self.write(
+            self.home,
+            'Pictures/Wallpapers/Live/personal.mp4',
+            'personal media',
+        )
+        self.update('--record-component', 'mpvpaper-engine')
+        recorded = json.loads(self.locations.manifest.read_text())
+        self.assertIn('mpvpaper-engine', recorded['components'])
+        unit_keys = [
+            key for key in recorded['files']
+            if 'systemd/user/' in key
+        ]
+        self.assertTrue(unit_keys, recorded['files'])
+        self.update('--restore-component', 'mpvpaper-engine')
+
+        self.assertFalse((self.home / '.local/lib/mpvpaper-engine/mpvpaper-engine.py').exists())
+        self.assertEqual(config.read_text(), '{"outputs":{"DP-1":{"wallpaper":"personal.mp4"}}}')
+        self.assertEqual(media.read_text(), 'personal media')
+        self.assertEqual(timer_custom.read_text(), '[Timer]\nOnBootSec=99s\n')
+        trace_text = trace.read_text()
+        self.assertIn('--user stop mpvpaper-engine.service', trace_text)
+        self.assertIn('--user stop mpvpaper-engine-prefetch.timer', trace_text)
+
+    def test_mpvpaper_untracked_restore_is_explicitly_refused(self):
+        engine_file = self.write(
+            self.home,
+            '.local/lib/mpvpaper-engine/mpvpaper-engine.py',
+            'print("untracked")\n',
+            0o755,
+        )
+        result = self.update('--restore-component', 'mpvpaper-engine', ok=False)
+        self.assertIn('Composant non suivi', result.stderr)
+        self.assertEqual(engine_file.read_text(), 'print("untracked")\n')
 
     def test_mpvpaper_absent_does_not_install_files_or_start_service(self):
         trace = self.fake_systemd()

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=HyprScape
+Comment=Île flottante et contrôles rapides pour Hyprland
+Exec=hyprscape
+Terminal=false
+Categories=Utility;System;
+StartupNotify=false

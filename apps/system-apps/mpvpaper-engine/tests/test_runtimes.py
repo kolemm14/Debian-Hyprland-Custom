@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mpvpaper_engine.runtimes.project_detector import detect_project
 from mpvpaper_engine.runtimes.lwe_runtime import LweRuntime
 from mpvpaper_engine.runtimes.runtime_manager import RuntimeManager
+from mpvpaper_engine.system_integration import DesktopEnvironmentInfo
 
 
 class RuntimeTests(unittest.TestCase):
@@ -35,6 +36,19 @@ class RuntimeTests(unittest.TestCase):
         from mpvpaper_engine.monitors import MonitorInfo
         self.manager = RuntimeManager(lwe=self.lwe, mpv=self.mpv, systemd=self.systemd,
             monitor_detector=lambda: [MonitorInfo('eDP-1'), MonitorInfo('HDMI-A-1')])
+        self.environment = DesktopEnvironmentInfo(
+            desktop='Hyprland', session_type='wayland',
+            lock_supported=True, screensaver_supported=True,
+            detected_lock_tool='hyprlock', detected_idle_tool='hypridle',
+            details='Hyprland test environment', compositor='hyprland',
+            video_backend='mpvpaper', supports_video_wallpaper=True,
+        )
+        self.environment_patch = patch(
+            'mpvpaper_engine.system_integration.detect_environment',
+            return_value=self.environment,
+        )
+        self.environment_patch.start()
+        self.addCleanup(self.environment_patch.stop)
         self.which = patch('shutil.which', side_effect=lambda x: str(x))
         self.which.start()
         self.addCleanup(self.which.stop)
@@ -64,6 +78,27 @@ class RuntimeTests(unittest.TestCase):
             self.manager.apply('HDMI-A-1', self.project)
         self.runner.assert_not_called()
         self.systemd._run.assert_not_called()
+
+    def test_non_hyprland_playback_is_rejected_without_touching_outputs(self):
+        for desktop, compositor in (
+            ('GNOME', 'mutter'),
+            ('KDE Plasma', 'kwin'),
+            ('Sway', 'sway'),
+        ):
+            environment = DesktopEnvironmentInfo(
+                desktop=desktop, session_type='wayland',
+                lock_supported=False, screensaver_supported=False,
+                detected_lock_tool=None, detected_idle_tool=None,
+                details=desktop, compositor=compositor,
+            )
+            with patch(
+                'mpvpaper_engine.system_integration.detect_environment',
+                return_value=environment,
+            ):
+                with self.assertRaisesRegex(RuntimeError, desktop):
+                    self.manager.apply('*', self.project)
+        self.systemd._run.assert_not_called()
+        self.systemd.stop_checked.assert_not_called()
 
     def test_missing_runtime_preserves_previous(self):
         with patch('shutil.which', return_value=None):

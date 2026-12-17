@@ -112,5 +112,8 @@ printf '%s\n%s\n' '/* Généré par deblestia-theme.sh. */' "$palette" >"$tempor
 mv "$temporary" "$output"
 trap - EXIT
 
-pkill -SIGUSR2 -x waybar 2>/dev/null || true
+waybar_manager="$HOME/.config/waybar/deblestia-waybar-switch.sh"
+if [ -x "$waybar_manager" ]; then
+    "$waybar_manager" --reload >/dev/null 2>&1 || true
+fi
 notify-send "Deblestia Nova" "Palette $label activée"

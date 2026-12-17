@@ -85,5 +85,48 @@
     "sourceRefs": [
       "turn6view3"
     ]
+  },
+  {
+    "source": "Wallhaven",
+    "urls": [
+      "https://www.whvn.cc/help/api",
+      "https://wallhaven.cc/api/v1/search"
+    ],
+    "explicitHotlinkRule": null,
+    "explicitAutomationRule": "The Hub uses the documented SFW JSON search API, not HTML scraping. The API documentation states a limit of 45 requests per minute and warns that the service is provided as-is.",
+    "downloadStatus": "The standalone Hub links to Wallhaven details. In Engine integration, Engine may import the API-returned image with redirects restricted to the registered image host.",
+    "restrictions": "Wallpaper files remain the property of their respective owners. API availability does not grant the Hub a redistribution or rehosting licence; thumbnails are loaded from Wallhaven hosts and attribution links to the original detail page.",
+    "sourceRefs": [
+      "https://www.whvn.cc/help/api"
+    ]
+  },
+  {
+    "source": "NASA Images",
+    "urls": [
+      "https://images.nasa.gov/docs/images.nasa.gov_api_docs.pdf",
+      "https://www.nasa.gov/nasa-brand-center/images-and-media/"
+    ],
+    "explicitHotlinkRule": null,
+    "explicitAutomationRule": "The Hub uses NASA's documented Images API search endpoint and requests image media only.",
+    "downloadStatus": "The standalone Hub links to NASA details. In Engine integration, Engine may import the public preview image locally; it may not be full resolution.",
+    "restrictions": "NASA states that its material is generally not copyrighted in the United States, but some media is third-party copyrighted and NASA insignia are protected. Verify the individual record, credit NASA where applicable, and do not imply NASA endorsement.",
+    "sourceRefs": [
+      "https://images.nasa.gov/docs/images.nasa.gov_api_docs.pdf",
+      "https://www.nasa.gov/nasa-brand-center/images-and-media/"
+    ]
+  },
+  {
+    "source": "YouTube",
+    "urls": [
+      "https://www.youtube.com/watch?v=42dBHBv1scA",
+      "https://www.youtube.com/t/terms"
+    ],
+    "explicitHotlinkRule": null,
+    "explicitAutomationRule": "La vidéo est lue uniquement dans le lecteur intégré YouTube après action explicite. Le Hub ne récupère pas le média.",
+    "downloadStatus": "Aucun téléchargement ni réhébergement proposé ; le lien renvoie à la publication source.",
+    "restrictions": "Respecter les conditions YouTube et les droits du créateur et des ayants droit. Le titre et la miniature identifient la vidéo, sans prétendre qu’elle est libre de droits.",
+    "sourceRefs": [
+      "https://www.youtube.com/t/terms"
+    ]
   }
 ]

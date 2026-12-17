@@ -32,6 +32,20 @@
       "audio": ["pavucontrol"],
       "playback": ["mpv"],
       "explorer": ["thunar"]
+    },
+    "idle": {
+      "lockBeforeSleep": false,
+      "timeouts": [
+        {
+          "timeout": 300,
+          "idleAction": ["/usr/bin/hyprlock", "-q"]
+        },
+        {
+          "timeout": 420,
+          "idleAction": "dpms off",
+          "returnAction": "dpms on"
+        }
+      ]
     }
   },
   "background": {

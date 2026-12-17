@@ -1,0 +1,4 @@
+# Fonts that Fedora does not package: downloaded from their project into ~/.local/share/fonts (skipped when the family is already there).
+# Format: family | archive
+JetBrainsMono Nerd Font | https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz
+Symbols Nerd Font       | https://github.com/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.tar.xz

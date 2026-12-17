@@ -1,5 +1,5 @@
 [Unit]
-Description=MPVpaper Engine 2 session service
+Description=MPVpaper Engine session service
 After=graphical-session.target
 PartOf=graphical-session.target
 StartLimitIntervalSec=60

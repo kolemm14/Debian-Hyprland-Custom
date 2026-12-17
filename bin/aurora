@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 set -e
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if command -v readlink >/dev/null 2>&1; then
+    resolved_script="$(readlink -f "${BASH_SOURCE[0]}")"
+    repo_dir="$(cd "$(dirname "$resolved_script")/.." && pwd)"
+fi
 
 usage() {
     echo "Aurora CLI"
     echo "Usage: aurora <command>"
     echo "Commands:"
+    echo "  run [args...]           Start the Aurora desktop shell"
+    echo "  restart                 Restart the Aurora desktop shell"
+    echo "  settings                Open Aurora settings"
+    echo "  build                   Build the native shell"
     echo "  status                  Show current status"
     echo "  profile <lite|balanced|ultra> Set profile"
     echo "  eco <on|off>            Toggle Eco mode"
@@ -13,6 +21,17 @@ usage() {
 }
 
 case "${1:-}" in
+    run|restart|settings|--version)
+        aurora_src="$repo_dir/apps/workspaces/aurora"
+        [ -x "$aurora_src/build/end4pC" ] || {
+            echo "Aurora shell is not built. Run ./install-aurora.sh build first." >&2
+            exit 1
+        }
+        exec env END4PC_ASSETS="$aurora_src/assets" "$aurora_src/build/end4pC" "$@"
+        ;;
+    build)
+        exec "$repo_dir/install-aurora.sh" build
+        ;;
     status)
         profile=$(python3 "$repo_dir/core/aurora/profile.py" get)
         echo "Aurora Status"

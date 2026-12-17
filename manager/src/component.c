@@ -50,6 +50,7 @@ GPtrArray *dcm_components_load(const gchar *manifest, GError **error) {
     gsize count = 0;
     gchar **groups = g_key_file_get_groups(key, &count);
     GPtrArray *items = g_ptr_array_new_with_free_func(dcm_component_free);
+    GHashTable *ownership_ids = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 
     for (gsize i = 0; i < count; ++i) {
         if (!g_str_has_prefix(groups[i], "component:")) continue;
@@ -77,13 +78,22 @@ GPtrArray *dcm_components_load(const gchar *manifest, GError **error) {
         for (guint j=0;j<G_N_ELEMENTS(scripts);j++) {
             if (scripts[j] && *scripts[j] && !dcm_relative_path_valid(scripts[j])) {
                 g_set_error(error,G_IO_ERROR,G_IO_ERROR_INVALID_DATA,"Unsafe manifest path: %s",scripts[j]);
+                g_hash_table_destroy(ownership_ids);
                 dcm_component_free(c); g_ptr_array_unref(items); g_strfreev(groups); g_key_file_unref(key); return NULL;
             }
         }
         if (!g_regex_match_simple("^[A-Za-z0-9][A-Za-z0-9._-]*$",c->ownership_id,0,0)) {
             g_set_error_literal(error,G_IO_ERROR,G_IO_ERROR_INVALID_DATA,"Invalid component id");
+            g_hash_table_destroy(ownership_ids);
             dcm_component_free(c); g_ptr_array_unref(items); g_strfreev(groups); g_key_file_unref(key); return NULL;
         }
+        if (g_hash_table_contains(ownership_ids,c->ownership_id)) {
+            g_set_error(error,G_IO_ERROR,G_IO_ERROR_INVALID_DATA,
+                        "Duplicate ownership_id: %s",c->ownership_id);
+            g_hash_table_destroy(ownership_ids);
+            dcm_component_free(c); g_ptr_array_unref(items); g_strfreev(groups); g_key_file_unref(key); return NULL;
+        }
+        g_hash_table_add(ownership_ids,g_strdup(c->ownership_id));
 
         if (!c->name || !*c->name) {
             g_free(c->name);
@@ -95,6 +105,7 @@ GPtrArray *dcm_components_load(const gchar *manifest, GError **error) {
 
     g_strfreev(groups);
     g_key_file_unref(key);
+    g_hash_table_destroy(ownership_ids);
     return items;
 }
 

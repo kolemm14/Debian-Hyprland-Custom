@@ -1,0 +1,47 @@
+{
+  "id": "mirrorbridge",
+  "name": "MirrorBridge",
+  "version": "0.1.0",
+  "category": "system-app",
+  "kind": "desktop-application",
+  "description": "GTK4 application for Android and iPhone screen mirroring on Linux.",
+  "app_entry": "src/main.rs",
+  "ui_entry": "src/ui/mod.rs",
+  "runtime": "rust",
+  "build": {
+    "command": "cargo build --release --locked",
+    "manifest": "Cargo.toml"
+  },
+  "dependencies": {
+    "build": {
+      "commands": ["cargo", "pkg-config"],
+      "pkg_config": ["gtk4"]
+    },
+    "runtime": ["adb"]
+  },
+  "optional_dependencies": ["scrcpy", "uxplay", "avahi-daemon"],
+  "supported_debian_versions": ["13"],
+  "supported_profiles": ["FULL"],
+  "installation": {
+    "command": "./install-mirrorbridge.sh install",
+    "compatibility_entry_point": "install-mirrorbridge.sh",
+    "installed_marker": "~/.local/bin/mirrorbridge",
+    "version_file": "${XDG_STATE_HOME}/deblestia/apps/mirrorbridge.version"
+  },
+  "uninstallation": {
+    "command": "./install-mirrorbridge.sh restore",
+    "compatibility_entry_point": "install-mirrorbridge.sh restore"
+  },
+  "tests": {
+    "command": "cargo test --locked --manifest-path apps/system-apps/mirrorbridge/Cargo.toml"
+  },
+  "packaging": {
+    "type": "cargo-binary",
+    "desktop_entry": "io.github.kebemouhamet08.MirrorBridge.desktop"
+  },
+  "lifecycle": {
+    "independently_installable": true,
+    "manager_required": false,
+    "updater_component_id": "mirrorbridge"
+  }
+}

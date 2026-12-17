@@ -3,20 +3,72 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=core/setup.sh
 source "$repo_dir/core/setup.sh"
-aurora_cli="$repo_dir/apps/desktop-shells/aurora/aurora"
-aurora_profile="$repo_dir/apps/desktop-shells/aurora/profile.py"
-[ -x "$aurora_cli" ] || aurora_cli="$repo_dir/bin/aurora"
-[ -f "$aurora_profile" ] || aurora_profile="$repo_dir/core/aurora/profile.py"
+
+aurora_shell="$repo_dir/apps/workspaces/aurora"
+
+check_build_dependencies() {
+    local missing=()
+    local command_name package_name
+    for command_name in python3 meson ninja c++ pkg-config wayland-scanner; do
+        command -v "$command_name" >/dev/null 2>&1 || missing+=("$command_name")
+    done
+    for package_name in wayland-client pangocairo pangoft2 fontconfig gdk-pixbuf-2.0 librsvg-2.0 libsystemd xkbcommon gio-2.0; do
+        pkg-config --exists "$package_name" || missing+=("pkg-config:$package_name")
+    done
+    for protocol in \
+        "$aurora_shell/protocols/wlr-layer-shell-unstable-v1.xml" \
+        "$aurora_shell/protocols/ext-background-effect-v1.xml"; do
+        [ -r "$protocol" ] || missing+=("$(basename "$protocol")")
+    done
+    if ((${#missing[@]})); then
+        printf 'Dépendances de compilation manquantes :\n%s\n' "$(printf '%s\n' "${missing[@]}")" >&2
+        return 1
+    fi
+}
+
+check_hyprland_version() {
+    local version
+    version="$(Hyprland --version 2>/dev/null | sed -n '1s/^Hyprland \([0-9][0-9.]*\).*/\1/p')"
+    if [ -z "$version" ]; then
+        echo "Hyprland n’est pas disponible pour vérifier la compatibilité." >&2
+        return 1
+    fi
+    if [ "$(printf '%s\n' 0.55 "$version" | sort -V | head -n 1)" != "0.55" ]; then
+        echo "Aurora requiert Hyprland 0.55 ou plus récent (version détectée : $version)." >&2
+        return 1
+    fi
+}
+
+build_aurora_shell() {
+    check_build_dependencies
+    if [ -f "$aurora_shell/build/build.ninja" ]; then
+        meson configure "$aurora_shell/build" -Dapps=
+    else
+        meson setup "$aurora_shell/build" "$aurora_shell" -Dapps=
+    fi
+    ninja -C "$aurora_shell/build"
+}
 
 case "${1:-install}" in
     check)
-        # Check base dependencies (Python 3 is required for our profile manager)
-        command -v python3 >/dev/null || exit 1
+        check_build_dependencies
+        check_hyprland_version
+        echo "Dépendances Aurora disponibles et version Hyprland compatible."
+        ;;
+    build)
+        build_aurora_shell
+        ;;
+    shell-check)
+        check_build_dependencies
+        check_hyprland_version
         ;;
     install)
+        check_build_dependencies
+        check_hyprland_version
+        build_aurora_shell
         # Link CLI
         mkdir -p "$HOME/.local/bin"
-        ln -sf "$aurora_cli" "$HOME/.local/bin/aurora"
+        ln -sf "$repo_dir/bin/aurora" "$HOME/.local/bin/aurora"
         
         # Setup config dir
         aurora_dir="$HOME/.config/aurora"
@@ -26,7 +78,6 @@ case "${1:-install}" in
         
         # Init profile matching system (lite, balanced, ultra)
         target_profile="balanced"
-        # shellcheck disable=SC2154 # Initialized by the sourced core/setup.sh.
         if [ -n "${DEBLESTIA_PROFILE:-}" ]; then
             case "${DEBLESTIA_PROFILE,,}" in
                 lite|legacy) target_profile="lite" ;;
@@ -41,14 +92,22 @@ case "${1:-install}" in
                 *) target_profile="balanced" ;;
             esac
         fi
-        python3 "$aurora_profile" set "$target_profile"
+        python3 "$repo_dir/core/aurora/profile.py" set "$target_profile"
         
-        # Create the main aurora.conf file to be sourced
-        cat > "$aurora_dir/hypr/aurora.conf" << 'EOL'
-# Aurora Hyprland Core Configuration
-# This file should be sourced from ~/.config/hypr/hyprland.conf
-source = ~/.config/aurora/hypr/profiles/active.conf
-EOL
+        # Add Aurora to the existing config without replacing user content.
+        aurora_conf="$aurora_dir/hypr/aurora.conf"
+        touch "$aurora_conf"
+        mkdir -p "$HOME/.local/state/aurora"
+        generated_lines="$HOME/.local/state/aurora/generated-lines"
+        for line in \
+            'source = ~/.config/aurora/hypr/profiles/active.conf' \
+            'exec-once = aurora run'; do
+            if ! grep -Fqx "$line" "$aurora_conf"; then
+                printf '%s\n' "$line" >> "$aurora_conf"
+                grep -Fqx "$line" "$generated_lines" 2>/dev/null || printf '%s\n' "$line" >> "$generated_lines"
+            fi
+        done
+        printf '%s\n' "$(cat "$aurora_shell/VERSION")" > "$HOME/.local/state/aurora/shell-version"
 
         # Warn user how to source it
         echo "Aurora Core installed successfully."
@@ -56,23 +115,43 @@ EOL
         echo "source = ~/.config/aurora/hypr/aurora.conf"
         
         deblestia_record_component aurora-core
-        source "$repo_dir/core/updater/record.sh"
+        source "$repo_dir/core/update/record.sh"
         deblestia_update_record aurora-core
         ;;
     launch)
+        exec "$repo_dir/bin/aurora" run
         ;;
     status)
-        "$aurora_cli" status
+        "$repo_dir/bin/aurora" status
         ;;
     restore)
-        # Remove symlink and config
-        rm -f "$HOME/.local/bin/aurora"
-        rm -rf "$HOME/.config/aurora"
-        source "$repo_dir/core/updater/record.sh"
+        # Remove only files generated by this installer; keep user settings and layouts.
+        if [ "$(readlink -f "$HOME/.local/bin/aurora" 2>/dev/null || true)" = "$repo_dir/bin/aurora" ]; then
+            rm -f "$HOME/.local/bin/aurora"
+        fi
+        aurora_conf="$HOME/.config/aurora/hypr/aurora.conf"
+        generated_lines="$HOME/.local/state/aurora/generated-lines"
+        if [ -f "$aurora_conf" ] && [ -f "$generated_lines" ]; then
+            while IFS= read -r line; do
+                case "$line" in
+                    'source = ~/.config/aurora/hypr/profiles/active.conf'|'exec-once = aurora run')
+                        temp_conf="${aurora_conf}.tmp.$$"
+                        awk -v target="$line" 'BEGIN { removed = 0 } !removed && $0 == target { removed = 1; next } { print }' \
+                            "$aurora_conf" > "$temp_conf"
+                        cat "$temp_conf" > "$aurora_conf"
+                        rm -f "$temp_conf"
+                        ;;
+                esac
+            done < "$generated_lines"
+        fi
+        rm -f "$HOME/.local/state/aurora/generated-lines"
+        rm -f "$HOME/.local/state/aurora/shell-version"
+        rmdir "$HOME/.local/state/aurora" 2>/dev/null || true
+        source "$repo_dir/core/update/record.sh"
         deblestia_update_record aurora-core forget
         ;;
     *)
-        echo "Usage: $0 {check|install|launch|status|restore}"
+        echo "Usage: $0 {check|build|install|launch|status|restore}"
         exit 1
         ;;
 esac

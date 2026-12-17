@@ -20,6 +20,20 @@ class PlaybackCallbacks(unittest.TestCase):
         window._dispatch.call_args.args[0]()
         window.backend.playback.assert_called_once_with('speed','DP-1',1.25)
 
+    def test_fit_selection_applies_to_current_output(self):
+        try:
+            from mpvpaper_engine.gui import EngineWindow
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+        window = SimpleNamespace(_output=Mock(return_value="DP-1"), _dispatch=Mock(), backend=Mock())
+        window._playback_action = MethodType(EngineWindow._playback_action, window)
+        dropdown = Mock(get_selected=Mock(return_value=1))
+
+        EngineWindow._fit_mode_changed(window, dropdown, None)
+        window._dispatch.call_args.args[0]()
+
+        window.backend.playback.assert_called_once_with("fit", "DP-1", "contain")
+
     def test_right_menu_controls_dispatch_expected_actions(self):
         try:
             from mpvpaper_engine.gui import EngineWindow

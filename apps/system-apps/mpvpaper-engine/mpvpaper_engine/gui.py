@@ -2912,6 +2912,7 @@ class EngineWindow(Adw.ApplicationWindow):
         self.fit_mode = Gtk.DropDown.new_from_strings(fit_labels)
         saved_fit_mode = self.backend.config.selected_profile.get("fit_mode", "cover")
         self.fit_mode.set_selected(fit_modes.index(saved_fit_mode) if saved_fit_mode in fit_modes else 0)
+        self.fit_mode.connect("notify::selected", self._fit_mode_changed)
         box.append(self._section("Dimensionnement des images et vidéos", self.fit_mode))
         apply_button = Gtk.Button(label="Appliquer le fond",
                                   css_classes=["suggested-action", "pill"])
@@ -3327,6 +3328,12 @@ class EngineWindow(Adw.ApplicationWindow):
         fit_modes = ("cover", "contain", "stretch")
         mode = profile.get("fit_mode", "cover")
         self.fit_mode.set_selected(fit_modes.index(mode) if mode in fit_modes else 0)
+
+    def _fit_mode_changed(self, dropdown, _param):
+        modes = ("cover", "contain", "stretch")
+        index = dropdown.get_selected()
+        if 0 <= index < len(modes):
+            self._playback_action("fit", modes[index], "Dimensionnement appliqué et enregistré")
 
     def refresh_outputs(self):
         self.tasks.run(self.backend.outputs, self._outputs_loaded, self._failed)

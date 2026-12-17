@@ -203,12 +203,27 @@ class GuiBackendTests(unittest.TestCase):
                     ("speed", "set_speed", 1.25), ("volume", "set_volume", 40),
                     ("mute", "set_mute", False), ("loop", "set_loop", False),
                     ("profile", "set_performance_profile", "quality"),
-                    ("fit", "set_fit", "cover"), ("color", "set_color", {"saturation": 20})]
+                    ("color", "set_color", {"saturation": 20})]
         for action, method, value in controls:
             with self.subTest(action=action):
                 self.client.reset_mock()
                 self.backend.playback(action, "DP-1", value)
                 getattr(self.client, method).assert_called_once_with(*(["DP-1"] if value is None else ["DP-1", value]))
+
+    def test_fit_mode_saves_then_updates_active_player(self):
+        result = self.backend.playback("fit", "DP-1", "contain")
+
+        self.client.request.assert_called_once_with("save_playback_settings", {
+            "output": "DP-1", "settings": {"fit_mode": "contain"},
+        })
+        self.client.set_fit.assert_called_once_with("DP-1", "contain")
+        self.assertEqual(result, self.client.set_fit.return_value)
+
+    def test_fit_mode_rejects_invalid_value_before_persisting(self):
+        with self.assertRaises(ValueError):
+            self.backend.playback("fit", "DP-1", "invalid")
+        self.client.request.assert_not_called()
+        self.client.set_fit.assert_not_called()
 
     def test_save_uses_service_for_memory_and_disk_consistency(self):
         self.backend.playback("save", "DP-1", {"speed": 1.25})

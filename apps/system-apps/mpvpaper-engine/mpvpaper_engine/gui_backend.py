@@ -751,7 +751,7 @@ class GuiBackend:
             "mute": lambda: self.client.set_mute(output, bool(value)),
             "speed": lambda: self.client.set_speed(output, float(value)),
             "loop": lambda: self.client.set_loop(output, bool(value)),
-            "fit": lambda: self.client.set_fit(output, str(value)),
+            "fit": lambda: self._set_fit_mode(output, str(value)),
             "profile": lambda: self.client.set_performance_profile(output, str(value)),
             "color": lambda: self.client.set_color(output, dict(value)),
         }
@@ -760,6 +760,15 @@ class GuiBackend:
         except KeyError as error:
             raise ValueError("unsupported GUI playback action") from error
         return operation()
+
+    def _set_fit_mode(self, output: str, mode: str):
+        if mode not in {"cover", "contain", "stretch"}:
+            raise ValueError("mode de dimensionnement invalide")
+        self.client.request(
+            "save_playback_settings",
+            {"output": output, "settings": {"fit_mode": mode}},
+        )
+        return self.client.set_fit(output, mode)
 
     def create_playlist(
         self, name: str, mode: str = "sequential", interval: int | None = None

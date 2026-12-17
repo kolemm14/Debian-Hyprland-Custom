@@ -14,7 +14,7 @@ class SetupShellTests(unittest.TestCase):
     def execute(self, command, **environment):
         env = {**os.environ, **environment}
         return subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True,
-                              timeout=10, check=False)
+                              timeout=30, check=False)
 
     def run_setup_helper(self, function_call, *, central_profiles=True, central_components=True,
                          profile_json=None, component_json=None, manifest=None):

@@ -48,6 +48,10 @@ and component JSON when both are present; its executor validates every selected
 ID and installer path before starting any scripts. This reduces false-success
 behavior but does not make the GTK UI an end-to-end installer. It must converge
 on shared planning/execution interfaces only after compatibility is proved.
+When central JSON is present, the Rust profile and planner loaders reject
+invalid JSON, unsupported schemas, unknown profiles, and selected IDs absent
+from the central component catalog. They do not silently use TOML or TSV as a
+fallback for a present but inconsistent central registry.
 
 The profile surfaces are split between `profiles/*.conf`, used by `install.sh`
 for visual settings, and `installer/data/profiles/*.toml`, used by the Rust
@@ -112,6 +116,13 @@ Repository-wide distribution surfaces are:
 - `apps/*/manifest.yaml` for migrated app-local metadata.
 - `.github/workflows/` for installer and MPVpaper Engine releases.
 - `docs/`, `tests/`, and root compatibility scripts.
+
+Application manifests and Deblestia Manager are presentation/adaptation
+surfaces. They must map to central component IDs and agree on version,
+canonical location, independence, and Manager requirements. `Aurora` retains
+its local manifest ID for compatibility while `lifecycle.updater_component_id`
+maps it to central `aurora-core`; Manager likewise uses `ownership_id` for
+central ownership while preserving historical display/registry IDs.
 
 ## Canonical paths and compatibility paths
 

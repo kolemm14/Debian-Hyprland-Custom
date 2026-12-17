@@ -1,5 +1,5 @@
 use super::profiles::Profile;
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -31,7 +31,19 @@ pub fn create_plan(profile: &Profile, manifest_path: &Path, dry_run: bool) -> Re
     let central_components = repo_root.join("manifests/components.json");
     let central_profiles = repo_root.join("manifests/profiles.json");
 
-    if central_profiles.exists() && central_components.exists() {
+    if central_profiles.exists() || central_components.exists() {
+        if !central_profiles.exists() {
+            return Err(anyhow!(
+                "Central profile catalog missing: {}",
+                central_profiles.display()
+            ));
+        }
+        if !central_components.exists() {
+            return Err(anyhow!(
+                "Central component catalog missing: {}",
+                central_components.display()
+            ));
+        }
         let profiles: serde_json::Value = serde_json::from_slice(
             &fs::read(central_profiles).context("Failed to read central profiles")?,
         )
@@ -40,37 +52,51 @@ pub fn create_plan(profile: &Profile, manifest_path: &Path, dry_run: bool) -> Re
             &fs::read(central_components).context("Failed to read central components")?,
         )
         .context("Failed to parse central components")?;
+        if profiles["schema"].as_u64() != Some(1)
+            || !profiles["profiles"].is_array()
+            || components["schema"].as_u64() != Some(1)
+            || !components["components"].is_array()
+        {
+            return Err(anyhow!("Invalid central Deblestia registry schema"));
+        }
         let profile_id = profile.profile.id.to_ascii_uppercase();
-        if let Some(definition) = profiles["profiles"].as_array().and_then(|profiles| {
-            profiles.iter().find(|item| {
-                item["id"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .eq_ignore_ascii_case(&profile_id)
-            })
-        }) {
-            let catalog_ids = components["components"]
-                .as_array()
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|item| item["id"].as_str())
-                        .collect::<std::collections::HashSet<_>>()
+        let definition = profiles["profiles"]
+            .as_array()
+            .and_then(|profiles| {
+                profiles.iter().find(|item| {
+                    item["id"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .eq_ignore_ascii_case(&profile_id)
                 })
-                .unwrap_or_default();
-            for section in ["installed", "recommended"] {
-                if let Some(ids) = definition[section].as_array() {
-                    for id in ids.iter().filter_map(|value| value.as_str()) {
-                        if id != "hyprland" && catalog_ids.contains(id) {
-                            if !plan.components_to_install.contains(&id.to_string()) {
-                                plan.components_to_install.push(id.to_string());
-                            }
+            })
+            .ok_or_else(|| anyhow!("Unknown central profile {profile_id}"))?;
+        let catalog_ids = components["components"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item["id"].as_str())
+                    .collect::<std::collections::HashSet<_>>()
+            })
+            .unwrap_or_default();
+        for section in ["installed", "recommended"] {
+            if let Some(ids) = definition[section].as_array() {
+                for id in ids.iter().filter_map(|value| value.as_str()) {
+                    if id != "hyprland" {
+                        if !catalog_ids.contains(id) {
+                            return Err(anyhow!(
+                                "Central profile {profile_id} references unknown component {id}"
+                            ));
+                        }
+                        if !plan.components_to_install.contains(&id.to_string()) {
+                            plan.components_to_install.push(id.to_string());
                         }
                     }
                 }
             }
-            return Ok(plan);
         }
+        return Ok(plan);
     }
 
     if manifest_path.exists() {

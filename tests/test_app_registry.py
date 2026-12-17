@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+import configparser
 from pathlib import Path
 from unittest import mock
 
@@ -25,6 +26,33 @@ class ApplicationRegistryTests(unittest.TestCase):
             [app["id"] for app in apps],
             ["mirrorbridge", "mpvpaper-engine", "aurora"],
         )
+
+    def test_local_manifests_match_central_catalog_versions_and_locations(self):
+        central = json.loads((ROOT / "manifests/components.json").read_text(encoding="utf-8"))
+        central_by_id = {item["id"]: item for item in central["components"]}
+        for app in registry.load_manifests(ROOT):
+            lifecycle = app["lifecycle"]
+            central_id = lifecycle["updater_component_id"]
+            item = central_by_id[central_id]
+            self.assertEqual(app["version"], item["version"])
+            self.assertEqual(lifecycle["manager_required"], item["manager_required"])
+            self.assertEqual(
+                lifecycle["independently_installable"],
+                item["independently_installable"],
+            )
+
+    def test_manager_registry_uses_central_component_ownership_ids(self):
+        parser = configparser.ConfigParser()
+        parser.read(ROOT / "manager/data/components.ini", encoding="utf-8")
+        central = json.loads((ROOT / "manifests/components.json").read_text(encoding="utf-8"))
+        central_ids = {item["id"] for item in central["components"]}
+        ownership_ids = {
+            parser.get(section, "ownership_id")
+            for section in parser.sections()
+            if parser.has_option(section, "ownership_id")
+        }
+        self.assertTrue(ownership_ids)
+        self.assertTrue(ownership_ids <= central_ids)
 
     def test_reports_available_and_incompatible(self):
         app = next(item for item in registry.load_manifests(ROOT) if item["id"] == "mirrorbridge")

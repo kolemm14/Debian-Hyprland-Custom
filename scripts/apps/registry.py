@@ -41,6 +41,20 @@ class ManifestError(ValueError):
 def load_manifests(root: Path = ROOT) -> list[dict[str, Any]]:
     apps: list[dict[str, Any]] = []
     ids: set[str] = set()
+    central_path = root / "manifests/components.json"
+    try:
+        central = json.loads(central_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ManifestError(
+            f"manifests/components.json: invalid central catalog: {error}"
+        ) from error
+    if central.get("schema") != 1 or not isinstance(central.get("components"), list):
+        raise ManifestError("manifests/components.json: invalid central catalog schema")
+    central_by_id = {
+        component.get("id"): component
+        for component in central["components"]
+        if isinstance(component, dict)
+    }
     for path in sorted((root / "apps").rglob("manifest.yaml")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -67,6 +81,38 @@ def load_manifests(root: Path = ROOT) -> list[dict[str, Any]]:
         for key in ("dependencies", "optional_dependencies", "installation", "uninstallation", "tests", "packaging"):
             if not isinstance(data[key], (dict, list)):
                 raise ManifestError(f"{app_id}: {key} must be an object or array")
+        lifecycle = data.get("lifecycle")
+        if not isinstance(lifecycle, dict):
+            raise ManifestError(f"{app_id}: lifecycle must be an object")
+        central_id = lifecycle.get("updater_component_id")
+        if central_id not in central_by_id:
+            raise ManifestError(
+                f"{app_id}: lifecycle.updater_component_id does not reference a central component: "
+                f"{central_id!r}"
+            )
+        central_component = central_by_id[central_id]
+        if data["version"] != central_component.get("version"):
+            raise ManifestError(
+                f"{app_id}: manifest version {data['version']!r} differs from central "
+                f"{central_id} version {central_component.get('version')!r}"
+            )
+        central_location = central_component.get("canonical_location")
+        app_location = app_root.relative_to(root).as_posix().rstrip("/") + "/"
+        if central_location != app_location:
+            raise ManifestError(
+                f"{app_id}: manifest location {app_location!r} differs from central "
+                f"{central_id} location {central_location!r}"
+            )
+        if lifecycle.get("manager_required") != central_component.get("manager_required"):
+            raise ManifestError(
+                f"{app_id}: lifecycle.manager_required differs from central catalog"
+            )
+        if lifecycle.get("independently_installable") != central_component.get(
+            "independently_installable"
+        ):
+            raise ManifestError(
+                f"{app_id}: lifecycle.independently_installable differs from central catalog"
+            )
         data["_manifest"] = path.relative_to(root).as_posix()
         data["_root"] = app_root
         apps.append(data)

@@ -423,3 +423,10 @@ Continuer la fusion contrôlée entre les dépôts de travail et les copies loca
 - `git diff --check`, syntaxe shell, JSON central et plans JSON validés. Rust ciblé formaté avec `rustfmt --check`; `cargo fmt --check` global reste inutilisable à cause de différences préexistantes dans des fichiers Rust hors périmètre.
 - Aucun test graphique ou installation VM supplémentaire n'a été prétendu. La VM/Wayland, le cycle complet de mise à jour/restauration effective et l'application réelle à un écran restent à qualifier dans un environnement isolé.
 - Commit local autorisé. À créer après indexation sélective des 38 fichiers suivis pertinents, revue du diff complet, scan des secrets/générés et préservation des quatre dossiers non suivis.
+
+## Finalisation architecturale — 2026-12-17
+
+- Corrigé les repliements silencieux du Rust: `profiles.rs` et `planner.rs` rejettent maintenant un registre central présent mais invalide, un profil inconnu ou une référence de composant absente. Le fallback TOML/TSV n'est utilisé que hors registre central valide.
+- `scripts/apps/registry.py` vérifie maintenant les manifests locaux contre `manifests/components.json`: version, emplacement canonique, indépendance et besoin de Manager.
+- Manager conserve ses IDs historiques mais chaque entrée compatible porte un `ownership_id` central; les IDs Aurora/Nova sont donc reliés sans suppression ni migration globale.
+- Validations ciblées: 37 tests Python, 25 tests Rust, registres central/applicatif, trois plans shell réussis.

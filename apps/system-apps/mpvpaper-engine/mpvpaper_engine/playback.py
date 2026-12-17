@@ -182,6 +182,7 @@ class PlaybackController:
         monitor_detector=None,
         env_detector=None,
         plasma_controller=None,
+        walpe_runtime=None,
     ):
         self.config = config
         self.paths = paths or EnginePaths.from_environment()
@@ -191,6 +192,7 @@ class PlaybackController:
         self.monitor_detector = monitor_detector
         self.env_detector = env_detector
         self._plasma_controller = plasma_controller
+        self._walpe_runtime = walpe_runtime
         self.hud = HudManager(self.paths.cache_home, self.paths.config_home)
         self.hud.configure(self.config.ui.get("hud", {}))
         self._hud_previews: dict[str, dict[str, Any]] = {}
@@ -208,6 +210,12 @@ class PlaybackController:
             from .plasma_wallpaper import PlasmaWallpaperController
             self._plasma_controller = PlasmaWallpaperController()
         return self._plasma_controller
+
+    def _walpe(self):
+        if self._walpe_runtime is None:
+            from .runtimes.walpe_runtime import WalpeRuntime
+            self._walpe_runtime = WalpeRuntime(systemd=self.systemd)
+        return self._walpe_runtime
 
     def _output_geometry(self, output: str) -> tuple[int, int, int, int] | None:
         if output == "*":
@@ -306,6 +314,13 @@ class PlaybackController:
 
     def play(self, output: str, wallpaper: Path) -> str:
         self._validate_output(output)
+        env = self._detect_env()
+        if not env.supports_video_wallpaper:
+            if env.compositor == "hyprland":
+                raise PlaybackError(
+                    "Hyprland détecté, mais mpvpaper est absent; installez-le pour appliquer un fond d’écran."
+                )
+            raise PlaybackError(f"{env.desktop} n'est pas pris en charge: aucun moteur de fond compatible détecté.")
         if output == "*":
             detector = self.monitor_detector
             if detector is None:
@@ -329,6 +344,15 @@ class PlaybackController:
         if not wallpaper.is_file() or wallpaper.suffix.casefold() not in MEDIA_EXTENSIONS:
             raise ValueError("wallpaper is missing or unsupported")
         env = self._detect_env()
+        if env.video_backend == "walpe":
+            try:
+                self._walpe().apply(output, wallpaper)
+            except (RuntimeError, OSError, ValueError) as error:
+                self._state_update(output, status=PlaybackStatus.ERROR, last_error=str(error))
+                raise PlaybackError(str(error)) from error
+            self._state_update(output, path=wallpaper, status=PlaybackStatus.PLAYING,
+                               position=0.0, duration=None, last_error=None)
+            return "walpe"
         try:
             self.systemd.stop_output("*")
         except SystemdError:
@@ -365,25 +389,6 @@ class PlaybackController:
             return "plasma_plugin"
 
         is_image = wallpaper.suffix.casefold() in {".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"}
-        if env.video_backend == "gnome_wayland" and not env.extension_enabled:
-            from .system_integration import GnomeAdapter, install_desktop_integrations
-            if not env.extension_installed:
-                install_desktop_integrations()
-                env = self._detect_env()
-            if not env.extension_enabled:
-                if is_image:
-                    GnomeAdapter().apply_desktop(str(wallpaper))
-                    self._state_update(
-                        output, path=wallpaper, status=PlaybackStatus.PLAYING,
-                        position=0.0, duration=None, last_error=None,
-                    )
-                    return "gnome_gsettings"
-                raise PlaybackError(
-                    "Extension GNOME Shell 'mpvpaper-engine-bg@kebemouhamet08.github.io' inactive : "
-                    "activez-la avec 'gnome-extensions enable mpvpaper-engine-bg@kebemouhamet08.github.io' "
-                    "(ou reconnectez votre session GNOME si elle vient d'être installée)."
-                )
-
         client = self._client(output)
         try:
             if is_image:

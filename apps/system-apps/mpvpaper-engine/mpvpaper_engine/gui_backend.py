@@ -224,7 +224,7 @@ class GuiBackend:
         from .hub_profile import build_profile, hub_url
         return hub_url(build_profile(self.paths))
 
-    def recommendation_data(self) -> dict:
+    def recommendation_data(self, *, exclude_uris=()) -> dict:
         """Return one coherent snapshot for the Discover suggestions page."""
         settings = self.recommendations.settings()
         return {
@@ -233,8 +233,12 @@ class GuiBackend:
             "items": self.recommendations.recommend(
                 limit=settings["limit"],
                 enabled_sources=settings["enabled_sources"],
+                exclude_uris=exclude_uris,
             ),
         }
+
+    def recommendation_thumbnail(self, uri: str):
+        return self.recommendations.fetch_thumbnail(uri)
 
     def configure_recommendations(self, *, enabled_sources, limit: int) -> dict:
         return self.recommendations.configure(
@@ -414,8 +418,11 @@ class GuiBackend:
     def apply(
         self, wallpaper_id: int, output: str, *,
         theme_mode: str = "on_apply", performance_profile: str = "balanced",
+        fit_mode: str = "cover",
         apply_targets: tuple[str, ...] | list[str] = ("desktop",),
     ) -> dict:
+        if fit_mode not in {"cover", "contain", "stretch"}:
+            raise ValueError("mode de dimensionnement invalide")
         selected_targets = tuple(
             target for target in apply_targets
             if target in {"desktop", "screensaver", "lockscreen"}
@@ -432,7 +439,7 @@ class GuiBackend:
                 targets = [item.name for item in self.outputs()]
                 if not targets:
                     raise ValueError(
-                        "Aucun écran compatible détecté. Vérifiez qu’une session Hyprland ou un bureau compatible (GNOME, KDE Plasma, Wayland/X11) est actif."
+                        "Aucun écran détecté. La cible de la release alpha est Hyprland Wayland avec mpvpaper et hyprctl; les autres bureaux ne sont pas déclarés compatibles."
                     )
             candidate = load_config(self.paths)
             candidate.theme_sync["mode"] = theme_mode
@@ -441,11 +448,21 @@ class GuiBackend:
                 if wallpaper.media_type in {MediaType.IMAGE, MediaType.VIDEO}:
                     for target in targets:
                         self.client.request("save_playback_settings", {"output": target,
-                            "settings": {"performance_profile": performance_profile}})
+                            "settings": {"performance_profile": performance_profile,
+                                         "fit_mode": fit_mode}})
                 return self.client.play(output, str(wallpaper.path))
             try:
                 result = play_selected()
             except EngineUnavailableError:
+                subprocess.run(
+                    [
+                        "systemctl", "--user", "import-environment",
+                        "WAYLAND_DISPLAY", "DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE",
+                        "XDG_CURRENT_DESKTOP", "DESKTOP_SESSION", "DBUS_SESSION_BUS_ADDRESS",
+                    ],
+                    check=False,
+                    capture_output=True,
+                )
                 subprocess.run(
                     ["systemctl", "--user", "start", "mpvpaper-engine.service"],
                     check=True,
@@ -461,9 +478,9 @@ class GuiBackend:
             if result.get("persisted") is True:
                 self.config = load_config(self.paths)
                 for target in targets:
-                    self._save_wallpaper_selection(target, wallpaper.path, performance_profile)
+                    self._save_wallpaper_selection(target, wallpaper.path, performance_profile, fit_mode)
             else:
-                self._save_wallpaper_selection(output, wallpaper.path, performance_profile)
+                self._save_wallpaper_selection(output, wallpaper.path, performance_profile, fit_mode)
             for target in targets:
                 self.history.start(wallpaper.id, target, "manual")
             theme_reason = "Theme sync unavailable for project wallpapers"
@@ -494,11 +511,12 @@ class GuiBackend:
         return result
 
     def _save_wallpaper_selection(
-        self, output: str, wallpaper: Path, performance_profile: str,
+        self, output: str, wallpaper: Path, performance_profile: str, fit_mode: str,
     ) -> None:
         profile = {
             "wallpaper": str(wallpaper),
             "performance_profile": performance_profile,
+            "fit_mode": fit_mode,
             "autostart": True,
             "enabled": True,
         }
@@ -714,7 +732,7 @@ class GuiBackend:
             targets = [monitor.name for monitor in self.outputs()]
             if not targets:
                 raise ValueError(
-                    "Aucun écran compatible détecté. Vérifiez qu’une session Hyprland ou un bureau compatible (GNOME, KDE Plasma, Wayland/X11) est actif."
+                    "Aucun écran détecté. La cible de la release alpha est Hyprland Wayland avec mpvpaper et hyprctl; les autres bureaux ne sont pas déclarés compatibles."
                 )
             results = {}
             for target in targets:

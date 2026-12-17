@@ -14,6 +14,7 @@ from mpvpaper_engine.desktop_player import (  # noqa: E402
     MpvIpcShimServer,
     parse_geometry,
     parse_mpv_options_string,
+    run_gnome_wayland_player,
 )
 from mpvpaper_engine.models import PlaybackStatus  # noqa: E402
 from mpvpaper_engine.monitors import (  # noqa: E402
@@ -76,6 +77,33 @@ class FakeIpcBackend:
 
 
 class MultiDesktopEnvironmentTests(unittest.TestCase):
+    def test_gnome_wayland_uses_native_mpv_with_engine_ipc_and_geometry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            media = root / "wallpaper.mkv"
+            media.touch()
+            socket_path = root / "runtime" / "wallpaper.sock"
+            process = mock.Mock()
+            process.poll.return_value = 0
+            process.wait.return_value = 0
+            with mock.patch("mpvpaper_engine.desktop_player.shutil.which", return_value="/usr/bin/mpv"), \
+                 mock.patch("mpvpaper_engine.desktop_player.subprocess.Popen", return_value=process) as popen, \
+                 mock.patch("mpvpaper_engine.desktop_player.signal.signal"):
+                result = run_gnome_wayland_player(
+                    "eDP-1", media, socket_path,
+                    "hwdec=auto-safe vd-lavc-dr=yes", (0, 0, 1920, 1080),
+                )
+
+            self.assertEqual(result, 0)
+            command = popen.call_args.args[0]
+            self.assertEqual(command[:5], [
+                "/usr/bin/mpv", "--no-config", "--no-border", "--force-window=yes",
+                "--title=mpvpaper-engine-bg:eDP-1@0,0,1920x1080",
+            ])
+            self.assertIn(f"--input-ipc-server={socket_path}", command)
+            self.assertIn("--hwdec=auto-safe", command)
+            self.assertEqual(command[-1], str(media))
+
     def test_detect_wlroots_sway_and_niri(self):
         sway = detect_environment(
             environ={"XDG_CURRENT_DESKTOP": "sway", "SWAYSOCK": "/run/user/1000/sway.sock"},
@@ -83,16 +111,17 @@ class MultiDesktopEnvironmentTests(unittest.TestCase):
         )
         self.assertEqual(sway.desktop, "Sway")
         self.assertEqual(sway.compositor, "sway")
-        self.assertEqual(sway.video_backend, "mpvpaper")
+        self.assertEqual(sway.video_backend, "unsupported")
         self.assertTrue(sway.supports_layer_shell)
-        self.assertTrue(sway.supports_video_wallpaper)
+        self.assertFalse(sway.supports_video_wallpaper)
 
         niri = detect_environment(
             environ={"XDG_CURRENT_DESKTOP": "niri", "XDG_SESSION_TYPE": "wayland"},
             which=lambda c: f"/usr/bin/{c}" if c == "mpvpaper" else None,
         )
         self.assertEqual(niri.desktop, "Niri")
-        self.assertEqual(niri.video_backend, "mpvpaper")
+        self.assertEqual(niri.video_backend, "unsupported")
+        self.assertFalse(niri.supports_video_wallpaper)
 
     def test_detect_gnome_wayland_and_x11(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -106,14 +135,13 @@ class MultiDesktopEnvironmentTests(unittest.TestCase):
             )
             gnome_wl = detect_environment(
                 environ={"XDG_CURRENT_DESKTOP": "ubuntu:GNOME", "XDG_SESSION_TYPE": "wayland"},
-                which=lambda c: f"/usr/bin/{c}" if c in {"gsettings", "gnome-extensions"} else None,
+                which=lambda c: f"/usr/bin/{c}" if c in {"gsettings", "gnome-extensions", "mpv"} else None,
                 runner=runner,
                 home=home,
             )
             self.assertEqual(gnome_wl.desktop, "GNOME")
             self.assertEqual(gnome_wl.video_backend, "gnome_wayland")
-            self.assertTrue(gnome_wl.extension_installed)
-            self.assertTrue(gnome_wl.extension_enabled)
+            self.assertTrue(gnome_wl.supports_video_wallpaper)
             self.assertFalse(gnome_wl.supports_layer_shell)
 
         gnome_x11 = detect_environment(
@@ -123,7 +151,7 @@ class MultiDesktopEnvironmentTests(unittest.TestCase):
         self.assertEqual(gnome_x11.video_backend, "x11_mpv")
         self.assertTrue(gnome_x11.supports_video_wallpaper)
 
-    def test_detect_kde_plasma_plugin_and_wayland_fallback(self):
+    def test_detect_kde_as_planned_but_unsupported(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             plugin_dir = home / ".local" / "share" / "plasma" / "wallpapers" / PLASMA_WALLPAPER_PLUGIN_ID
@@ -135,8 +163,8 @@ class MultiDesktopEnvironmentTests(unittest.TestCase):
                 which=lambda c: f"/usr/bin/{c}" if c in {"qdbus6", "kwriteconfig6"} else None,
                 home=home,
             )
-            self.assertEqual(kde_plugin.video_backend, "plasma_plugin")
             self.assertTrue(kde_plugin.plasma_plugin_installed)
+            self.assertEqual(kde_plugin.video_backend, "plasma_plugin")
             self.assertTrue(kde_plugin.supports_video_wallpaper)
 
         with mock.patch("mpvpaper_engine.system_integration.is_plasma_plugin_installed", return_value=False):
@@ -144,24 +172,36 @@ class MultiDesktopEnvironmentTests(unittest.TestCase):
                 environ={"XDG_CURRENT_DESKTOP": "KDE", "XDG_SESSION_TYPE": "wayland"},
                 which=lambda c: f"/usr/bin/{c}" if c == "mpvpaper" else None,
             )
-        self.assertEqual(kde_wl_fallback.video_backend, "mpvpaper")
+        self.assertEqual(kde_wl_fallback.video_backend, "unsupported")
+        self.assertFalse(kde_wl_fallback.supports_video_wallpaper)
         self.assertTrue(kde_wl_fallback.supports_layer_shell)
 
-    def test_install_desktop_integrations_copies_extension_and_plugin(self):
+    def test_install_desktop_integration_installs_engine_extension_with_consent(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+            def runner(command, **_kwargs):
+                state = "State: ENABLED\n" if command[1] == "info" else ""
+                return subprocess.CompletedProcess(command, 0, state, "")
             result = install_desktop_integrations(
-                MODULE_DIR / "integrations",
-                home=home,
-                runner=runner,
+                MODULE_DIR / "integrations", home=home, runner=runner,
                 which=lambda c: "/usr/bin/gnome-extensions" if c == "gnome-extensions" else None,
+                enable=True,
             )
-            self.assertTrue(result["gnome_extension"])
-            self.assertTrue(result["gnome_enabled"])
-            self.assertTrue(result["plasma_plugin"])
-            self.assertTrue((home / ".local/share/gnome-shell/extensions" / GNOME_EXTENSION_UUID / "extension.js").is_file())
-            self.assertTrue((home / ".local/share/plasma/wallpapers" / PLASMA_WALLPAPER_PLUGIN_ID / "contents/ui/main.qml").is_file())
+            installed = home / ".local/share/gnome-shell/extensions" / GNOME_EXTENSION_UUID
+            self.assertTrue((installed / "extension.js").is_file())
+            self.assertTrue(result["enabled"])
+            self.assertFalse(result["requires_shell_reload"])
+
+    def test_existing_user_extension_is_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            installed = home / ".local/share/gnome-shell/extensions" / GNOME_EXTENSION_UUID
+            installed.mkdir(parents=True)
+            (installed / "metadata.json").write_text(json.dumps({"uuid": GNOME_EXTENSION_UUID}))
+            (installed / "extension.js").write_text("user-owned")
+            result = install_desktop_integrations(MODULE_DIR / "integrations", home=home)
+            self.assertTrue(result["installed"])
+            self.assertEqual((installed / "extension.js").read_text(), "user-owned")
 
 
 class MultiDesktopMonitorTests(unittest.TestCase):
@@ -227,6 +267,10 @@ class MultiDesktopMonitorTests(unittest.TestCase):
 
 
 class PlasmaAndPlayerTests(unittest.TestCase):
+    def test_plasma_image_applies_exif_orientation_before_fitting(self):
+        qml = (MODULE_DIR / "integrations/plasma/io.github.kebemouhamet08.mpvpaper/contents/ui/main.qml").read_text()
+        self.assertIn("autoTransform: true", qml)
+
     def test_plasma_controller_builds_safe_script(self):
         calls = []
 
@@ -305,7 +349,7 @@ class PlasmaAndPlayerTests(unittest.TestCase):
                 mgr.start_output("HDMI-1", media, "", backend="x11_mpv", socket_path=sock)
             self.assertIn("x11", calls[-1])
 
-    def test_playback_controller_plasma_and_gnome_branches(self):
+    def test_playback_controller_rejects_non_hyprland_desktops(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             paths = EnginePaths.from_environment({
@@ -322,51 +366,48 @@ class PlasmaAndPlayerTests(unittest.TestCase):
             image = root / "still.png"
             image.write_bytes(b"png")
 
-            plasma = mock.Mock()
             plasma_env = DesktopEnvironmentInfo(
                 desktop="KDE Plasma", session_type="wayland",
                 lock_supported=True, screensaver_supported=True,
                 detected_lock_tool="kscreenlocker", detected_idle_tool=None,
-                details="KDE", compositor="kwin", video_backend="plasma_plugin",
-                supports_video_wallpaper=True, plasma_plugin_installed=True,
+                details="KDE", compositor="kwin", video_backend="unsupported",
+                supports_video_wallpaper=False, plasma_plugin_installed=True,
             )
+            systemd = mock.Mock()
+            monitor_detector = mock.Mock(return_value=[])
             controller = PlaybackController(
-                config, paths, state=state, systemd=mock.Mock(),
+                config, paths, state=state, systemd=systemd,
                 provider_manager=mock.Mock(),
-                monitor_detector=lambda: [MonitorInfo("DP-1", 1920, 1080, 60.0, 0, 0)],
+                monitor_detector=monitor_detector,
                 env_detector=lambda: plasma_env,
-                plasma_controller=plasma,
             )
-            self.assertEqual(controller.play("DP-1", video), "plasma_plugin")
-            plasma.apply.assert_called_once()
-            controller.pause("DP-1")
-            controller.set_volume("DP-1", 55)
-            controller.set_mute("DP-1", False)
-            controller.set_speed("DP-1", 1.5)
-            controller.set_loop("DP-1", False)
-            controller.set_fit("DP-1", "contain")
-            self.assertEqual(controller.get_state("DP-1").volume, 55)
-            controller.stop("DP-1")
-            plasma.stop.assert_called_once_with("DP-1")
+            with self.assertRaisesRegex(PlaybackError, "KDE Plasma n'est pas pris en charge"):
+                controller.play("DP-1", video)
+            monitor_detector.assert_not_called()
+            systemd.stop_output.assert_not_called()
 
-            # GNOME Wayland without enabled extension: image falls back to gsettings, video errors cleanly.
-            gnome_no_ext = DesktopEnvironmentInfo(
+            # GNOME remains explicitly unsupported.
+            gnome = DesktopEnvironmentInfo(
                 desktop="GNOME", session_type="wayland",
                 lock_supported=True, screensaver_supported=True,
                 detected_lock_tool="gsettings", detected_idle_tool="gsettings",
-                details="GNOME", compositor="mutter", video_backend="gnome_wayland",
-                supports_video_wallpaper=True, extension_installed=True, extension_enabled=False,
+                details="GNOME", compositor="mutter", video_backend="unsupported",
+                supports_video_wallpaper=False,
             )
+            gnome_systemd = mock.Mock()
+            monitor_detector = mock.Mock(return_value=[])
             gnome_ctrl = PlaybackController(
-                config, paths, state=state, systemd=mock.Mock(),
+                config, paths, state=state, systemd=gnome_systemd,
                 provider_manager=mock.Mock(),
-                env_detector=lambda: gnome_no_ext,
+                monitor_detector=monitor_detector,
+                env_detector=lambda: gnome,
             )
-            with mock.patch("mpvpaper_engine.system_integration.GnomeAdapter.apply_desktop", return_value={"ok": True}) as mock_gsettings:
-                self.assertEqual(gnome_ctrl.play("DP-1", image), "gnome_gsettings")
-                mock_gsettings.assert_called_once()
-            with self.assertRaisesRegex(PlaybackError, "Extension GNOME Shell"):
-                gnome_ctrl.play("DP-1", video)
+            for output, wallpaper in (("DP-1", image), ("*", video)):
+                with self.assertRaisesRegex(PlaybackError, "GNOME n'est pas pris en charge"):
+                    gnome_ctrl.play(output, wallpaper)
+            monitor_detector.assert_not_called()
+            gnome_systemd.stop_output.assert_not_called()
+            gnome_systemd.start_output.assert_not_called()
 
 
 if __name__ == "__main__":

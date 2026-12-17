@@ -136,6 +136,12 @@ class HudSceneTests(unittest.TestCase):
         base = {"text": "#123456", "muted": "#234567", "accent": "#345678", "lines": "#456789"}
         self.assertEqual(adaptive_palette(base, None)["text"], "#123456")
 
+    def test_small_screen_auto_fits_hud_within_safe_area(self):
+        result = geometry({"enabled": True, "model": "classic", "scale": 1.0}, Rect(0, 0, 400, 300))
+        self.assertTrue(result["limited"])
+        self.assertLessEqual(result["rect"].width, 400)
+        self.assertLessEqual(result["rect"].height, 300)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,12 +15,13 @@ import gi
 gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk
 
 from .cache import CacheManager
 from .gui_backend import GuiBackend
 from .gui_scrolling import allow_page_scroll, scrolled_window
 from .config import HUD_DEFAULTS
+from . import dependency_advisor
 from .hud import HUD_MODELS
 from .hud_scene import draw as draw_hud
 from .hud_positioning import Rect
@@ -256,6 +257,8 @@ class RecommendationCard(Gtk.FlowBoxChild):
         picture = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, can_shrink=True,
                               hexpand=True, vexpand=True,
                               css_classes=["wallpaper-thumbnail"])
+        self.picture = picture
+        self.item = item
         if item.thumbnail.is_file():
             _set_scaled_picture(picture, item.thumbnail, 320, 180)
         frame = Gtk.AspectFrame(ratio=16 / 9, obey_child=False, child=picture,
@@ -326,10 +329,13 @@ class EngineWindow(Adw.ApplicationWindow):
         self.discover_sources = DISCOVER_SOURCES
         self.output_names = ["*"]
         self.set_default_size(1280, 760)
-        self.set_size_request(900, 580)
+        self.set_size_request(560, 440)
         self.add_css_class("engine-window")
+        self._dynamic_theme_provider = None
+        self._dependency_prompt_shown = False
         self.connect("close-request", self._close)
         self._build()
+        self._apply_dynamic_theme_css()
         self.reload(scan=True)
         self.refresh_outputs()
 
@@ -392,8 +398,15 @@ class EngineWindow(Adw.ApplicationWindow):
 
         content_toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
-        self.search = Gtk.SearchEntry(placeholder_text="Rechercher")
-        self.search.set_size_request(340, -1)
+        header.set_show_end_title_buttons(True)
+        self.sidebar_toggle = Gtk.ToggleButton(
+            icon_name="sidebar-show-left-symbolic",
+            active=True,
+            tooltip_text="Afficher ou masquer la navigation",
+        )
+        header.pack_start(self.sidebar_toggle)
+        self.search = Gtk.SearchEntry(placeholder_text="Rechercher", hexpand=True)
+        self.search.set_size_request(180, -1)
         self.search.connect("search-changed", lambda _entry: self.reload(scan=False))
         header.set_title_widget(self.search)
         self.media_filter = Gtk.DropDown.new_from_strings(
@@ -402,26 +415,65 @@ class EngineWindow(Adw.ApplicationWindow):
         self.media_filter.set_tooltip_text("Filtrer les types de fonds et projets")
         self.media_filter.connect("notify::selected", lambda *_args: self.reload(scan=False))
         header.pack_start(self.media_filter)
+        self.inspector_toggle = Gtk.ToggleButton(
+            icon_name="sidebar-show-right-symbolic",
+            active=True,
+            tooltip_text="Afficher ou masquer l’inspecteur",
+        )
+        header.pack_end(self.inspector_toggle)
         refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Actualiser")
         refresh.connect("clicked", lambda _button: self.reload(scan=True))
         header.pack_end(refresh)
         content_toolbar.add_top_bar(header)
+
+        status_strip = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=4, margin_bottom=4)
+        status_strip.add_css_class("engine-status-strip")
+        self.applied_summary = Gtk.Label(
+            label="Actif : aucun fond détecté",
+            xalign=0, ellipsize=3, hexpand=True, css_classes=["caption", "dim-label"],
+        )
+        self.download_summary = Gtk.Label(
+            label=f"Dossier : {Path(self.backend.downloader.library_dir).expanduser()}",
+            xalign=1, ellipsize=3, css_classes=["caption", "dim-label"],
+        )
+        status_strip.append(self.applied_summary)
+        status_strip.append(self.download_summary)
+        content_toolbar.add_top_bar(status_strip)
         content_toolbar.set_content(self.pages)
 
         overlay = Adw.OverlaySplitView()
         overlay.set_content(content_toolbar)
         overlay.set_sidebar(self._inspector())
         overlay.set_sidebar_position(Gtk.PackType.END)
-        overlay.set_min_sidebar_width(300)
+        overlay.set_min_sidebar_width(280)
         overlay.set_max_sidebar_width(390)
         overlay.set_show_sidebar(True)
         self.inspector_split = overlay
+        self.inspector_toggle.bind_property(
+            "active", overlay, "show-sidebar",
+            GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE,
+        )
 
         sidebar_page = Adw.NavigationPage(title="Navigation", child=self._sidebar())
         content_page = Adw.NavigationPage(title="Bibliothèque", child=overlay)
         split = Adw.NavigationSplitView(sidebar=sidebar_page, content=content_page)
-        split.set_min_sidebar_width(190)
+        split.set_min_sidebar_width(185)
         split.set_max_sidebar_width(240)
+        split.set_show_content(True)
+        self.navigation_split = split
+        self.sidebar_toggle.connect(
+            "toggled",
+            lambda btn: split.set_collapsed(not btn.get_active()),
+        )
+
+        bp_inspector = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1120sp"))
+        bp_inspector.add_setter(overlay, "collapsed", True)
+        self.add_breakpoint(bp_inspector)
+
+        bp_nav = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 780sp"))
+        bp_nav.add_setter(split, "collapsed", True)
+        self.add_breakpoint(bp_nav)
+
         self.set_content(split)
 
     def _sidebar(self):
@@ -1060,6 +1112,12 @@ class EngineWindow(Adw.ApplicationWindow):
         self.discover_web.connect("load-failed", self._browser_load_failed)
         self.discover_web.connect("decide-policy", self._browser_decide_policy)
         self.discover_web.connect("notify::uri", self._browser_uri_changed)
+        try:
+            session = self.discover_web.get_network_session()
+            if session is not None:
+                session.connect("download-started", self._on_webkit_download_started)
+        except Exception:
+            pass
         self.web_content = self.discover_web.get_user_content_manager()
         box.append(self.discover_web)
         self.browser_download_progress = Gtk.ProgressBar(
@@ -1156,6 +1214,8 @@ class EngineWindow(Adw.ApplicationWindow):
         self.recommendations_loaded = False
         self.recommendations_loading = False
         self.recommendation_sources = {}
+        self.recommendation_seen = set()
+        self.recommendation_filter = None
         return box
 
     def _browser_load_failed(self, webview, load_event, failing_uri, error):
@@ -1280,6 +1340,24 @@ class EngineWindow(Adw.ApplicationWindow):
         return "/cdn-cgi/challenge-platform" in path or any(token in title for token in markers)
 
     def _browser_decide_policy(self, _webview, decision, decision_type):
+        if decision_type == WebKit.PolicyDecisionType.RESPONSE:
+            response = decision.get_response()
+            uri = response.get_uri() if response is not None else ""
+            mime = (response.get_mime_type() or "").casefold() if response is not None else ""
+            path_lower = urlsplit(uri).path.casefold()
+            downloadable_ext = (
+                ".mp4", ".webm", ".mkv", ".mov", ".m4v", ".avi",
+                ".png", ".jpg", ".jpeg", ".webp", ".avif", ".bmp", ".zip", ".pkg",
+            )
+            if (
+                not decision.is_mime_type_supported()
+                or mime.startswith("video/")
+                or mime in {"application/octet-stream", "application/zip", "application/x-zip-compressed"}
+                or path_lower.endswith(downloadable_ext)
+            ):
+                decision.download()
+                return True
+            return False
         if decision_type not in {
             WebKit.PolicyDecisionType.NEW_WINDOW_ACTION,
             WebKit.PolicyDecisionType.NAVIGATION_ACTION,
@@ -1298,6 +1376,75 @@ class EngineWindow(Adw.ApplicationWindow):
             return True
         decision.ignore()
         return True
+
+    def _on_webkit_download_started(self, _session, download):
+        library_dir = Path(self.backend.downloader.library_dir).expanduser()
+        library_dir.mkdir(parents=True, exist_ok=True)
+        req = download.get_request()
+        source_uri = req.get_uri() if req is not None else ""
+        page_uri = self.discover_web.get_uri() if hasattr(self, "discover_web") else source_uri
+
+        def choose_destination(_dl, suggested_filename):
+            clean = Path(suggested_filename or "wallpaper.mp4").name
+            target = library_dir / clean
+            idx = 2
+            while target.exists():
+                target = library_dir / f"{Path(clean).stem}-{idx}{Path(clean).suffix}"
+                idx += 1
+            download.set_destination(target.as_uri())
+            self._webkit_download_target = target
+            if hasattr(self, "download_summary"):
+                self.download_summary.set_text(f"Téléchargement → {target}")
+            if hasattr(self, "browser_status"):
+                self.browser_status.set_text(f"Téléchargement vers {target}…")
+            if hasattr(self, "browser_download_progress"):
+                self.browser_download_progress.set_text(f"Téléchargement : {target.name}")
+                self.browser_download_progress.set_fraction(0.0)
+                self.browser_download_progress.set_visible(True)
+            return True
+
+        def on_progress(_dl, _pspec):
+            frac = max(0.0, min(1.0, float(download.get_estimated_progress())))
+            if hasattr(self, "browser_download_progress"):
+                self.browser_download_progress.set_fraction(frac)
+                self.browser_download_progress.set_text(f"Téléchargement : {round(frac * 100)} %")
+            if hasattr(self, "download_summary"):
+                target = getattr(self, "_webkit_download_target", library_dir)
+                self.download_summary.set_text(f"Téléchargement ({round(frac * 100)} %) → {target}")
+
+        def on_finished(_dl):
+            target = getattr(self, "_webkit_download_target", None)
+            if hasattr(self, "browser_download_progress"):
+                self.browser_download_progress.set_visible(False)
+            if hasattr(self, "download_summary"):
+                self.download_summary.set_text(f"Dossier : {library_dir}")
+            if target is not None and target.is_file():
+                try:
+                    self.backend.import_discovery_file(
+                        target,
+                        source_url=page_uri or source_uri,
+                        source="discovery",
+                        title=target.stem,
+                    )
+                    self.reload(scan=False)
+                    if hasattr(self, "browser_status"):
+                        self.browser_status.set_text(f"Téléchargé et importé dans {target}")
+                except Exception as err:
+                    if hasattr(self, "browser_status"):
+                        self.browser_status.set_text(f"Enregistré dans {target} ({err})")
+
+        def on_failed(_dl, error):
+            if hasattr(self, "browser_download_progress"):
+                self.browser_download_progress.set_visible(False)
+            if hasattr(self, "download_summary"):
+                self.download_summary.set_text(f"Dossier : {library_dir}")
+            if hasattr(self, "browser_status"):
+                self.browser_status.set_text(f"Échec du téléchargement : {error.message}")
+
+        download.connect("decide-destination", choose_destination)
+        download.connect("notify::estimated-progress", on_progress)
+        download.connect("finished", on_finished)
+        download.connect("failed", on_failed)
 
     def _compile_adblock_filter(self):
         rules = [{
@@ -1578,6 +1725,10 @@ class EngineWindow(Adw.ApplicationWindow):
         self._download_cancel_callback = None
         self._download_is_determinate = False
         self._download_progress_last = (0, time.monotonic())
+        if hasattr(self, "download_summary"):
+            self.download_summary.set_text(
+                f"Téléchargement en cours → {Path(self.backend.downloader.library_dir).expanduser()}"
+            )
         for progress in self.download_progress_bars:
             progress.set_text("Préparation de la source…")
             progress.set_fraction(0)
@@ -1603,6 +1754,10 @@ class EngineWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_CONTINUE
 
     def _end_download_progress(self):
+        if hasattr(self, "download_summary"):
+            self.download_summary.set_text(
+                f"Dossier : {Path(self.backend.downloader.library_dir).expanduser()}"
+            )
         if self._download_progress_source:
             GLib.source_remove(self._download_progress_source)
             self._download_progress_source = 0
@@ -1863,7 +2018,9 @@ class EngineWindow(Adw.ApplicationWindow):
         self.recommendations_loading = True
         self.suggestion_status.set_text("Analyse locale des suggestions…")
         self.tasks.run(
-            self.backend.recommendation_data,
+            lambda: self.backend.recommendation_data(
+                exclude_uris=self.recommendation_seen
+            ),
             self._recommendations_ready,
             self._recommendations_failed,
         )
@@ -1872,14 +2029,19 @@ class EngineWindow(Adw.ApplicationWindow):
         enabled = [source for source, control in self.recommendation_sources.items()
                    if control.get_active()]
         limit = self.suggestion_count.get_value_as_int()
+        requested_filter = (tuple(sorted(enabled)), limit)
+        if self.recommendation_filter is not None and requested_filter != self.recommendation_filter:
+            self.recommendation_seen.clear()
         self.recommendations_loading = True
-        self.suggestion_status.set_text("Préférences enregistrées…")
+        self.suggestion_status.set_text("Recherche de nouveaux fonds…")
 
         def update():
             self.backend.configure_recommendations(
                 enabled_sources=enabled, limit=limit
             )
-            return self.backend.recommendation_data()
+            return self.backend.recommendation_data(
+                exclude_uris=self.recommendation_seen
+            )
 
         self.tasks.run(update, self._recommendations_ready,
                        self._recommendations_failed)
@@ -1888,6 +2050,9 @@ class EngineWindow(Adw.ApplicationWindow):
         self.recommendations_loading = False
         self.recommendations_loaded = True
         settings = data["settings"]
+        self.recommendation_filter = (
+            tuple(sorted(settings["enabled_sources"])), settings["limit"]
+        )
         self.suggestion_count.set_value(settings["limit"])
         while child := self.source_controls.get_first_child():
             self.source_controls.remove(child)
@@ -1899,15 +2064,35 @@ class EngineWindow(Adw.ApplicationWindow):
             self.recommendation_sources[source] = control
         while child := self.suggestion_flow.get_first_child():
             self.suggestion_flow.remove(child)
+        cards = []
         for item in data["items"]:
-            self.suggestion_flow.append(RecommendationCard(
+            card = RecommendationCard(
                 item, self._open_recommendation, self._recommendation_feedback,
                 self._download_recommendation,
-            ))
+            )
+            self.suggestion_flow.append(card)
+            cards.append(card)
+            self.recommendation_seen.add(item.uri)
+            if not item.thumbnail.is_file():
+                self.tasks.run(
+                    lambda uri=item.uri: self.backend.recommendation_thumbnail(uri),
+                    lambda path, target=card: self._recommendation_thumbnail_ready(target, path),
+                    lambda _error: False,
+                )
         active_count = len(settings["enabled_sources"])
         self.suggestion_status.set_text(
             f"{len(data['items'])} résultats · {active_count} source(s) active(s)"
         )
+        if not data["items"]:
+            self.suggestion_status.set_text(
+                "Tous les fonds de ces sources ont déjà été affichés. Active d’autres sources ou modifie les filtres."
+            )
+        return False
+
+    @staticmethod
+    def _recommendation_thumbnail_ready(card, path):
+        if path and path.is_file():
+            _set_scaled_picture(card.picture, path, 480, 270)
         return False
 
     def _recommendations_failed(self, error):
@@ -1925,7 +2110,9 @@ class EngineWindow(Adw.ApplicationWindow):
 
         def update():
             self.backend.recommendation_feedback(uri, value)
-            return self.backend.recommendation_data()
+            return self.backend.recommendation_data(
+                exclude_uris=self.recommendation_seen
+            )
 
         def ready(data):
             if value > 0:
@@ -2037,7 +2224,7 @@ class EngineWindow(Adw.ApplicationWindow):
         return scrolled_window(child=box)
 
     def _monitors_page(self):
-        box = self._empty_page("Écrans", "Écrans Hyprland détectés, sans polling.")
+        box = self._empty_page("Écrans", "Écrans du bureau actif, sans polling continu.")
         refresh = Gtk.Button(label="Actualiser les écrans", halign=Gtk.Align.START)
         refresh.connect("clicked", lambda _button: self.refresh_outputs())
         box.append(refresh)
@@ -2050,6 +2237,36 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def _settings_page(self):
         box = self._empty_page("Réglages", "Cache, téléchargement, thème, automatisation et options avancées.")
+        box.append(Gtk.Label(label="Intégration GNOME Wayland d’Engine", xalign=0,
+                             css_classes=["title-2"]))
+        self.gnome_integration_status = Gtk.Label(
+            label="Engine utilise MPV avec une extension GNOME dédiée pour placer le rendu derrière le bureau.",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        )
+        box.append(self.gnome_integration_status)
+        gnome_integration = Gtk.Button(
+            label="Installer et activer l’intégration Engine", halign=Gtk.Align.START
+        )
+        gnome_integration.connect("clicked", self._confirm_gnome_integration)
+        try:
+            from .system_integration import detect_environment
+            current_env = detect_environment()
+            on_gnome_wayland = current_env.desktop == "GNOME" and current_env.session_type == "wayland"
+        except Exception:
+            on_gnome_wayland = False
+        gnome_integration.set_sensitive(on_gnome_wayland)
+        if not on_gnome_wayland:
+            self.gnome_integration_status.set_text(
+                "Cette intégration s’installe depuis une session GNOME Wayland active."
+            )
+        box.append(gnome_integration)
+        box.append(Gtk.Separator(margin_top=8, margin_bottom=4))
+        box.append(Gtk.Label(label="Dépendances système", xalign=0,
+                             css_classes=["title-2"]))
+        dependencies = Gtk.Button(label="Vérifier les dépendances manquantes",
+                                  halign=Gtk.Align.START)
+        dependencies.connect("clicked", self._check_dependencies_from_settings)
+        box.append(dependencies)
         box.append(self._hud_settings_section())
         self.cache_label = Gtk.Label(label="Cache : calcul à la demande", xalign=0)
         box.append(self.cache_label)
@@ -2075,6 +2292,56 @@ class EngineWindow(Adw.ApplicationWindow):
         )
         scroll.set_child(box)
         return scroll
+
+    def _confirm_gnome_integration(self, _button=None):
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading="Activer l’intégration Engine dans GNOME ?",
+            body=("Engine installera son extension utilisateur dans ~/.local/share/gnome-shell/extensions "
+                  "et demandera à GNOME de l’activer. Elle place le lecteur MPV Engine dans le fond "
+                  "du Shell. Aucun fichier d’extension existant ne sera remplacé. Cette intégration utilise "
+                  "des API internes de GNOME Shell et peut nécessiter une reconnexion après mise à jour de GNOME."),
+        )
+        dialog.add_response("later", "Plus tard")
+        dialog.add_response("install", "Installer et activer")
+        dialog.set_response_appearance("install", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("later")
+        dialog.set_close_response("later")
+
+        def response(_dialog, choice):
+            if choice != "install":
+                return
+            self.gnome_integration_status.set_text("Installation de l’extension Engine en cours…")
+            from .system_integration import install_desktop_integrations
+            source_root = Path(__file__).resolve().parents[1] / "integrations"
+            self.tasks.run(
+                lambda: install_desktop_integrations(source_root, enable=True),
+                self._gnome_integration_installed,
+                self._gnome_integration_failed,
+            )
+
+        dialog.connect("response", response)
+        dialog.present()
+
+    def _gnome_integration_installed(self, result):
+        if result.get("enabled"):
+            self.gnome_integration_status.set_text(
+                "Extension Engine activée. Actualisez les écrans; une reconnexion GNOME peut être requise."
+            )
+        else:
+            self.gnome_integration_status.set_text(
+                f"Extension copiée dans {result.get('path')}, mais GNOME demande une activation ou une reconnexion."
+            )
+        self.refresh_outputs()
+        return False
+
+    def _gnome_integration_failed(self, error):
+        self.gnome_integration_status.set_text(f"Installation de l’intégration GNOME impossible : {error}")
+        return False
+
+    def _check_dependencies_from_settings(self, _button=None):
+        self._dependency_prompt_shown = False
+        self.check_runtime_dependencies()
 
     def _hud_editor_page(self):
         self.hud_editor_output = Gtk.DropDown.new_from_strings(["Réglages globaux (*)"])
@@ -2623,6 +2890,7 @@ class EngineWindow(Adw.ApplicationWindow):
         import_project.connect("clicked", self._choose_project)
         box.append(import_project)
         self.output = Gtk.DropDown.new_from_strings(["Tous les écrans (*)"])
+        self.output.connect("notify::selected", self._fit_mode_for_output_changed)
         box.append(self._section("Écran", self.output))
         self.output_status = Gtk.Label(label="Détection des écrans…", xalign=0,
                                        wrap=True, css_classes=["dim-label"])
@@ -2635,6 +2903,16 @@ class EngineWindow(Adw.ApplicationWindow):
         targets_box.append(self.target_screensaver)
         targets_box.append(self.target_lockscreen)
         box.append(self._section("Appliquer sur", targets_box))
+        box.append(Gtk.Label(
+            label="Sous GNOME, la veille utilise le délai d’inactivité et l’image fixe de l’écran de verrouillage; GNOME ne propose pas de fond animé distinct pour la veille.",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
+        fit_modes = ["cover", "contain", "stretch"]
+        fit_labels = ["Remplir l’écran (recadrer)", "Afficher l’image entière", "Étendre l’image"]
+        self.fit_mode = Gtk.DropDown.new_from_strings(fit_labels)
+        saved_fit_mode = self.backend.config.selected_profile.get("fit_mode", "cover")
+        self.fit_mode.set_selected(fit_modes.index(saved_fit_mode) if saved_fit_mode in fit_modes else 0)
+        box.append(self._section("Dimensionnement des images et vidéos", self.fit_mode))
         apply_button = Gtk.Button(label="Appliquer le fond",
                                   css_classes=["suggested-action", "pill"])
         self.apply_button = apply_button
@@ -2898,15 +3176,21 @@ class EngineWindow(Adw.ApplicationWindow):
         output = self._output()
         theme = theme_modes[self.theme_mode.get_selected()]
         profile = profiles[self.profile.get_selected()]
+        fit_mode = ("cover", "contain", "stretch")[self.fit_mode.get_selected()]
         self._dispatch(
             lambda: self.backend.apply(
                 item.id, output,
                 theme_mode=theme,
                 performance_profile=profile,
+                fit_mode=fit_mode,
                 apply_targets=apply_targets,
             ),
             "Demande traitée — consultez les résultats par écran",
-            after=getattr(self, "_refresh_decoding_status", None),
+            after=lambda: (
+                getattr(self, "_refresh_decoding_status", lambda: None)(),
+                self._update_applied_summary(item, output),
+                self._apply_dynamic_theme_css(),
+            ),
         )
 
     def _context_menu(self, card, x, y):
@@ -3034,6 +3318,16 @@ class EngineWindow(Adw.ApplicationWindow):
         index = self.output.get_selected()
         return self.output_names[index] if index < len(self.output_names) else "*"
 
+    def _fit_mode_for_output_changed(self, *_args):
+        if not hasattr(self, "fit_mode"):
+            return
+        output = self._output()
+        outputs = self.backend.config.outputs
+        profile = outputs.get(output, {}) if output != "*" else self.backend.config.selected_profile
+        fit_modes = ("cover", "contain", "stretch")
+        mode = profile.get("fit_mode", "cover")
+        self.fit_mode.set_selected(fit_modes.index(mode) if mode in fit_modes else 0)
+
     def refresh_outputs(self):
         self.tasks.run(self.backend.outputs, self._outputs_loaded, self._failed)
 
@@ -3041,14 +3335,49 @@ class EngineWindow(Adw.ApplicationWindow):
         self.output_names = ["*", *(item.name for item in monitors)]
         labels = ["Tous les écrans (*)", *(item.name for item in monitors)]
         self.output.set_model(Gtk.StringList.new(labels))
+        self._update_applied_summary()
         diagnostic = getattr(self.backend, "monitor_error", None)
+        unsupported_desktop = False
+        missing_backend = False
         try:
             from .system_integration import detect_environment
             env_info = detect_environment()
             desktop_label = f"{env_info.desktop} ({env_info.video_backend})"
+            unsupported_desktop = not env_info.supports_video_wallpaper and env_info.compositor != "hyprland"
+            missing_backend = not env_info.supports_video_wallpaper
+            if hasattr(self, "fit_mode"):
+                fit_supported = env_info.video_backend in {
+                    "mpvpaper", "plasma_plugin", "gnome_wayland", "x11_mpv",
+                }
+                self.fit_mode.set_sensitive(fit_supported)
+                if not fit_supported and env_info.video_backend == "walpe":
+                    self.fit_mode.set_tooltip_text(
+                        "WalPE ne permet pas encore de choisir le mode de cadrage depuis Engine."
+                    )
+            if hasattr(self, "gnome_integration_status") and env_info.desktop == "GNOME" and env_info.session_type == "wayland":
+                self.gnome_integration_status.set_text(
+                    "Extension Engine installée et active. Le lecteur MPV et son état restent gérés par Engine."
+                    if env_info.video_backend == "gnome_wayland" else
+                    "Extension Engine active, mais MPV est absent. Installez MPV pour lire les fonds GNOME Wayland."
+                    if env_info.extension_enabled else
+                    "Extension Engine absente ou inactive. Installez-la et activez-la ici pour lire les fonds GNOME Wayland."
+                )
         except Exception:
             desktop_label = "bureau"
-        if diagnostic:
+        if unsupported_desktop:
+            if env_info.desktop == "GNOME" and env_info.session_type == "wayland":
+                status = (
+                    "MPV est requis pour lire les fonds d’écran GNOME Wayland. Installez-le depuis "
+                    "Réglages → Dépendances système."
+                    if env_info.extension_enabled else
+                    "L’intégration native Engine n’est pas active. Ouvrez Réglages → "
+                    "Intégration GNOME Wayland d’Engine pour l’installer et l’activer."
+                )
+            else:
+                status = f"Aucun moteur Engine n’est configuré pour {desktop_label}."
+        elif missing_backend:
+            status = "mpvpaper est requis pour appliquer un fond d’écran sous Hyprland."
+        elif diagnostic:
             status = f"Détection impossible : {diagnostic}"
         elif not monitors:
             status = f"Aucun écran compatible détecté sur {desktop_label}. Vérifiez la session graphique active."
@@ -3219,6 +3548,49 @@ class EngineWindow(Adw.ApplicationWindow):
         self._busy(f"Erreur : {error}")
         return False
 
+    def _apply_dynamic_theme_css(self):
+        palette_file = self.backend.paths.palette_dir / "current.json"
+        if not palette_file.is_file():
+            return
+        try:
+            data = json.loads(palette_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        colors = data.get("colors") if isinstance(data, dict) else None
+        accent = colors[0] if isinstance(colors, list) and colors else None
+        if not isinstance(accent, str) or not accent.startswith("#"):
+            return
+        display = Gdk.Display.get_default()
+        if display is None:
+            return
+        if self._dynamic_theme_provider is None:
+            self._dynamic_theme_provider = Gtk.CssProvider()
+            Gtk.StyleContext.add_provider_for_display(
+                display, self._dynamic_theme_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2
+            )
+        self._dynamic_theme_provider.load_from_string(
+            f"@define-color accent_bg_color {accent}; @define-color accent_color {accent};"
+        )
+
+    def _update_applied_summary(self, item=None, output="*"):
+        if not hasattr(self, "applied_summary"):
+            return
+        try:
+            from .system_integration import detect_environment
+            env_info = detect_environment()
+            env_tag = f"{env_info.desktop} · {env_info.video_backend}"
+        except Exception:
+            env_tag = "bureau"
+        if item is not None:
+            kind_label = {"image": "Image", "video": "Vidéo", "scene": "Scène", "web": "Web"}.get(
+                item.media_type.value, item.media_type.value
+            )
+            self.applied_summary.set_text(
+                f"Actif ({env_tag}) · {kind_label} · {output} : {item.title}"
+            )
+            return
+        self.applied_summary.set_text(f"Bureau ({env_tag}) · prêt")
+
     def _close(self, _window):
         self._library_generation += 1
         self._wallpaper_render_generation += 1
@@ -3245,6 +3617,125 @@ class EngineWindow(Adw.ApplicationWindow):
         self.commands.close()
         self.download_tasks.close()
         self.tasks.close()
+        # Adw.Application can remain registered on the session bus after its
+        # only window closes, so a later launch is sent to an invisible process.
+        # Quit the GUI process after GTK finishes destroying this window; the
+        # wallpaper renderer is managed by the separate user service.
+        application = self.get_application()
+        if application is not None:
+            GLib.idle_add(
+                lambda: (application.quit(), GLib.SOURCE_REMOVE)[1]
+            )
+        return False
+
+    def check_runtime_dependencies(self):
+        """Offer a deliberate Polkit-mediated install for missing runtime packages."""
+        if self._dependency_prompt_shown:
+            return False
+        self._dependency_prompt_shown = True
+        try:
+            diagnostics = dependency_advisor.inspect_dependencies()
+        except Exception as error:
+            self._dependency_prompt_shown = False
+            self.output_status.set_text(f"Vérification des dépendances impossible : {error}")
+            return False
+        required = diagnostics["missing_required"]
+        optional = diagnostics["missing_optional"]
+        if not required and not optional:
+            return False
+
+        all_missing = required + optional
+        lines = [f"• {item['package']} — {item['reason']}" for item in all_missing]
+        body = "Dépendances manquantes :\n" + "\n".join(lines)
+        if diagnostics["installable"]:
+            body += "\n\nL’installation sera demandée via le gestionnaire de paquets du système."
+        else:
+            packages = " ".join(dict.fromkeys(item["package"] for item in all_missing))
+            manager = diagnostics.get("recommended_install_command")
+            if manager == "apt-get":
+                command = f"sudo apt-get install --no-install-recommends -y -- {packages}"
+            elif manager == "dnf":
+                command = f"sudo dnf install -y -- {packages}"
+            elif manager == "pacman":
+                command = f"sudo pacman -S --needed {packages}"
+            else:
+                command = packages
+            body += ("\n\nAucune élévation Polkit utilisable n’a été détectée. "
+                     f"Commande suggérée (à exécuter vous-même) : {command}")
+
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading="Compléter les dépendances de MPVpaper Engine ?",
+            body=body,
+        )
+        if diagnostics["installable"]:
+            if required:
+                dialog.add_response("required", "Installer les requises")
+                dialog.set_response_appearance("required", Adw.ResponseAppearance.SUGGESTED)
+            dialog.add_response("all", "Tout installer" if required else "Installer")
+        dialog.add_response("later", "Plus tard")
+        dialog.set_default_response("later")
+        dialog.set_close_response("later")
+
+        def response(_dialog, choice):
+            if choice not in {"required", "all"}:
+                if required:
+                    self.output_status.set_text(
+                        "Dépendances requises manquantes — choisissez l’installation pour activer les fonctions concernées."
+                    )
+                return
+            try:
+                command = dependency_advisor.install_command(
+                    diagnostics, include_optional=choice == "all"
+                )
+            except (ValueError, OSError) as error:
+                self.output_status.set_text(f"Installation indisponible : {error}")
+                return
+            if not command:
+                self._dependencies_installed("Aucun paquet à installer.")
+                return
+            self.output_status.set_text(
+                "Installation des dépendances en cours… Confirmez la demande Polkit."
+            )
+            self.tasks.run(
+                lambda: dependency_advisor.run_install(command),
+                self._dependencies_installed,
+                self._dependency_install_failed,
+            )
+
+        dialog.connect("response", response)
+        dialog.present()
+        return False
+
+    def _dependencies_installed(self, _result):
+        self.output_status.set_text("Dépendances installées — actualisation des écrans et runtimes…")
+        GLib.timeout_add(100, self._refresh_after_dependency_install)
+        return False
+
+    def _refresh_after_dependency_install(self):
+        self.refresh_outputs()
+        try:
+            diagnostics = dependency_advisor.inspect_dependencies()
+        except Exception as error:
+            self.output_status.set_text(f"Nouvelle vérification impossible : {error}")
+            return False
+        missing = diagnostics["missing_required"]
+        if missing:
+            packages = ", ".join(dict.fromkeys(item["package"] for item in missing))
+            self.output_status.set_text(f"Certaines dépendances requises restent absentes : {packages}")
+        else:
+            optional = diagnostics["missing_optional"]
+            if optional:
+                packages = ", ".join(dict.fromkeys(item["package"] for item in optional))
+                self.output_status.set_text(
+                    f"Dépendances requises disponibles. Options facultatives absentes : {packages}"
+                )
+            else:
+                self.output_status.set_text("Dépendances requises disponibles.")
+        return False
+
+    def _dependency_install_failed(self, error):
+        self.output_status.set_text(f"Installation refusée ou échouée : {error}")
         return False
 
 
@@ -3254,11 +3745,19 @@ class EngineApplication(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
+        display = Gdk.Display.get_default()
+        if display is not None:
+            icon_theme = Gtk.IconTheme.get_for_display(display)
+            for icon_dir in (
+                Path.home() / ".local/share/icons",
+                Path(__file__).resolve().parents[1] / "icons",
+            ):
+                if icon_dir.is_dir():
+                    icon_theme.add_search_path(str(icon_dir))
         Gtk.Window.set_default_icon_name("mpvpaper-engine")
-        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.DEFAULT)
         provider = Gtk.CssProvider()
         provider.load_from_string(STYLE)
-        display = Gdk.Display.get_default()
         if display is not None:
             Gtk.StyleContext.add_provider_for_display(
                 display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
@@ -3267,6 +3766,7 @@ class EngineApplication(Adw.Application):
     def do_activate(self):
         window = self.props.active_window or EngineWindow(self)
         window.present()
+        GLib.idle_add(window.check_runtime_dependencies)
 
 
 def main() -> int:

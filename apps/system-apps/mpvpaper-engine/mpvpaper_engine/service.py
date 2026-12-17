@@ -29,7 +29,7 @@ from .playlists import PlaylistManager
 from .recommendations import RecommendationEngine
 
 
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.0.0-alpha"
 LOGGER = logging.getLogger(__name__)
 
 
@@ -175,7 +175,7 @@ class EngineService:
         settings = params["settings"]
         if output == "*" or not isinstance(settings, dict) or not settings:
             raise RPCError("invalid_params", "Concrete output and settings required")
-        allowed = {"volume", "muted", "speed", "loop", "performance_profile"}
+        allowed = {"volume", "muted", "speed", "loop", "performance_profile", "fit_mode"}
         if set(settings) - allowed:
             raise RPCError("invalid_params", "Unknown playback setting")
         for key, value in settings.items():
@@ -183,6 +183,8 @@ class EngineService:
                 valid = type(value) is bool
             elif key == "performance_profile":
                 valid = isinstance(value, str) and value in {"auto", "eco", "balanced", "performance", "ultra", "quality"}
+            elif key == "fit_mode":
+                valid = isinstance(value, str) and value in {"cover", "contain", "stretch"}
             else:
                 low, high = (0, 100) if key == "volume" else (.1, 5)
                 valid = type(value) in {int, float} and math.isfinite(value) and low <= value <= high
@@ -261,6 +263,7 @@ class EngineService:
                 "extension_installed": sys_info.extension_installed,
                 "extension_enabled": sys_info.extension_enabled,
                 "plasma_plugin_installed": sys_info.plasma_plugin_installed,
+                "walpe_installed": sys_info.walpe_installed,
                 "lock_supported": sys_info.lock_supported,
                 "screensaver_supported": sys_info.screensaver_supported,
                 "detected_lock_tool": sys_info.detected_lock_tool,
@@ -606,6 +609,13 @@ class EngineService:
     def _stop(self, params):
         output = self._output(params)
         result = self._invoke(self.runtimes.stop, output)
+        if output != "*" and isinstance(result, dict) and result.get("ok") is False:
+            raise RPCError("unsupported_operation", result.get("error", "Wallpaper runtime refused to stop"))
+        if output == "*" and isinstance(result, dict):
+            errors = [item.get("error") for item in result.values()
+                      if isinstance(item, dict) and item.get("ok") is False]
+            if errors:
+                raise RPCError("unsupported_operation", "; ".join(errors))
         for target in (list(self.state.snapshot().outputs) if output == "*" else [output]):
             if target in self.state.snapshot().outputs:
                 self.state.update_output(target, status=PlaybackStatus.STOPPED)
@@ -643,7 +653,9 @@ class EngineService:
         return {"restarted": True}
 
     def _require_mpv(self, output):
-        if self.config.outputs.get(output, {}).get("runtime") == "linux-wallpaperengine":
+        if self.config.outputs.get(output, {}).get("runtime") in {
+            "linux-wallpaperengine", "walpe", "hanabi", "gnome_static"
+        }:
             raise RPCError("unsupported_operation", "This control is available for MPV media only")
 
     def _seek(self, params):

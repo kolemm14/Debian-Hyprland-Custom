@@ -38,6 +38,7 @@ class PlaybackCallbacks(unittest.TestCase):
             target_lockscreen=Mock(get_active=Mock(return_value=False)),
             theme_mode=Mock(get_selected=Mock(return_value=1)),
             profile=Mock(get_selected=Mock(return_value=0)),
+            fit_mode=Mock(get_selected=Mock(return_value=0)),
             volume=Mock(get_value=Mock(return_value=35.0)),
             mute=Mock(get_active=Mock(return_value=False)),
             speed=Mock(get_selected=Mock(return_value=2)),
@@ -53,6 +54,7 @@ class PlaybackCallbacks(unittest.TestCase):
             42, "DP-1",
             theme_mode="on_apply",
             performance_profile="auto",
+            fit_mode="cover",
             apply_targets=("desktop", "screensaver"),
         )
 

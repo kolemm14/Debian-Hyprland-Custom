@@ -119,12 +119,15 @@ class _MediaLinks(HTMLParser):
             candidates.append(values.get("href", ""))
         elif tag == "meta":
             key = (values.get("property") or values.get("name") or "").casefold()
-            if key in {"og:image", "og:image:url", "twitter:image", "twitter:image:src"}:
+            if key in {
+                "og:video", "og:video:url", "og:video:secure_url", "twitter:player:stream",
+                "og:image", "og:image:url", "twitter:image", "twitter:image:src",
+            }:
                 candidates.append(values.get("content", ""))
                 preferred = True
         elif tag == "link":
             rel = {item.casefold() for item in (values.get("rel") or "").split()}
-            if "preload" in rel and (values.get("as") or "").casefold() == "image":
+            if "preload" in rel and (values.get("as") or "").casefold() in {"image", "video"}:
                 candidates.append(values.get("href", ""))
                 preferred = True
         elif tag in {"img", "source", "video"}:
@@ -133,6 +136,8 @@ class _MediaLinks(HTMLParser):
                 value.strip().split(" ", 1)[0]
                 for value in values.get("srcset", "").split(",") if value.strip()
             )
+            if tag in {"source", "video"}:
+                preferred = True
         for value in candidates:
             if not isinstance(value, str) or not value:
                 continue
@@ -343,7 +348,12 @@ class DiscoveryDownloader:
                 return uri, None, None
             parser = _MediaLinks()
             parser.feed(contents.decode("utf-8", "replace"))
-            candidates = parser.preferred_links or parser.links
+            all_links = parser.preferred_links + parser.links
+            video_links = [
+                link for link in all_links
+                if Path(urlparse(link).path).suffix.casefold() in VIDEO_EXTENSIONS
+            ]
+            candidates = video_links or parser.preferred_links or parser.links
             links = {urljoin(uri, link) for link in candidates}
             media_uri = (
                 max(links, key=lambda link: self._link_rank(link, target_height))
@@ -364,7 +374,7 @@ class DiscoveryDownloader:
                 break
         within_target = resolution <= target_height
         is_video = Path(urlparse(uri).path).suffix.casefold() in VIDEO_EXTENSIONS
-        return within_target, resolution if within_target else -resolution, is_video
+        return is_video, within_target, resolution if within_target else -resolution
 
     def _direct(self, uri: str, title: str, suffix: str,
                 library_dir: Path | None = None,

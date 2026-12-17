@@ -12,6 +12,7 @@ from mpvpaper_engine.config import EngineConfig, load_config, save_config
 from mpvpaper_engine.paths import EnginePaths
 from mpvpaper_engine.runtimes.runtime_manager import RuntimeManager
 from mpvpaper_engine.systemd import runtime_description
+from mpvpaper_engine.system_integration import DesktopEnvironmentInfo
 from mpvpaper_engine.library import Library, SCHEMA
 
 
@@ -54,6 +55,19 @@ class RuntimeSessionTests(unittest.TestCase):
         self.lwe.command.side_effect = lambda output, project, fps: [str(project.path)]
         self.lwe.start_command.side_effect = lambda output, command: self.systemd.launch(output, command[-1], 'linux-wallpaperengine')
         self.manager = self.new_manager()
+        environment = DesktopEnvironmentInfo(
+            desktop='Hyprland', session_type='wayland',
+            lock_supported=True, screensaver_supported=True,
+            detected_lock_tool='hyprlock', detected_idle_tool='hypridle',
+            details='Hyprland test environment', compositor='hyprland',
+            video_backend='mpvpaper', supports_video_wallpaper=True,
+        )
+        environment_patch = patch(
+            'mpvpaper_engine.system_integration.detect_environment',
+            return_value=environment,
+        )
+        environment_patch.start()
+        self.addCleanup(environment_patch.stop)
         patcher=patch('shutil.which', side_effect=lambda name: name);patcher.start();self.addCleanup(patcher.stop)
 
     def new_manager(self):
@@ -85,6 +99,48 @@ class RuntimeSessionTests(unittest.TestCase):
         self.assertEqual(self.manager.status('HDMI-A-1')['exit_code'],2)
         self.manager.stop('HDMI-A-1');self.manager.stop('HDMI-A-1')
         self.assertEqual(self.systemd.unit_status('eDP-1'),'active')
+
+    def test_walpe_scene_route_confirms_status_and_refuses_unsafe_stop(self):
+        walpe = Mock()
+        walpe.capabilities.return_value = {'available': True, 'missing': []}
+        walpe.apply.return_value = {'ok': True, 'runtime': 'walpe'}
+        walpe.status.return_value = {'monitors': [{'name': 'eDP-1',
+            'current': str(self.scene), 'loading': False, 'load_error': None}]}
+        walpe._monitor.return_value = {'name': 'eDP-1', 'current': str(self.scene),
+                                       'loading': False, 'load_error': None}
+        environment = DesktopEnvironmentInfo(
+            desktop='KDE Plasma', session_type='wayland',
+            lock_supported=True, screensaver_supported=True,
+            detected_lock_tool='kscreenlocker', detected_idle_tool=None,
+            details='Plasma', compositor='kwin', video_backend='walpe',
+            supports_video_wallpaper=True, walpe_installed=True,
+        )
+        with patch('mpvpaper_engine.system_integration.detect_environment', return_value=environment):
+            manager = RuntimeManager(mpv=self.mpv, lwe=self.lwe, walpe=walpe,
+                systemd=self.systemd, config=self.config, paths=self.paths,
+                monitor_detector=lambda: [SimpleNamespace(name=n) for n in self.connected])
+            self.assertEqual(manager.apply('eDP-1', self.scene), 'walpe')
+            walpe.apply.assert_called_once_with('eDP-1', self.scene)
+            self.assertEqual(manager.status('eDP-1')['state'], 'active')
+            stopped = manager.stop('eDP-1')
+            self.assertFalse(stopped['ok'])
+            self.assertEqual(self.systemd.unit_status('HDMI-A-1'), 'inactive')
+
+    def test_gnome_wayland_routes_media_to_engine_player_when_shell_bridge_is_enabled(self):
+        environment = DesktopEnvironmentInfo(
+            desktop='GNOME', session_type='wayland',
+            lock_supported=True, screensaver_supported=True,
+            detected_lock_tool='gsettings', detected_idle_tool='gsettings',
+            details='GNOME', compositor='mutter', video_backend='gnome_wayland',
+            supports_video_wallpaper=True, extension_installed=True,
+            extension_enabled=True,
+        )
+        with patch('mpvpaper_engine.system_integration.detect_environment', return_value=environment):
+            manager = self.new_manager()
+            strategy = manager.apply('eDP-1', self.video)
+            self.assertEqual(strategy, 'systemd')
+            self.assertEqual(self.mpv.start.call_args.args[0], 'eDP-1')
+            self.assertEqual(manager.status('eDP-1')['runtime'], 'gnome_wayland')
 
     def test_restore_intentions_without_process_identifiers(self):
         self.manager.apply('eDP-1',self.video);self.manager.apply('HDMI-A-1',self.scene)
@@ -177,7 +233,13 @@ class RuntimeSessionTests(unittest.TestCase):
         self.config.mode=OutputMode.SAME
         self.config.outputs={'*':{'wallpaper':str(self.video)},'HDMI-A-1':{'wallpaper':str(self.scene)}}
         with patch("mpvpaper_engine.system_integration.detect_environment",
-                   return_value=SimpleNamespace(video_backend="mpvpaper")):
+                   return_value=DesktopEnvironmentInfo(
+                       desktop="Hyprland", session_type="wayland",
+                       lock_supported=True, screensaver_supported=True,
+                       detected_lock_tool="hyprlock", detected_idle_tool="hypridle",
+                       details="Hyprland test environment", compositor="hyprland",
+                       video_backend="mpvpaper", supports_video_wallpaper=True,
+                   )):
             self.manager.reconcile()
         self.assertEqual(self.manager.status('HDMI-A-1')['runtime'],'mpvpaper')
         self.lwe.start_command.assert_not_called()

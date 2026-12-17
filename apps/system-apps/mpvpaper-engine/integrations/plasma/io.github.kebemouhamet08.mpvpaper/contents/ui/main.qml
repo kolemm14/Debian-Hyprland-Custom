@@ -83,6 +83,7 @@ WallpaperItem {
         anchors.fill: parent
         asynchronous: true
         smooth: true
+        autoTransform: true
         fillMode: root.imageFillMode()
         source: root.isImage
             ? root.mediaUrl(root.mediaPath)

@@ -46,14 +46,20 @@ def logical_screen(monitor):
 def geometry(data, screen, panels=()):
     settings = settings_from_config(data)
     base_width, base_height = MODEL_SIZE[settings.model]
-    width, height = base_width * settings.scale, base_height * settings.scale
+    requested_width, requested_height = base_width * settings.scale, base_height * settings.scale
     ax, ay = ANCHORS[settings.anchor]
     area = (safe_area(screen, list(panels), settings.safe_margin)
             if settings.avoid_layers else screen)
+    limited = requested_width > area.width or requested_height > area.height
+    if limited and area.width > 0 and area.height > 0 and requested_width > 0 and requested_height > 0:
+        fit_scale = min(area.width / requested_width, area.height / requested_height)
+        width = requested_width * fit_scale
+        height = requested_height * fit_scale
+    else:
+        width, height = requested_width, requested_height
     x = screen.x + settings.x * screen.width - ax * width
     y = screen.y + settings.y * screen.height - ay * height
     requested = (x, y)
-    # Keep requested scale intact even when the widget exceeds the available area.
     if settings.avoid_layers:
         x = max(area.x, min(x, area.right - width))
         y = max(area.y, min(y, area.bottom - height))
@@ -77,7 +83,7 @@ def geometry(data, screen, panels=()):
                      "y": (y + ay * height - screen.y) / screen.height},
         "collision": settings.avoid_layers and requested != (x, y),
         "snapped": snapped,
-        "limited": width > area.width or height > area.height,
+        "limited": limited,
     }
 
 

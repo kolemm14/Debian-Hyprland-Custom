@@ -322,6 +322,22 @@ class DiscoveryDownloadTests(unittest.TestCase):
             self.assertEqual(result.source, "quality")
             self.assertFalse(video.exists())
 
+    def test_page_media_prefers_video_over_og_image_with_higher_resolution_token(self):
+        html = (
+            '<html><head>'
+            '<meta property="og:image" content="https://cdn.example/preview-1080.jpg">'
+            '</head><body>'
+            '<video><source src="https://cdn.example/live.mp4"></video>'
+            '</body></html>'
+        ).encode("utf-8")
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = html
+        with tempfile.TemporaryDirectory() as directory:
+            downloader = DiscoveryDownloader(Path(directory))
+            with mock.patch("mpvpaper_engine.discovery_download.urlopen", return_value=response):
+                resolved = downloader._page_media("https://site.example/wall/1", 1080)
+        self.assertEqual(resolved, "https://cdn.example/live.mp4")
+
 
 if __name__ == "__main__":
     unittest.main()

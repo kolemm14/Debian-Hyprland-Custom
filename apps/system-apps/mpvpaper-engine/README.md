@@ -2,6 +2,16 @@
 
 MPVpaper Engine est une application de bureau Linux (GTK4 + Libadwaita) pour gérer une bibliothèque locale de fonds vidéo et images, les appliquer par écran via `mpvpaper`/MPV et contrôler la lecture de manière fiable.
 
+## Version et compatibilité
+
+Cette release est `1.1.0`. Hyprland Wayland reste l'environnement de référence avec validation manuelle d'images et vidéos ([rapport runtime](./docs/runtime_validation.json), [validation Hyprland](./docs/steam_workshop_validation.md)). GNOME Wayland/X11, Plasma et X11 générique disposent de chemins de lecture dédiés; les tests automatisés et les essais sur la machine de développement ne remplacent pas une validation visuelle sur chaque version de bureau, GPU et écran.
+
+**GNOME Wayland utilise le lecteur MPV natif d’Engine et son extension Shell dédiée.** MPV applique les profils Engine de décodage matériel et de performance. L’extension place la fenêtre MPV Engine derrière les fenêtres GNOME, par écran. Elle doit être installée et activée depuis Réglages → Intégration GNOME Wayland d’Engine. Engine demande confirmation avant l’installation, copie dans l’espace utilisateur sans remplacer une extension existante, puis utilise `gnome-extensions` pour l’activer. Cette intégration utilise des API internes GNOME Shell et peut nécessiter une reconnexion après une mise à jour majeure de GNOME. GNOME X11 utilise également le lecteur MPV dédié. Plasma utilise le plugin Engine lorsqu'il est présent; sinon WalPE lorsqu'il est installé, et MPV sur Plasma X11 comme repli. WalPE ne permet pas l'arrêt individuel d'une sortie via sa CLI, donc l'arrêt d'un seul écran est refusé pour ce runtime afin de préserver les autres. Sway/Niri et les autres Wayland ne sont pas déclarés compatibles sans moteur WalPE présent et sorties confirmées.
+
+Pour la lecture sur la cible Hyprland, `mpvpaper`, `hyprctl`, `systemd --user`/`systemd-run` et `ffmpeg` sont nécessaires. `ffmpegthumbnailer` améliore les miniatures mais reste facultatif. `./install-mpvpaper-engine.sh check` vérifie les dépendances communes et signale `mpvpaper`/`hyprctl` manquants lorsqu'une session Hyprland est détectée. GTK4 et Libadwaita sont requis pour l'interface; WebKitGTK et le HUD restent facultatifs.
+
+Au lancement, l’application vérifie aussi les dépendances runtime manquantes et permet d’installer les requises ou toutes les options détectées. L’installation graphique passe par Polkit (`pkexec`) sur les distributions APT, DNF et Pacman reconnues; aucune installation n’est lancée sans votre choix et l’autorisation du système. Si Polkit n’est pas disponible, l’application affiche une commande à lancer manuellement. Le diagnostic peut être relancé depuis **Réglages → Dépendances système**.
+
 ## Télécharger et installer
 
 La release autonome de MPVpaper Engine est déclenchée par un tag `mpvpaper-engine-v*`, indépendamment de la release de l’installateur Debian (`v*`). GitHub fournit automatiquement les archives source ZIP et tar.gz. Téléchargez les sources de l’application avec un clone partiel du dépôt :
@@ -29,7 +39,12 @@ L’installateur place Engine dans `~/.local/lib/mpvpaper-engine`, crée les com
 ./install-mpvpaper-engine.sh restore
 ```
 
-Gardez le clone partiel pour les mises à jour et la restauration. Il contient `update.sh` et les règles de propriété nécessaires à ces opérations.
+Gardez le clone partiel pour les mises à jour et la restauration. Il contient `update.sh` et les règles de propriété nécessaires à ces opérations. Avant une mise à jour, examinez les changements prévus puis appliquez-les :
+
+```bash
+./update.sh --dry-run
+./update.sh
+```
 
 ## Propriétés, sauvegarde et restauration
 
@@ -62,6 +77,8 @@ Depuis la racine du dépôt :
 ```bash
 python3 -m compileall -q apps/system-apps/mpvpaper-engine/mpvpaper_engine
 python3 -m unittest discover -s apps/system-apps/mpvpaper-engine/tests
+python3 -m unittest discover -s tests -p test_mpvpaper_lifecycle.py
+python3 -m unittest discover -s tests -p test_update_system.py
 ```
 
 ## Arborescence

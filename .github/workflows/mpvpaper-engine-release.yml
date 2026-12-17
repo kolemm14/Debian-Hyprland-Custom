@@ -20,9 +20,4 @@ jobs:
         with:
           name: MPVpaper Engine ${{ env.VERSION }}
           generate_release_notes: false
-          body: |
-            First stable release of MPVpaper Engine.
-
-            GitHub automatically provides the source archives in ZIP and tar.gz formats.
-            See `apps/system-apps/mpvpaper-engine/README.md` in the source archive for installation,
-            dependencies, development, and usage.
+          body_path: apps/system-apps/mpvpaper-engine/RELEASE_NOTES.md

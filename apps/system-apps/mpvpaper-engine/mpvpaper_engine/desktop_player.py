@@ -1,9 +1,8 @@
 """Cross-desktop background media player with MPV-compatible UNIX IPC.
 
 Supports:
-- ``gnome-wayland``: GTK4 borderless surface + GStreamer (``gtk4paintablesink``)
-  or ``Gtk.MediaFile`` / ``Gtk.Picture`` positioned by the bundled GNOME Shell
-  extension onto ``Main.layoutManager._backgroundGroup``.
+- ``gnome-wayland``: native MPV Wayland window positioned by the bundled GNOME
+  Shell extension onto ``Main.layoutManager._backgroundGroup``.
 - ``x11``: GTK3 ``Gdk.WindowTypeHint.DESKTOP`` window embedding native ``mpv``
   via ``--wid=<xid>`` and native ``--input-ipc-server``.
 """
@@ -333,7 +332,10 @@ class GnomeWaylandPlayerBackend:
         ipc_server = MpvIpcShimServer(socket_path, self)
         ipc_server.start()
 
-        app = Gtk.Application(application_id=None, flags=Gio.ApplicationFlags.NON_UNIQUE)
+        app = Gtk.Application(
+            application_id="io.github.kebemouhamet08.MPVpaperEngine",
+            flags=Gio.ApplicationFlags.NON_UNIQUE,
+        )
         self._app = app
 
         def on_activate(gtk_app):
@@ -356,7 +358,7 @@ class GnomeWaylandPlayerBackend:
             self._picture = picture
 
             self._load_media_on_main(self.media_path)
-            win.present()
+            win.set_visible(True)
 
         app.connect("activate", on_activate)
         signal.signal(signal.SIGTERM, lambda *_: GLib.idle_add(self.quit))
@@ -377,7 +379,18 @@ class GnomeWaylandPlayerBackend:
             picture.set_content_fit(Gtk.ContentFit.COVER)
 
     def _teardown_gst(self) -> None:
+        if self._picture is not None:
+            try:
+                self._picture.set_paintable(None)
+            except Exception:
+                pass
         if self._playbin is not None and self._gst is not None:
+            try:
+                bus = self._playbin.get_bus()
+                if bus is not None:
+                    bus.remove_signal_watch()
+            except Exception:
+                pass
             self._playbin.set_state(self._gst.State.NULL)
             self._playbin = None
             self._videobalance = None
@@ -416,6 +429,10 @@ class GnomeWaylandPlayerBackend:
                 playbin.set_property("uri", self.media_path.as_uri())
                 playbin.set_property("mute", bool(self.props.get("muted", True)))
                 playbin.set_property("volume", max(0.0, min(1.0, float(self.props.get("volume", 0)) / 100.0)))
+                try:
+                    playbin.set_property("buffer-size", 8 * 1024 * 1024)
+                except Exception:
+                    pass
 
                 def on_about_to_finish(_elem):
                     if self.props.get("loop", True):
@@ -427,6 +444,12 @@ class GnomeWaylandPlayerBackend:
                 bus.add_signal_watch()
 
                 def on_message(_bus, msg):
+                    if msg.type == Gst.MessageType.ERROR:
+                        err, _debug = msg.parse_error()
+                        print(f"GStreamer playback error: {err}", file=sys.stderr)
+                        self._teardown_gst()
+                        self._start_gtk_media_fallback()
+                        return
                     if msg.type == Gst.MessageType.EOS and self.props.get("loop", True):
                         playbin.seek(
                             float(self.props.get("speed", 1.0)),
@@ -448,6 +471,12 @@ class GnomeWaylandPlayerBackend:
                     self._apply_gst_speed(speed)
                 return
 
+        self._start_gtk_media_fallback()
+
+    def _start_gtk_media_fallback(self) -> None:
+        from gi.repository import Gtk
+        if self._picture is None:
+            return
         media_file = Gtk.MediaFile.new_for_filename(str(self.media_path))
         media_file.set_loop(bool(self.props.get("loop", True)))
         media_file.set_muted(bool(self.props.get("muted", True)))
@@ -543,6 +572,7 @@ class GnomeWaylandPlayerBackend:
                 self._media_file.play()
         return False
 
+
     def _set_volume_main(self, vol: int) -> bool:
         if self._playbin is not None:
             self._playbin.set_property("volume", vol / 100.0)
@@ -590,6 +620,56 @@ class GnomeWaylandPlayerBackend:
         return False
 
 
+def run_gnome_wayland_player(
+    output: str,
+    media_path: Path,
+    socket_path: Path,
+    mpv_options: str,
+    geometry: tuple[int, int, int, int] | None,
+) -> int:
+    """Run native MPV so GNOME uses the same decoder and IPC as other desktops."""
+    mpv_bin = shutil.which("mpv")
+    if not mpv_bin:
+        print("mpv is required for GNOME Wayland background playback", file=sys.stderr)
+        return 1
+
+    title = f"mpvpaper-engine-bg:{output}"
+    if geometry is not None:
+        x, y, width, height = geometry
+        title += f"@{x},{y},{width}x{height}"
+    socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    socket_path.unlink(missing_ok=True)
+    extra_args = [f"--{token}" if not token.startswith("--") else token
+                  for token in shlex.split(mpv_options)]
+    cmd = [
+        mpv_bin, "--no-config", "--no-border", "--force-window=yes",
+        f"--title={title}", f"--input-ipc-server={socket_path}",
+        *extra_args, str(media_path),
+    ]
+    try:
+        proc = subprocess.Popen(cmd)
+    except OSError as error:
+        print(f"Failed to start MPV: {error}", file=sys.stderr)
+        return 1
+
+    def stop_child(*_args):
+        if proc.poll() is None:
+            proc.terminate()
+
+    signal.signal(signal.SIGTERM, stop_child)
+    signal.signal(signal.SIGINT, stop_child)
+    try:
+        return proc.wait()
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="MPVpaper Engine cross-desktop player")
     parser.add_argument("--backend", choices=["gnome-wayland", "x11"], required=True)
@@ -609,8 +689,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.backend == "x11":
         return run_x11_player(args.output, media_path, socket_path, args.mpv_options, geometry)
-    player = GnomeWaylandPlayerBackend(args.output, media_path, args.mpv_options, geometry)
-    return player.build_and_run(socket_path)
+    return run_gnome_wayland_player(args.output, media_path, socket_path, args.mpv_options, geometry)
 
 
 if __name__ == "__main__":

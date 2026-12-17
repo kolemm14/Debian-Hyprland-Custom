@@ -49,11 +49,18 @@ class ServiceTests(unittest.TestCase):
             },
         }), encoding="utf-8")
         self.service = EngineService(self.paths)
+        runtime_backend = mock.patch(
+            "mpvpaper_engine.runtimes.runtime_manager.RuntimeManager._media_backend",
+            return_value=("mpvpaper", True, []),
+        )
+        runtime_backend.start()
+        self.addCleanup(runtime_backend.stop)
         systemd = mock.Mock()
         systemd.unit_status.return_value = "inactive"
         systemd.details.return_value = {"state": "inactive", "description": "", "process": 0}
         self.service.runtimes.systemd = systemd
         self.service.runtimes.lwe.systemd = systemd
+        self.service.runtimes.mpv.start = mock.Mock(return_value="systemd")
         self.service.playback.systemd = systemd
         from mpvpaper_engine.monitors import MonitorInfo
         self.service.runtimes.monitor_detector = lambda: [MonitorInfo("eDP-1")]
@@ -62,7 +69,7 @@ class ServiceTests(unittest.TestCase):
     def test_save_playback_settings_preserves_wallpaper_and_updates_runtime_config(self):
         from mpvpaper_engine.config import load_config
         settings = {"speed": 1.5, "volume": 30, "muted": False,
-                    "loop": False, "performance_profile": "quality"}
+                    "loop": False, "performance_profile": "quality", "fit_mode": "contain"}
         self.service._save_playback_settings({"output": "eDP-1", "settings": settings})
         saved = load_config(self.paths).outputs["eDP-1"]
         self.assertEqual(saved["wallpaper"], "/wallpapers/laptop.mp4")
@@ -74,7 +81,8 @@ class ServiceTests(unittest.TestCase):
         from mpvpaper_engine.ipc import RPCError
         before = self.paths.config_file.read_bytes()
         for settings in ({"speed": float("nan")}, {"speed": 99}, {"muted": "false"},
-                         {"wallpaper": "/other"}, {"performance_profile": "invalid"}):
+                         {"wallpaper": "/other"}, {"performance_profile": "invalid"},
+                         {"fit_mode": "invalid"}):
             with self.assertRaises(RPCError):
                 self.service._save_playback_settings({"output": "eDP-1", "settings": settings})
         self.assertEqual(before, self.paths.config_file.read_bytes())
@@ -171,7 +179,10 @@ class ServiceTests(unittest.TestCase):
 
         self.service.start()
 
-        self.service.playback.play.assert_called_once_with("eDP-1", wallpaper)
+        self.service.playback.play.assert_not_called()
+        self.service.runtimes.mpv.start.assert_called_once()
+        self.assertEqual(self.service.runtimes.mpv.start.call_args.args[0], "eDP-1")
+        self.assertEqual(self.service.runtimes.mpv.start.call_args.args[1].path, wallpaper)
 
     def test_restore_same_does_not_start_stale_individual_wallpapers(self):
         from mpvpaper_engine.models import OutputMode
@@ -185,7 +196,10 @@ class ServiceTests(unittest.TestCase):
         }
         self.service.playback.play = mock.Mock()
         self.service._restore_configured_wallpapers()
-        self.service.playback.play.assert_called_once_with("eDP-1", wallpaper)
+        self.service.playback.play.assert_not_called()
+        self.service.runtimes.mpv.start.assert_called_once()
+        self.assertEqual(self.service.runtimes.mpv.start.call_args.args[0], "eDP-1")
+        self.assertEqual(self.service.runtimes.mpv.start.call_args.args[1].path, wallpaper)
 
     def test_restore_independent_ignores_stale_wildcard(self):
         from mpvpaper_engine.monitors import MonitorInfo
@@ -201,9 +215,15 @@ class ServiceTests(unittest.TestCase):
         }
         self.service.playback.play = mock.Mock()
         self.service._restore_configured_wallpapers()
-        self.assertEqual(self.service.playback.play.call_args_list, [
-            mock.call("DP-1", wallpaper), mock.call("DP-2", wallpaper),
-        ])
+        self.service.playback.play.assert_not_called()
+        self.assertEqual(
+            [call.args[0] for call in self.service.runtimes.mpv.start.call_args_list],
+            ["DP-1", "DP-2"],
+        )
+        self.assertEqual(
+            [call.args[1].path for call in self.service.runtimes.mpv.start.call_args_list],
+            [wallpaper, wallpaper],
+        )
 
     def test_single_instance(self):
         self.service.start()

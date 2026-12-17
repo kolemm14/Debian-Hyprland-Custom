@@ -41,6 +41,25 @@ class RecommendationTests(unittest.TestCase):
         results = self.engine.recommend(limit=4)
         self.assertEqual({item.source for item in results}, {"a", "b", "c"})
 
+    def test_excluded_results_are_not_recommended_again(self):
+        with closing(sqlite3.connect(self.paths.recommendations_db)) as connection:
+            connection.executemany(
+                "INSERT INTO candidates VALUES(?,?,?,?,?,?,?,?,?)",
+                [(f"https://d/{i}", f"Theme {i}", "d", f"theme{i}", 0, 0, 0, 0, 0)
+                 for i in range(4)],
+            )
+            connection.commit()
+        first = self.engine.recommend(limit=4)
+        second = self.engine.recommend(
+            limit=4, exclude_uris={item.uri for item in first}
+        )
+        self.assertEqual(len(first), 4)
+        self.assertEqual(len(second), 4)
+        self.assertFalse({item.uri for item in first} & {item.uri for item in second})
+        self.assertEqual(self.engine.recommend(
+            limit=4, exclude_uris={item.uri for item in first + second}
+        ), [])
+
     def test_count_and_sources_are_configurable_and_persistent(self):
         values = self.engine.configure(enabled_sources=["a", "b"], limit=7)
         self.assertEqual(values["limit"], 7)

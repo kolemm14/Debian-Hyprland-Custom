@@ -104,6 +104,26 @@ class GuiBackendTests(unittest.TestCase):
             saved["outputs"]["DP-1"]["wallpaper"], str(self.wallpaper.path)
         )
         self.assertTrue(saved["outputs"]["DP-1"]["autostart"])
+        self.assertEqual(saved["outputs"]["DP-1"]["fit_mode"], "cover")
+        self.client.request.assert_called_once_with("save_playback_settings", {
+            "output": "DP-1", "settings": {"performance_profile": "balanced", "fit_mode": "cover"},
+        })
+
+    def test_apply_persists_selected_fit_mode(self):
+        self.client.play.return_value = {"strategy": "loadfile"}
+
+        self.backend.apply(self.wallpaper.id, "DP-1", fit_mode="contain")
+
+        self.assertEqual(self.backend.config.outputs["DP-1"]["fit_mode"], "contain")
+        self.client.request.assert_called_once_with("save_playback_settings", {
+            "output": "DP-1", "settings": {"performance_profile": "balanced", "fit_mode": "contain"},
+        })
+
+    def test_apply_rejects_unknown_fit_mode_before_side_effects(self):
+        with self.assertRaisesRegex(ValueError, "dimensionnement"):
+            self.backend.apply(self.wallpaper.id, "DP-1", fit_mode="invalid")
+        self.client.play.assert_not_called()
+        self.client.request.assert_not_called()
 
     def test_theme_sync_failure_does_not_reverse_successful_apply(self):
         self.client.play.return_value = {"strategy": "loadfile"}
@@ -128,7 +148,7 @@ class GuiBackendTests(unittest.TestCase):
 
     def test_apply_without_hyprland_outputs_fails_before_saving(self):
         self.backend.monitor_detector = lambda: []
-        with self.assertRaisesRegex(ValueError, "session Hyprland"):
+        with self.assertRaisesRegex(ValueError, "Hyprland Wayland"):
             self.backend.apply(self.wallpaper.id, "*")
         self.assertFalse(self.paths.config_file.exists())
         self.client.play.assert_not_called()

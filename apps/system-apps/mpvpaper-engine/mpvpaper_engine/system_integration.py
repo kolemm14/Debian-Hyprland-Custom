@@ -1,8 +1,4 @@
-"""Modular Linux system integrations for Lockscreen and Screensaver.
-
-Separates adapters for Hyprland, GNOME, KDE, and provides clean failure
-for unsupported desktop environments without assuming a single implementation.
-"""
+"""Desktop integration detection and adapters for the engine's release targets."""
 
 from __future__ import annotations
 
@@ -43,13 +39,14 @@ def is_gnome_extension_installed(home: Path | None = None) -> bool:
 def is_gnome_extension_enabled(
     runner: Callable = subprocess.run,
     which: Callable[[str], str | None] | None = None,
+    uuid: str = GNOME_EXTENSION_UUID,
 ) -> bool:
     _which = which if which is not None else shutil.which
     gnome_extensions = _which("gnome-extensions")
     if gnome_extensions:
         try:
             res = runner(
-                [gnome_extensions, "info", GNOME_EXTENSION_UUID],
+                [gnome_extensions, "info", uuid],
                 capture_output=True, text=True, timeout=3, check=False,
             )
             if res.returncode != 0:
@@ -74,7 +71,7 @@ def is_gnome_extension_enabled(
                 [gsettings, "get", "org.gnome.shell", "enabled-extensions"],
                 capture_output=True, text=True, timeout=3, check=False,
             )
-            if res.returncode == 0 and GNOME_EXTENSION_UUID in res.stdout:
+            if res.returncode == 0 and uuid in res.stdout:
                 return True
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -100,34 +97,62 @@ def install_desktop_integrations(
     home: Path | None = None,
     runner: Callable = subprocess.run,
     which: Callable[[str], str | None] | None = None,
+    enable: bool = False,
 ) -> dict[str, Any]:
-    """Install bundled GNOME Shell extension and KDE Plasma 6 wallpaper plugin."""
-    root = Path(source_root) if source_root is not None else Path(__file__).resolve().parents[1] / "integrations"
-    _which = which if which is not None else shutil.which
-    summary: dict[str, Any] = {"gnome_extension": False, "gnome_enabled": False, "plasma_plugin": False}
+    """Install Engine's GNOME Shell bridge without overwriting user files."""
+    import json
+    import tempfile
 
-    gnome_src = root / "gnome-shell" / GNOME_EXTENSION_UUID
-    if gnome_src.is_dir():
-        dest = gnome_extension_dir(home)
-        shutil.copytree(gnome_src, dest, dirs_exist_ok=True)
-        summary["gnome_extension"] = True
-        gnome_extensions = _which("gnome-extensions")
-        if gnome_extensions:
-            try:
-                res = runner(
-                    [gnome_extensions, "enable", GNOME_EXTENSION_UUID],
-                    capture_output=True, text=True, timeout=5, check=False,
-                )
-                summary["gnome_enabled"] = res.returncode == 0
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+    source_base = (Path(source_root) if source_root is not None else
+                   Path(__file__).resolve().parents[1] / "integrations")
+    source = source_base / "gnome-shell" / GNOME_EXTENSION_UUID
+    metadata = source / "metadata.json"
+    if not metadata.is_file() or not (source / "extension.js").is_file():
+        raise UnsupportedEnvironmentError(f"Intégration GNOME Engine introuvable : {source}")
+    try:
+        source_metadata = json.loads(metadata.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise UnsupportedEnvironmentError(f"Métadonnées GNOME Engine invalides : {error}") from error
+    if source_metadata.get("uuid") != GNOME_EXTENSION_UUID:
+        raise UnsupportedEnvironmentError("UUID de l’extension GNOME Engine inattendu")
 
-    plasma_src = root / "plasma" / PLASMA_WALLPAPER_PLUGIN_ID
-    if plasma_src.is_dir():
-        dest = plasma_plugin_dir(home)
-        shutil.copytree(plasma_src, dest, dirs_exist_ok=True)
-        summary["plasma_plugin"] = True
-    return summary
+    target = gnome_extension_dir(home)
+    installed = target.is_dir()
+    if installed:
+        try:
+            target_metadata = json.loads((target / "metadata.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise UnsupportedEnvironmentError(
+                f"Le dossier d’extension existant n’est pas modifiable automatiquement : {error}"
+            ) from error
+        if target_metadata.get("uuid") != GNOME_EXTENSION_UUID:
+            raise UnsupportedEnvironmentError("Le dossier cible appartient à une extension différente")
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="mpvpaper-gnome-", dir=target.parent) as staging:
+            staged_extension = Path(staging) / GNOME_EXTENSION_UUID
+            shutil.copytree(source, staged_extension)
+            os.replace(staged_extension, target)
+
+    enabled = is_gnome_extension_enabled(runner=runner, which=which) if installed else False
+    if enable and not enabled:
+        _which = which if which is not None else shutil.which
+        executable = _which("gnome-extensions")
+        if not executable:
+            raise UnsupportedEnvironmentError(
+                "gnome-extensions est absent; l’intégration est copiée mais doit être activée depuis GNOME Extensions."
+            )
+        try:
+            result = runner([executable, "enable", GNOME_EXTENSION_UUID],
+                            capture_output=True, text=True, timeout=10, check=False)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise UnsupportedEnvironmentError(f"Activation de l’extension impossible : {error}") from error
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "échec de gnome-extensions").strip()
+            raise UnsupportedEnvironmentError(f"Activation de l’extension impossible : {detail}")
+        enabled = is_gnome_extension_enabled(runner=runner, which=which)
+    return {"installed": True, "enabled": enabled, "path": str(target),
+            "requires_shell_reload": not enabled}
 
 
 @dataclass(frozen=True)
@@ -140,12 +165,13 @@ class DesktopEnvironmentInfo:
     detected_idle_tool: str | None
     details: str
     compositor: str = "unknown"
-    video_backend: str = "unsupported"  # mpvpaper, plasma_plugin, gnome_wayland, x11_mpv, unsupported
+    video_backend: str = "unsupported"  # mpvpaper, walpe, plasma_plugin, gnome_wayland, x11_mpv, unsupported
     supports_layer_shell: bool = False
     supports_video_wallpaper: bool = False
     extension_installed: bool = False
     extension_enabled: bool = False
     plasma_plugin_installed: bool = False
+    walpe_installed: bool = False
 
 
 def _infer_session_type(env: dict[str, str]) -> str:
@@ -180,6 +206,7 @@ def detect_environment(
     loginctl = _which("loginctl")
     mpvpaper = _which("mpvpaper")
     mpv = _which("mpv")
+    walpe_available = bool(_which("walpe-ctl") and _which("walpe-daemon"))
     qdbus = _which("qdbus6") or _which("qdbus")
 
     is_hyprland = any("hyprland" in d for d in desktops) or bool(env.get("HYPRLAND_INSTANCE_SIGNATURE"))
@@ -206,6 +233,7 @@ def detect_environment(
             video_backend="mpvpaper" if mpvpaper else "unsupported",
             supports_layer_shell=True,
             supports_video_wallpaper=bool(mpvpaper),
+            walpe_installed=walpe_available,
         )
 
     if matched_wlroots:
@@ -219,20 +247,17 @@ def detect_environment(
             detected_idle_tool="swayidle" if _which("swayidle") else None,
             details=f"{matched_wlroots.capitalize()} wlroots compositor (wlr-layer-shell)",
             compositor=matched_wlroots,
-            video_backend="mpvpaper" if mpvpaper else "unsupported",
+            video_backend="walpe" if walpe_available else "unsupported",
             supports_layer_shell=True,
-            supports_video_wallpaper=bool(mpvpaper),
+            supports_video_wallpaper=walpe_available,
+            walpe_installed=walpe_available,
         )
 
     if is_gnome:
         ext_installed = is_gnome_extension_installed(home)
         ext_enabled = is_gnome_extension_enabled(runner=runner, which=_which) if ext_installed else False
-        if session_type == "x11":
-            backend = "x11_mpv" if mpv else "unsupported"
-            supports_video = bool(mpv)
-        else:
-            backend = "gnome_wayland"
-            supports_video = True
+        backend = ("gnome_wayland" if session_type == "wayland" and ext_enabled and mpv else
+                   "x11_mpv" if session_type == "x11" and mpv else "unsupported")
         return DesktopEnvironmentInfo(
             desktop="GNOME",
             session_type=session_type,
@@ -244,9 +269,10 @@ def detect_environment(
             compositor="mutter",
             video_backend=backend,
             supports_layer_shell=False,
-            supports_video_wallpaper=supports_video,
+            supports_video_wallpaper=backend != "unsupported",
             extension_installed=ext_installed,
             extension_enabled=ext_enabled,
+            walpe_installed=walpe_available,
         )
 
     if is_kde:
@@ -254,16 +280,12 @@ def detect_environment(
         layer_shell = session_type == "wayland"
         if plugin_installed and qdbus:
             backend = "plasma_plugin"
-            supports_video = True
-        elif layer_shell and mpvpaper:
-            backend = "mpvpaper"
-            supports_video = True
+        elif walpe_available:
+            backend = "walpe"
         elif session_type == "x11" and mpv:
             backend = "x11_mpv"
-            supports_video = True
         else:
             backend = "unsupported"
-            supports_video = False
         return DesktopEnvironmentInfo(
             desktop="KDE Plasma",
             session_type=session_type,
@@ -275,20 +297,15 @@ def detect_environment(
             compositor="kwin",
             video_backend=backend,
             supports_layer_shell=layer_shell,
-            supports_video_wallpaper=supports_video,
+            supports_video_wallpaper=backend != "unsupported",
             plasma_plugin_installed=plugin_installed,
+            walpe_installed=walpe_available,
         )
 
     # Fallback / other
     generic_lock = swaylock or hyprlock or loginctl
-    if session_type == "x11" and mpv:
-        backend = "x11_mpv"
-        compositor = "x11"
-        supports_video = True
-    else:
-        backend = "unsupported"
-        compositor = "unknown"
-        supports_video = False
+    compositor = "x11" if session_type == "x11" else "unknown"
+    backend = "walpe" if walpe_available else ("x11_mpv" if session_type == "x11" and mpv else "unsupported")
     return DesktopEnvironmentInfo(
         desktop=xdg_desktop or "Generic Linux",
         session_type=session_type,
@@ -300,7 +317,8 @@ def detect_environment(
         compositor=compositor,
         video_backend=backend,
         supports_layer_shell=False,
-        supports_video_wallpaper=supports_video,
+        supports_video_wallpaper=backend != "unsupported",
+        walpe_installed=walpe_available,
     )
 
 
@@ -366,12 +384,78 @@ input-field {{
         if not entry_file.exists():
             entry_file.write_text(f"source = {included_file}\n", encoding="utf-8")
 
+    @staticmethod
+    def _set_lock_background(config: str, wallpaper: Path) -> str:
+        """Update the first hyprlock background while preserving its styling."""
+        lines = config.splitlines()
+        depth = 0
+        in_background = False
+        start = None
+        close = None
+        for index, line in enumerate(lines):
+            content = line.split("#", 1)[0]
+            if not in_background and content.lstrip().startswith("background") and "{" in content:
+                in_background = True
+                start = index
+            if in_background:
+                depth += content.count("{") - content.count("}")
+                if depth == 0:
+                    close = index
+                    break
+        path_line = f"    path = {wallpaper.resolve()}"
+        if close is None:
+            if lines and lines[-1].strip():
+                lines.append("")
+            lines.extend(("background {", "    monitor =", path_line, "}"))
+        else:
+            for index in range(start + 1, close):
+                if lines[index].lstrip().startswith("path") and "=" in lines[index]:
+                    indent = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
+                    lines[index] = f"{indent}path = {wallpaper.resolve()}"
+                    break
+            else:
+                lines.insert(close, path_line)
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _set_lock_timeout(config: str, seconds: int) -> str:
+        """Set the existing listener that locks the session, leaving other timers intact."""
+        lines = config.splitlines()
+        blocks = []
+        depth = 0
+        start = None
+        for index, line in enumerate(lines):
+            content = line.split("#", 1)[0]
+            if start is None and content.lstrip().startswith("listener") and "{" in content:
+                start, depth = index, 0
+            if start is not None:
+                depth += content.count("{") - content.count("}")
+                if depth == 0:
+                    blocks.append((start, index))
+                    start = None
+        for begin, end in blocks:
+            if any("loginctl lock-session" in line and line.split("#", 1)[0].lstrip().startswith("on-timeout")
+                   for line in lines[begin:end + 1]):
+                for index in range(begin + 1, end):
+                    if lines[index].split("#", 1)[0].lstrip().startswith("timeout"):
+                        indent = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
+                        lines[index] = f"{indent}timeout = {seconds}"
+                        return "\n".join(lines) + "\n"
+                lines.insert(end, f"    timeout = {seconds}")
+                return "\n".join(lines) + "\n"
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.extend(("listener {", f"    timeout = {seconds}", "    on-timeout = loginctl lock-session", "}"))
+        return "\n".join(lines) + "\n"
+
     def apply_lockscreen(self, wallpaper_path: str, preview_only: bool = False) -> dict[str, Any]:
         target = Path(wallpaper_path)
         if not target.exists():
             raise FileNotFoundError(f"Fichier de fond introuvable : {wallpaper_path}")
 
-        rendered_config = self._render_hyprlock_config(target)
+        lock_config = self.config_dir / "hyprlock.conf"
+        existing_config = lock_config.read_text(encoding="utf-8") if lock_config.exists() else ""
+        rendered_config = self._set_lock_background(existing_config, target)
         if preview_only:
             return {
                 "ok": True,
@@ -381,16 +465,14 @@ input-field {{
                 "generated_config": rendered_config,
             }
 
-        target_file = self.config_dir / "hyprlock-mpvpaper.conf"
-        target_file.parent.mkdir(parents=True, exist_ok=True)
-        target_file.write_text(rendered_config, encoding="utf-8")
-        self._ensure_source_entry("hyprlock.conf", target_file)
+        lock_config.parent.mkdir(parents=True, exist_ok=True)
+        lock_config.write_text(rendered_config, encoding="utf-8")
 
         return {
             "ok": True,
             "preview_only": False,
             "adapter": "Hyprland",
-            "configured_file": str(target_file),
+            "configured_file": str(lock_config),
             "target_wallpaper": str(target.resolve()),
         }
 
@@ -398,24 +480,6 @@ input-field {{
         if idle_delay_seconds <= 0:
             raise ValueError("Le délai d'inactivité doit être positif.")
 
-        screensaver_lock_file = self.config_dir / "hyprlock-screensaver-mpvpaper.conf"
-        lock_cmd = (
-            f"pidof hyprlock || hyprlock -c {screensaver_lock_file}"
-            if wallpaper_path
-            else "pidof hyprlock || hyprlock"
-        )
-        rendered_config = f"""# Configuration hypridle générée par MPVpaper Hub
-general {{
-    lock_cmd = {lock_cmd}
-    before_sleep_cmd = loginctl lock-session
-}}
-
-listener {{
-    timeout = {idle_delay_seconds}
-    on-timeout = hyprctl dispatch dpms off
-    on-resume = hyprctl dispatch dpms on
-}}
-"""
         if preview_only:
             return {
                 "ok": True,
@@ -423,26 +487,34 @@ listener {{
                 "adapter": "Hyprland",
                 "idle_delay_seconds": idle_delay_seconds,
                 "wallpaper": wallpaper_path,
-                "generated_config": rendered_config,
+                "generated_config": self._set_lock_timeout(
+                    (self.config_dir / "hypridle.conf").read_text(encoding="utf-8")
+                    if (self.config_dir / "hypridle.conf").exists() else "",
+                    idle_delay_seconds,
+                ),
             }
 
-        target_file = self.config_dir / "hypridle-mpvpaper.conf"
-        target_file.parent.mkdir(parents=True, exist_ok=True)
         if wallpaper_path:
             wall_target = Path(wallpaper_path)
             if not wall_target.exists():
                 raise FileNotFoundError(f"Fichier de fond introuvable : {wallpaper_path}")
-            screensaver_lock_file.write_text(
-                self._render_hyprlock_config(wall_target), encoding="utf-8"
+            self.apply_lockscreen(str(wall_target))
+        idle_config = self.config_dir / "hypridle.conf"
+        existing_idle = idle_config.read_text(encoding="utf-8") if idle_config.exists() else ""
+        idle_config.parent.mkdir(parents=True, exist_ok=True)
+        idle_config.write_text(self._set_lock_timeout(existing_idle, idle_delay_seconds), encoding="utf-8")
+        started = self.runner(["systemctl", "--user", "start", "hypridle.service"],
+                              capture_output=True, text=True, check=False)
+        if started.returncode != 0:
+            raise SystemIntegrationError(
+                f"Configuration hypridle enregistrée mais service inactif : {started.stderr.strip()}"
             )
-        target_file.write_text(rendered_config, encoding="utf-8")
-        self._ensure_source_entry("hypridle.conf", target_file)
 
         return {
             "ok": True,
             "preview_only": False,
             "adapter": "Hyprland",
-            "configured_file": str(target_file),
+            "configured_file": str(idle_config),
             "idle_delay_seconds": idle_delay_seconds,
             "target_wallpaper": str(Path(wallpaper_path).resolve()) if wallpaper_path else None,
         }
@@ -462,8 +534,9 @@ class GnomeAdapter(BaseSystemAdapter):
             },
             "screensaver": {
                 "supported": True,
-                "tool": "gsettings org.gnome.desktop.session",
+                "tool": "gsettings org.gnome.desktop.session + org.gnome.desktop.screensaver",
                 "idle_delay_adjustable": True,
+                "uses_lock_screen_wallpaper": True,
                 "preview_supported": True,
             },
         }
@@ -474,31 +547,42 @@ class GnomeAdapter(BaseSystemAdapter):
             raise FileNotFoundError(f"Fichier de fond introuvable : {wallpaper_path}")
 
         uri = target.resolve().as_uri()
-        cmd = ["gsettings", "set", "org.gnome.desktop.screensaver", "picture-uri", uri]
+        cmds = [
+            ["gsettings", "set", "org.gnome.desktop.screensaver", "picture-uri", uri],
+            ["gsettings", "set", "org.gnome.desktop.screensaver", "picture-options", "zoom"],
+            ["gsettings", "set", "org.gnome.desktop.screensaver", "lock-enabled", "true"],
+        ]
 
         if preview_only:
-            return {"ok": True, "preview_only": True, "adapter": "GNOME", "command": cmd, "uri": uri}
+            return {"ok": True, "preview_only": True, "adapter": "GNOME", "commands": cmds, "uri": uri}
 
-        res = self.runner(cmd, capture_output=True, text=True, check=False)
-        if res.returncode != 0:
-            raise SystemIntegrationError(f"Échec gsettings lockscreen : {res.stderr.strip()}")
+        for cmd in cmds:
+            res = self.runner(cmd, capture_output=True, text=True, check=False)
+            if res.returncode != 0:
+                raise SystemIntegrationError(f"Échec gsettings lockscreen : {res.stderr.strip()}")
 
-        return {"ok": True, "preview_only": False, "adapter": "GNOME", "uri": uri}
+        return {"ok": True, "preview_only": False, "adapter": "GNOME", "uri": uri,
+                "lock_enabled": True}
 
     def apply_screensaver(self, wallpaper_path: str | None, idle_delay_seconds: int = 300, preview_only: bool = False) -> dict[str, Any]:
         if idle_delay_seconds <= 0:
             raise ValueError("Le délai d'inactivité doit être positif.")
 
+        wallpaper_result = None
+        if wallpaper_path:
+            wallpaper_result = self.apply_lockscreen(wallpaper_path, preview_only=preview_only)
         cmd = ["gsettings", "set", "org.gnome.desktop.session", "idle-delay", str(idle_delay_seconds)]
 
         if preview_only:
-            return {"ok": True, "preview_only": True, "adapter": "GNOME", "command": cmd, "idle_delay": idle_delay_seconds}
+            return {"ok": True, "preview_only": True, "adapter": "GNOME", "command": cmd,
+                    "idle_delay": idle_delay_seconds, "lock_screen": wallpaper_result}
 
         res = self.runner(cmd, capture_output=True, text=True, check=False)
         if res.returncode != 0:
             raise SystemIntegrationError(f"Échec gsettings idle-delay : {res.stderr.strip()}")
 
-        return {"ok": True, "preview_only": False, "adapter": "GNOME", "idle_delay": idle_delay_seconds}
+        return {"ok": True, "preview_only": False, "adapter": "GNOME",
+                "idle_delay": idle_delay_seconds, "lock_screen": wallpaper_result}
 
     def apply_desktop(self, wallpaper_path: str, preview_only: bool = False) -> dict[str, Any]:
         target = Path(wallpaper_path)

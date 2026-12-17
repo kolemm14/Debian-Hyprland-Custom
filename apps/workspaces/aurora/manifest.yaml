@@ -4,7 +4,7 @@
   "version": "pre-alpha4",
   "category": "workspace",
   "kind": "desktop-shell",
-  "description": "Native C++ Wayland desktop shell with the Aurora crimson theme and HyprScape component.",
+  "description": "Imported native C++/Meson prototype retained for compatibility; the intended Deblestia Aurora evolves from Nova primarily with Quickshell/QML.",
   "app_entry": "src/main.cpp",
   "ui_entry": "src/settings.cpp",
   "runtime": "c++/meson",

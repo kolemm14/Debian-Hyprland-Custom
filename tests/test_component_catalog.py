@@ -2,6 +2,7 @@ import importlib.util
 import json
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,9 +34,12 @@ class ComponentCatalogTests(unittest.TestCase):
         self.assertIn("mirrorbridge", ids)
 
     def test_maturity_and_importance_are_separate(self):
+        core = catalog.find_component("core")
         mpv = catalog.find_component("mpvpaper-engine")
         periphx = catalog.find_component("periphx")
         mirror = catalog.find_component("mirrorbridge")
+        self.assertEqual(core["maturity"], "beta")
+        self.assertIsNone(core["version"])
         self.assertEqual(mpv["importance"], "recommended")
         self.assertEqual(mpv["maturity"], "beta")
         self.assertEqual(periphx["importance"], "recommended")
@@ -85,6 +89,11 @@ class ComponentCatalogTests(unittest.TestCase):
 
         mpv = catalog.find_component("mpvpaper-engine")
         self.assertEqual(mpv["version"], "1.0.0")
+        self.assertTrue({
+            "ffmpeg", "ffmpegthumbnailer", "python3", "python3-gi",
+            "gir1.2-gtk-4.0", "gir1.2-adw-1", "systemd",
+        }.issubset(mpv["dependencies"]))
+        self.assertIn("hyprctl", mpv["optional_dependencies"])
         mirror = catalog.find_component("mirrorbridge")
         self.assertEqual(mirror["version"], "0.1.0")
         aurora = catalog.find_component("aurora-core")
@@ -94,19 +103,21 @@ class ComponentCatalogTests(unittest.TestCase):
         periphx = catalog.find_component("periphx")
         self.assertIsNone(periphx["version"])
 
-    def test_invalid_catalog_falls_back_to_legacy_tsv(self):
-        broken = ROOT / "manifests"
+    def test_missing_central_catalog_falls_back_to_legacy_tsv(self):
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "components.json"
+            with mock.patch.object(catalog, "CATALOG", missing):
+                result = catalog.resolve_catalog()
+        legacy = catalog.load_legacy_tsv()
+        self.assertEqual(result["components"], legacy)
+
+    def test_invalid_central_catalog_does_not_fall_back_to_legacy_tsv(self):
         with __import__("tempfile").TemporaryDirectory() as temporary:
             path = Path(temporary) / "components.json"
             path.write_text(json.dumps({"schema": 1, "components": []}), encoding="utf-8")
-            try:
-                catalog.load_catalog(path)
-            except catalog.CatalogError:
-                pass
-            else:
-                self.fail("empty central catalog should be invalid")
-        legacy = catalog.load_legacy_tsv()
-        self.assertTrue(legacy)
+            with mock.patch.object(catalog, "CATALOG", path):
+                with self.assertRaisesRegex(catalog.CatalogError, "empty"):
+                    catalog.resolve_catalog()
 
 
 class ProfileCatalogTests(unittest.TestCase):
@@ -116,6 +127,15 @@ class ProfileCatalogTests(unittest.TestCase):
             [profile["id"] for profile in data["profiles"]],
             ["LITE", "BALANCED", "FULL"],
         )
+
+    def test_invalid_hardware_requirement_levels_are_rejected(self):
+        data = profiles.load_profiles()
+        data["profiles"][0]["requirements"]["levels"]["storage"] = "required"
+        with __import__("tempfile").TemporaryDirectory() as temporary:
+            path = Path(temporary) / "profiles.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(profiles.ProfileError, "requirement levels"):
+                profiles.load_profiles(path)
 
     def test_priority_recommendations_and_full_opt_in(self):
         lite = profiles.find_profile("lite")
@@ -131,6 +151,12 @@ class ProfileCatalogTests(unittest.TestCase):
     def test_hardware_requirements_and_effects_are_separate(self):
         lite = profiles.find_profile("lite")
         full = profiles.find_profile("full")
+        for profile in (lite, profiles.find_profile("balanced"), full):
+            self.assertEqual(profile["requirements"]["levels"], {
+                "ram": "recommended",
+                "storage": "informational",
+                "threads": "recommended",
+            })
         self.assertLess(
             lite["requirements"]["min_ram_mb"],
             full["requirements"]["min_ram_mb"],

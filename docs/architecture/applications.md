@@ -8,7 +8,8 @@
 | MirrorBridge | System application | `apps/system-apps/mirrorbridge/` | Pilot migrated |
 | PeriphX | System application | `config/v3/` | Legacy location |
 | Nova 2 Waybar | Waybar | `config/waybar/` | Legacy location; Nova Mini remains part of it |
-| Aurora | Workspace | `apps/workspaces/aurora/` | Shell source imported from `pctrade/end4pC`; Debian/session integration in progress; HyprScape component is now nested at `apps/workspaces/aurora/hyprscape/` |
+| Aurora | Desktop shell direction | `config/nova-shell/` and Quickshell/QML integrations | Intended as an evolution of Nova, primarily Quickshell/QML; implementation is not yet a separate, independently versioned app |
+| Imported Aurora prototype | Workspace | `apps/workspaces/aurora/` | Native C++/Meson import with compatibility installer; experimental prototype, not the canonical Deblestia Aurora architecture; HyprScape is nested under this prototype |
 | Deblestia Bar | Waybar | `config/waybar/` | Legacy location |
 | Custom Debian V2 Immersive | Workspace | `config/v2/`, `config/caelestia/`, shared `config/hypr/` | Legacy location |
 | Caelestia | Workspace integration | `config/caelestia/`, shared `config/hypr/` | Legacy location |
@@ -18,4 +19,4 @@ These are product boundaries, not promises that every application already has a 
 
 The [Custom Manager](../../manager/README.md) remains optional: apps must still run/install through their own supported lifecycle. MPVpaper Engine and MPVpaper Hub, and MirrorBridge and PeriphX, must not be merged because they share a broad system category. The root `install-mpvpaper-engine.sh` and `install-mirrorbridge.sh` scripts remain the supported install entry points while their sources live under `apps/system-apps/`.
 
-NabyScape is external reference material, not an application in this monorepo. The nested Git checkouts under `nabyscape/` and the retained `hyprscape/import/nabyscape` reference are external material; do not edit or convert either to a submodule as part of Aurora migration.
+NabyScape and `support-desck-aurora/` are external reference material, not applications in this monorepo. Their nested Git checkouts and the retained `hyprscape/import/nabyscape` reference are external material; do not edit or convert them to submodules as part of Aurora migration.

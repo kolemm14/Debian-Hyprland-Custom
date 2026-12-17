@@ -366,3 +366,60 @@ Continuer la fusion contrôlée entre les dépôts de travail et les copies loca
 - Vérifications : verrouillage manuel déclenché, processus `hyprlock -q` confirmé puis arrêté explicitement avec son PID ; commandes `hyprctl dispatch dpms off/on` terminées sans erreur.
 - Vérification finale : déverrouillage testé sur la session Wayland active 3, Hyprlock retiré, `hypridle.service` actif et un seul daemon confirmé.
 - À vérifier après une vraie période d’inactivité : verrouillage automatique à 10 min, extinction 30 s après le verrouillage et reprise DPMS lors d’une activité.
+
+## Crash Hyprland — 2026-12-16
+
+- Diagnostic confirmé par les piles natives de deux coredumps : `hyprbars.so`, dans `CHyprBar::CHyprBar()` puis `CBaseAnimatedVariable::setUpdateCallback()`, déclenchait le crash lors du chargement ou du mapping d’une fenêtre.
+- Correctif local : plugin `hyprbars` désactivé avec `hyprpm disable hyprbars`; son bloc de configuration a été retiré de `~/.config/hypr/hyprland.conf`. `hyprexpo` et les autres plugins restent activés.
+- Sauvegarde avant modification : `~/.config/hypr/hyprland.conf.before-disable-hyprbars-20261216-1809`.
+- Validation : `hyprpm list` indique `hyprbars enabled: false`; `Hyprland --verify-config --config ~/.config/hypr/hyprland.conf` retourne `config ok`. Le dépôt n’a pas été modifié pour ce correctif, qui concernait le fichier utilisateur JaKooLit.
+- À confirmer après la prochaine connexion Hyprland : le lancement de `hyprpm reload -n` ne recharge pas Hyprbars et l’ouverture de fenêtres ne reproduit plus le crash. La session active n’a pas été redémarrée pendant le diagnostic.
+
+## Mission 5 — Stabilisation MPVpaper Engine — 2026-12-16
+
+- Branche `refactor/deblestia-architecture`, HEAD conservé à `5b4cc985c`; aucun commit, push, merge, tag ou release créé.
+- Diagnostiqués depuis une archive temporaire du HEAD initial : 546 tests Engine, 5 échecs et 1 erreur. Corrigés le défaut YouTube du backend et celui des handlers GUI (couverts par deux tests); les trois autres écarts provenaient de mocks/assertions/fixtures périmés.
+- Réparé le suivi updater des intégrations GNOME/Plasma, le conflit de destination des raccourcis `.desktop`, et la déclaration des dépendances Engine requises/facultatives.
+- Vérifications finales : Engine 546/546; suite Python racine 78/78; stockage Aurora 8/8; catalogue 10/10; registre applicatif 8/8; Rust 19/19. Hub et tests shell ciblés réussis depuis des copies temporaires.
+- Cycle Engine install/détection/répétition/restauration validé dans un `HOME` et des chemins XDG temporaires; configuration sentinelle préservée, fichier d’intégration utilisateur modifié conservé. Aucune installation/restauration réelle.
+- Profils planifiés sans installation : Lite sélectionne `deblestia-nova-lite`; Balanced sélectionne `deblestia-bar`, `mpvpaper-engine`, `periphx`; Full sélectionne `deblestia-nova`, `mpvpaper-engine`, `periphx`. Manager et MirrorBridge restent non sélectionnés.
+- Points ouverts : `cargo fmt --check` échoue sur du formatage Rust préexistant; les évaluateurs matériels ne consomment pas les seuils centraux et leurs seuils RAM/threads divergent; collecte Python globale perturbée par un doublon de test dans un dossier utilisateur non suivi. Ne pas modifier/supprimer ce dossier.
+- La suite racine `python3 -m unittest discover -s tests` passe (78 tests). Tests Engine et cycle isolé exécutés; aucun résultat ne vaut validation sur une vraie installation Debian 13.
+
+## Mission 6 — Qualification pré-release — en attente de VM dédiée
+
+- Branche `refactor/deblestia-architecture`, HEAD `5b4cc985c`; les modifications demeurent non commitées. Les changements préexistants et les dossiers non suivis ont été préservés. Aucun push, merge, tag, release, installation ou restauration sur l'hôte.
+- Audit : aucun test Engine supprimé ou affaibli. Le plafond `yt-dlp` de quatre fragments vient du code existant; la mission 5 a mis à jour le test pour vérifier cette valeur exacte et les autres options de reprise/concurrence, et a documenté le plafond.
+- Qualification VM non exécutée : la candidate Debian 13 `EspDebian` est éteinte, sans snapshot, sans dossier partagé ni accélération 3D, avec 2 Gio/1 vCPU et réseau host-only; VirtualBox signalait en outre une demande de verrouillage en attente. Ne pas démarrer ni modifier cette VM sans confirmer son état et disposer d'un snapshot/restauration sûr.
+- Navigateur Hub : les tests d'interface embarquée sont simulés; navigation réelle, chargement de catalogues, réseau et IPC graphique restent non qualifiés. Le site web demeure hors périmètre et ses tests pnpm ne sont pas un test de l'interface Engine.
+- Politique matérielle centralisée : RAM/threads sont des recommandations, stockage est informatif; aucun seuil de ces ressources n'est bloquant. Les évaluateurs Python et Rust utilisent les seuils de `manifests/profiles.json`. Mesure disque absente représentée par `None`/`null`, distincte de 0 octet libre; 0 est signalé comme sous le repère informatif. Le stockage Rust est optionnel et son absence reste explicite.
+- Vérifications de reprise : `python3 -m unittest discover -s tests` (86 tests), `cd installer && cargo test` (24 tests) et `rustfmt --edition 2021 --check installer/src/core/compatibility.rs installer/src/core/hardware.rs` réussis. Le test ciblé `python3 tests/test_setup.py` a aussi réussi avant l'ajout du contrôle de rendu d'espace indisponible. Les avertissements Rust `dead_code` subsistent; des tests de permissions impriment le refus attendu.
+- Précédemment exécutés dans cette mission : MPVpaper Engine 546/546; tests Hub/IPC, profils, catalogue, shell et updater dry-run réussis selon les résultats consignés ci-dessus. Ces tests automatisés et simulés ne remplacent pas la qualification Debian 13 en VM. `cargo fmt --check` global reste bloqué par du formatage préexistant dans des fichiers Rust non modifiés.
+- Reprise : préparer une VM Debian 13 jetable, avec snapshot restaurable, accès invité et bureau Wayland adapté; documenter les versions et dépendances; exécuter dedans uniquement le cycle install/détection/réinstallation/mise à jour/restauration et vérifier la conservation de fichiers sentinelles. Qualifier séparément les comportements GUI et IPC réellement exercés. En attendant, classification Engine : **Non qualifié** pour une release beta.
+
+## Addendum Mission 6 — smoke test VM rapporté par l'utilisateur — 2026-12-17
+
+- Mise à jour utilisateur : MPVpaper Engine a été installé et testé dans une VM Debian 13; l'utilisateur confirme le backend MPVpaper, l'installation, l'interface, les services, le préchargement et les commandes opérationnels.
+- Cette information complète l'état antérieur où aucune VM n'était disponible; elle n'est pas une validation exécutée ou observée par l'assistant. La version installée, l'image/session de bureau, les versions de dépendances, le snapshot et les résultats de mise à jour, désinstallation/restauration et conservation des configurations ne sont pas précisés.
+- Qualification : conserver la preuve comme smoke test manuel rapporté, sans en déduire une validation complète du cycle de vie, une compatibilité universelle ou une maturité stable. Le statut de release reste **Non qualifié** tant que les contrôles restants ne sont pas documentés.
+
+## Consolidation architecturale — 2026-12-17
+
+- État de départ : branche `refactor/deblestia-architecture`, HEAD `5b4cc985c`, 22 fichiers déjà modifiés, aucun fichier indexé, quatre dossiers non suivis. Les changements précédents et dossiers `Codex_Projets_Linux-20261126T090218Z-1-001/`, `dossier_pront/`, `nabyscape/` et `support-desck-aurora/` ont été préservés.
+- Les métadonnées descriptives restent dans `manifests/components.json`; les sélections et seuils Lite/Balanced/Full dans `manifests/profiles.json`; le TSV reste l'adaptateur shell des identifiants d'installateur/criticité; `update-files.json`, manifests d'app, TOML Rust et INI Manager gardent leurs contrats propres. Aucun déplacement de source.
+- Le résolveur catalogue ne retombe sur le TSV que si `components.json` est absent. Si le JSON central est présent mais invalide, le résolveur et le shell échouent explicitement. Les plans shell rejettent aussi les profils inconnus, les références centrales manquantes et les composants sélectionnés sans mapping d'installation; les erreurs ne sont plus masquées par le process substitution de `mapfile`.
+- Core est classé `beta` (version `null`) plutôt que `stable`, faute de version/API indépendante et de preuve de stabilité publiée. L'Aurora cible reste Quickshell/QML dérivée de Nova; l'import C++/Meson existant est documenté comme prototype de compatibilité, conservé sans réécriture ni déplacement.
+- Plans sans installation : Lite `deblestia-nova-lite`; Balanced `deblestia-bar`, `mpvpaper-engine`, `periphx`; Full `deblestia-nova`, `mpvpaper-engine`, `periphx`. Manager et MirrorBridge restent absents des sélections.
+- Validation : suite Python racine 92/92; tests ciblés catalogue + setup shell 27/27; tests Rust 24/24; registres app 3/3, composants 17/17 et profils 3/3; plans Lite/Balanced/Full JSON, `bash -n install.sh core/setup.sh` et `git diff --check` réussis. Les tests de permissions impriment le refus attendu; avertissements Rust `dead_code` persistants.
+- Limites : la suite racine 92/92 a été exécutée avant le dernier test ajouté, lequel passe ensuite dans le lot ciblé de 27. Le moteur MPVpaper 546/546 est un résultat antérieur à cette consolidation, aucun fichier Engine n'ayant été retouché ici. Les adapters Rust restent expérimentaux, avec une table de correspondance d'installateurs distincte; aucune qualification d'update/restore complète en VM n'est fournie.
+- Aucun commit, push, merge, tag ou release. Aucun installateur/desinstallateur n'a été exécuté sur la machine utilisateur.
+
+## Continuation finale — consolidation locale — 2026-12-17
+
+- HEAD de départ conservé : `5b4cc985c`. Aucun déplacement massif ni suppression.
+- Les trois échecs alors visibles dans la suite Engine étaient des fixtures dépendantes de la session GNOME hôte. Les tests systemd MPVpaper forcent maintenant explicitement `backend="mpvpaper"`; le test hotplug force explicitement la détection MPVpaper. Les assertions existantes n'ont été ni supprimées ni affaiblies.
+- Suite Engine finale : 546/546 réussis. Suite Python racine finale : 93/93 réussis. Rust installer : 24/24 réussis. Hub `pnpm test` réussi, incluant recommandations, catalogue local, sécurité et IPC. Registres centralisés : 17 composants, 3 profils et 8 manifests applicatifs testés/résolus.
+- Plans dry-run : Lite `deblestia-nova-lite`; Balanced `deblestia-bar`, `mpvpaper-engine`, `periphx`; Full `deblestia-nova`, `mpvpaper-engine`, `periphx`. Manager et MirrorBridge restent non sélectionnés.
+- `git diff --check`, syntaxe shell, JSON central et plans JSON validés. Rust ciblé formaté avec `rustfmt --check`; `cargo fmt --check` global reste inutilisable à cause de différences préexistantes dans des fichiers Rust hors périmètre.
+- Aucun test graphique ou installation VM supplémentaire n'a été prétendu. La VM/Wayland, le cycle complet de mise à jour/restauration effective et l'application réelle à un écran restent à qualifier dans un environnement isolé.
+- Commit local autorisé. À créer après indexation sélective des 38 fichiers suivis pertinents, revue du diff complet, scan des secrets/générés et préservation des quatre dossiers non suivis.

@@ -18,6 +18,11 @@ The repository has a cross-cutting Core root at `core/`:
 - `core/update/` implements installation-state, update, restore, transaction,
   patch, and update-file handling.
 - `core/aurora/` contains Aurora profile behavior.
+- `manifests/components.json` is the central descriptive component registry;
+  `manifests/profiles.json` is the shared Lite/Balanced/Full profile source.
+  `components.tsv` remains the shell installer-ID/criticality adapter, while
+  `update-files.json` describes updater file ownership. These formats serve
+  distinct contracts and are not interchangeable.
 
 The existing names do not match the conceptual target subdirectories
 `core/system/`, `core/registry/`, `core/updater/`, and `core/transactions/`.
@@ -27,10 +32,14 @@ entry points.
 
 ### Deblestia Setup
 
-`install.sh` is the functional setup reference. `core/setup.sh` reads
-`manifests/components.tsv`, verifies profile components, and delegates lifecycle
-operations to compatibility installers. `core/hardware.py` and
-`core/compatibility.py` drive hardware compatibility and profile recommendation.
+`install.sh` is the functional setup reference. `core/setup.sh` reads profile
+membership from `manifests/profiles.json`, validates referenced component IDs
+against the central catalog and the shell installer mappings, and delegates
+lifecycle operations to compatibility installers. It falls back to the TSV
+profile lists only when the central profile file is absent; a present but
+invalid central registry now returns an error instead of silently selecting
+stale data. `core/hardware.py` and `core/compatibility.py` drive hardware
+compatibility and profile recommendation.
 
 `installer/` is a separate Rust/GTK4 installer. It is not the functional
 replacement for `install.sh`: its UI is incomplete and it contains
@@ -58,10 +67,13 @@ Desktop experiences and integrations live in several historical locations:
 - `config/waybar/` contains Waybar alternatives, Nova Mini, styles, modules,
   and shared helper scripts.
 
-Aurora is pre-alpha/native C++ in the observed manifest and must not be
-presented as a complete, stable desktop. Nova remains the current shell
-compatibility surface. Quickshell/QML Nova code remains a desktop shell
-alternative rather than being replaced by an Aurora rewrite.
+The intended Deblestia Aurora direction is an evolution of Nova built
+primarily with Quickshell/QML. The checked-in `apps/workspaces/aurora/` tree is
+an imported native C++/Meson prototype with a compatibility installer; preserve
+it, but do not treat it as the canonical Aurora architecture or use it to
+replace Nova's Quickshell/QML implementation. Any decision to retire or
+reclassify that imported prototype requires a separate compatibility review.
+Both Aurora and Nova remain distinct from the Caelestia alternative.
 
 ### Deblestia Components
 
@@ -92,7 +104,9 @@ component installer scripts or updater and rollback mechanisms.
 
 Repository-wide distribution surfaces are:
 
-- `manifests/components.tsv` for shell/profile component selection.
+- `manifests/components.json` and `manifests/profiles.json` for central
+  component metadata and profile membership.
+- `manifests/components.tsv` for the legacy shell installer-ID mapping.
 - `manifests/update-files.json` for updater source/destination rules.
 - `scripts/apps/registry.py` for validated application manifests.
 - `apps/*/manifest.yaml` for migrated app-local metadata.
@@ -125,13 +139,17 @@ Canonical paths should describe ownership, not merely move files:
 
 ## Distribution readiness
 
-MPVpaper Engine and MirrorBridge have the strongest existing standalone
-metadata and compatibility entry points. The Mission 4 checks did not clear any
-component for a first independent release: Engine's Python suite has failures,
-MirrorBridge's lifecycle still consumes the repository updater, and Aurora
-remains pre-alpha despite its successful out-of-tree build and 11 passing tests.
+MPVpaper Engine's 546-test suite has passed, and the user reports a successful
+manual Debian 13 VM smoke test covering installation, its MPVpaper backend,
+GUI, services, preloading, and commands. The exact VM image/session, installed
+Engine version, update/restore behavior, and dependency inventory were not
+provided, so this is reported evidence rather than an independently reproduced
+release qualification. Engine still depends on repository lifecycle scripts.
+MirrorBridge's lifecycle also consumes the repository updater; Aurora remains
+an imported pre-alpha prototype despite its build and unit-test results.
 PeriphX and Pericored remain tied to the V3 source and installer. Deblestia
 Bars and Nova variants share repository configuration; MPVpaper Hub is private
 and experimental; Manager is optional and lacks a complete app-local manifest.
-Keep GitHub Releases as the future archive/package asset surface; a Debian APT
-repository requires separately published and signed repository metadata.
+No component is cleared for an independent release by this audit. Keep GitHub
+Releases as the future archive/package asset surface; a Debian APT repository
+requires separately published and signed repository metadata.

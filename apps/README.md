@@ -10,7 +10,7 @@ Waybar profiles are currently in [`config/waybar/`](../config/waybar/), with pro
 
 ### Desktop Shells / Workspaces
 
-Aurora is being assembled in [`workspaces/aurora/`](workspaces/aurora/) around the imported native C++ shell, with a dark crimson visual direction. HyprScape is now nested under Aurora at [`workspaces/aurora/hyprscape/`](workspaces/aurora/hyprscape/); the external NabyScape reference checkout stays at its old location. Caelestia V2, Custom Debian V2, Nova Shell, and shared Hyprland configuration remain in their existing configuration paths.
+The intended Deblestia Aurora is an evolution of Nova built primarily with Quickshell/QML. The existing [`workspaces/aurora/`](workspaces/aurora/) tree is an imported native C++/Meson prototype with a compatibility installer; preserve it, but do not treat it as the canonical Aurora architecture or use it to replace Nova's QML implementation. HyprScape remains nested under that prototype at [`workspaces/aurora/hyprscape/`](workspaces/aurora/hyprscape/). The separate `support-desck-aurora/` reference checkout and NabyScape materials are external/untracked references and are not part of this application migration. Caelestia V2, Custom Debian V2, Nova Shell, and shared Hyprland configuration remain in their existing configuration paths.
 
 ### System applications
 

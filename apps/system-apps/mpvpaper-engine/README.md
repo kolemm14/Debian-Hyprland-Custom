@@ -36,8 +36,8 @@ Gardez le clone partiel pour les mises à jour et la restauration. Il contient `
 - Bibliothèque locale avec favoris, playlists, historique et filtres (`Live · vidéos`, `Images`, `Scènes`).
 - Fonds vidéo et images appliqués par écran avec contrôles de lecture via l'IPC MPV et unités `systemd-run --user`.
 - Navigateur WebKit intégré et recommandations locales (`Pour vous`).
-- Téléchargements `yt-dlp` et HTTP directs suivis par progression et annulables, avec vérification de résolution, reprise et nettoyage des fichiers `.part` en cas d’interruption.
-- Source YouTube pour consulter titre, chaîne et miniature via oEmbed, ouvrir la vidéo et importer un fichier vidéo local ou un lien direct HTTPS fourni par une source autorisée. Le téléchargement de flux YouTube reste désactivé ; les conditions d’utilisation et droits du créateur doivent être respectés. Voir [Commandes et espaces de fichiers](docs/controls-and-library.md).
+- Téléchargements `yt-dlp` et HTTP directs suivis par progression et annulables, avec vérification de résolution, reprise et nettoyage des fichiers `.part` en cas d’interruption. `yt-dlp` est plafonné à quatre fragments simultanés pour limiter la concurrence avec la lecture vidéo; cette limite est fixe.
+- Source YouTube pour consulter titre, chaîne et miniature via oEmbed, ouvrir la vidéo et importer un fichier vidéo local ou un lien direct HTTPS fourni par une source autorisée. Le téléchargement direct depuis YouTube reste désactivé.
 - Gestionnaire de tâches asynchrone avec journal persistant et arrêt propre des processus enfants.
 - Runtimes MPVpaper et Linux Wallpaper Engine (scènes), selon leur disponibilité locale.
 - Le navigateur intégré est facultatif : sans WebKitGTK 6.0, la bibliothèque et la lecture restent disponibles.

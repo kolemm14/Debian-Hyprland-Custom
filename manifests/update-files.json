@@ -67,6 +67,27 @@
     },
     {
       "component": "mpvpaper-engine",
+      "source": "apps/system-apps/mpvpaper-engine/integrations/**/*",
+      "destination": "home:.local/lib/mpvpaper-engine/{relative}",
+      "policy": "managed",
+      "strip": "apps/system-apps/mpvpaper-engine/"
+    },
+    {
+      "component": "mpvpaper-engine",
+      "source": "apps/system-apps/mpvpaper-engine/integrations/gnome-shell/mpvpaper-engine-bg@kebemouhamet08.github.io/**/*",
+      "destination": "home:.local/share/gnome-shell/extensions/mpvpaper-engine-bg@kebemouhamet08.github.io/{relative}",
+      "policy": "managed",
+      "strip": "apps/system-apps/mpvpaper-engine/integrations/gnome-shell/mpvpaper-engine-bg@kebemouhamet08.github.io/"
+    },
+    {
+      "component": "mpvpaper-engine",
+      "source": "apps/system-apps/mpvpaper-engine/integrations/plasma/io.github.kebemouhamet08.mpvpaper/**/*",
+      "destination": "home:.local/share/plasma/wallpapers/io.github.kebemouhamet08.mpvpaper/{relative}",
+      "policy": "managed",
+      "strip": "apps/system-apps/mpvpaper-engine/integrations/plasma/io.github.kebemouhamet08.mpvpaper/"
+    },
+    {
+      "component": "mpvpaper-engine",
       "source": "apps/system-apps/mpvpaper-engine/tests/**/*.py",
       "destination": "home:.local/lib/mpvpaper-engine/{relative}",
       "policy": "managed",
@@ -131,10 +152,9 @@
     },
     {
       "component": "mpvpaper-engine",
-      "source": "apps/system-apps/mpvpaper-engine/*.desktop",
+      "source": "apps/system-apps/mpvpaper-engine/io.github.kebemouhamet08.MPVpaperEngine.desktop",
       "destination": "home:.local/share/applications/{name}",
       "policy": "managed",
-      "exclude": ["io.github.kebemouhamet08.MPVpaperEngine.Hub.desktop"],
       "mode": "0644"
     },
     {

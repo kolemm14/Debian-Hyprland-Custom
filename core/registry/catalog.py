@@ -103,9 +103,11 @@ def load_legacy_tsv(path: Path = LEGACY_TSV) -> list[dict]:
 
 def resolve_catalog() -> dict:
     try:
-        return load_catalog()
-    except CatalogError:
-        return {"schema": 1, "components": load_legacy_tsv()}
+        return load_catalog(CATALOG)
+    except CatalogError as error:
+        if not isinstance(error.__cause__, FileNotFoundError):
+            raise
+        return {"schema": 1, "components": load_legacy_tsv(LEGACY_TSV)}
 
 
 def find_component(component_id: str) -> dict | None:

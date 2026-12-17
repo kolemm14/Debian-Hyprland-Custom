@@ -12,6 +12,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PROFILE_PATH = ROOT / "manifests" / "profiles.json"
 IDS = {"LITE", "BALANCED", "FULL"}
+REQUIREMENT_LEVELS = {
+    "ram": "recommended",
+    "storage": "informational",
+    "threads": "recommended",
+}
 REQUIRED_FIELDS = {
     "id", "name", "description", "default_shell", "installed", "recommended",
     "optional", "visual", "services", "performance", "requirements",
@@ -52,6 +57,15 @@ def load_profiles(path: Path = PROFILE_PATH) -> dict:
         for key in ("visual", "services", "performance", "requirements"):
             if not isinstance(profile[key], dict):
                 raise ProfileError(f"{profile_id}: {key} must be an object")
+        requirements = profile["requirements"]
+        if requirements.get("levels") != REQUIREMENT_LEVELS:
+            raise ProfileError(f"{profile_id}: invalid hardware requirement levels")
+        for key in ("min_ram_mb", "min_storage_mb", "min_threads"):
+            value = requirements.get(key)
+            if type(value) is not int or value < 1:
+                raise ProfileError(
+                    f"{profile_id}: requirements.{key} must be a positive integer"
+                )
     if ids != IDS:
         raise ProfileError(f"profiles.json must define: {', '.join(sorted(IDS))}")
     return data

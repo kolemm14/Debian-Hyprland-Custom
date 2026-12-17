@@ -14,8 +14,10 @@
 
 The setup shell sources `core/setup.sh`, detects hardware through
 `core/hardware.py`, evaluates compatibility through `core/compatibility.py`,
-reads profile membership from `manifests/components.tsv`, and delegates
-component checks/install/restore to the component's compatibility installer.
+reads profile membership and component compatibility from
+`manifests/profiles.json` and `manifests/components.json`, and resolves
+install/criticality mappings through `manifests/components.tsv` before
+delegating check/install/restore to the component's compatibility installer.
 
 `./install.sh` must remain independent of Deblestia Manager. The Rust installer
 under `installer/` is experimental and must not become the mandatory UI.
@@ -29,15 +31,20 @@ There are two profile formats:
 | Setup shell/visual | `profiles/LITE.conf`, `profiles/BALANCED.conf`, `profiles/FULL.conf`, `profiles/LEGACY.conf` | copied to setup state and selected visual settings |
 | Rust installer | `installer/data/profiles/lite.toml`, `balanced.toml`, `full.toml` | installer display text and component booleans |
 
-The profile TOMLs and setup TSV are now compatibility surfaces. Both shell and
-Rust loaders use `manifests/profiles.json` for Lite, Balanced, and Full.
-`manifests/components.tsv` remains a legacy fallback for installer IDs.
+The profile TOMLs and setup TSV are compatibility surfaces. Shell profile
+selection uses `manifests/profiles.json`; Rust profile/planner adapters also
+read it when available. `manifests/components.tsv` remains the shell
+installer-ID/criticality adapter and a fallback only when central profile JSON
+is absent.
 The Rust UI is still experimental and does not replace `install.sh`.
 
-The central JSON is the shared source for component membership and profile
-compatibility. The shell's `plan --json` is a dry-run view of what it would
-select; it does not report every catalog-compatible optional component as
-selected.
+The central JSON is the shared source for component metadata, profile
+membership, and profile compatibility. If a central registry exists but is
+invalid, shell planning fails instead of silently falling back to stale TSV
+data. Selected installed/recommended IDs must have both central metadata and
+an installer mapping. The shell's `plan --json` is a dry-run view of what it
+would select; it does not report every catalog-compatible optional component
+as selected.
 
 ## Mission 4 observed plans
 
@@ -107,24 +114,30 @@ in any of the three plans.
 
 ## Hardware behavior
 
-`core/compatibility.py` already recommends:
+The profile JSON is the sole source for RAM, thread, and free-storage thresholds.
+Its `requirements.levels` classifies RAM and threads as **recommended** and
+free storage as **informational**. None of these resource thresholds blocks
+compatibility or installation. Debian, supported architecture, and graphics
+compatibility retain their existing separate compatibility classifications.
 
-- `LEGACY` for unsupported systems;
-- `LITE` for virtual machines, software rendering, low RAM, or few threads;
-- `BALANCED` for mid-range hardware;
-- `FULL` for at least 12 GiB RAM and 8 threads.
+The Python evaluator used by `install.sh` recommends the highest profile whose
+RAM and available-thread recommendations are both met. Below Lite's
+recommendations it still selects Lite and reports an advisory. Virtualization
+or software rendering can also prefer Lite. Free space is compared with the
+selected profile's informational reference, but it does not change the
+recommended profile or compatibility result. Unknown measurements are
+reported as unavailable rather than treated as a successful threshold check.
 
-The setup plan must present the recommendation but keep component selections
-editable. Hardware incompatibility must not silently transform optional
-components into required components.
+The Rust compatibility helper reads the same central profile requirements and
+uses the same RAM/thread selection and non-blocking storage advice. Its
+threshold boundary behavior is unit-tested; however, the current Rust GTK
+application does not call this helper, so this is not evidence that the Rust
+installer presents or applies those recommendations at runtime.
 
-The profile JSON declares RAM, storage, and thread minima, but the inspected
-shell and Rust compatibility evaluators do not consume those JSON requirement
-fields. The shell evaluator independently recommends Lite for limited RAM,
-thread count, virtualization, or software rendering and recommends Full at
-12 GiB/8 threads; it does not enforce the declared storage minima. Treat the
-profile numbers as documented targets, not a blocking pre-install guarantee,
-until a shared hardware gate and boundary tests exist.
+`install.sh plan --json` uses the shell recommendation when no profile is
+explicitly selected. It remains a component-selection dry run, not a resource
+gate, and explicit `DEBLESTIA_PROFILE` selection is not rejected for low
+resources.
 
 ## Rust installer and backup verification
 

@@ -11,6 +11,22 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).parent))
 from hardware import detect  # noqa: E402
+from registry.profiles import REQUIREMENT_LEVELS, load_profiles  # noqa: E402
+
+
+def _profile_requirements():
+    requirements = {}
+    for profile in load_profiles()["profiles"]:
+        profile_id = profile["id"]
+        values = profile["requirements"]
+        if values.get("levels") != REQUIREMENT_LEVELS:
+            raise ValueError(f"{profile_id}: unsupported hardware requirement levels")
+        for key in ("min_ram_mb", "min_storage_mb", "min_threads"):
+            value = values.get(key)
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{profile_id}: requirements.{key} must be a positive integer")
+        requirements[profile_id] = values
+    return requirements
 
 
 def evaluate(data):
@@ -40,18 +56,42 @@ def evaluate(data):
         reasons.append("rendu logiciel llvmpipe")
     if data["virtualization"] != "none" and not restricted_environment:
         reasons.append("machine virtuelle détectée (profil LITE recommandé)")
+
+    profile_requirements = _profile_requirements()
+    ram_mb = data["ram_bytes"] // 1024 ** 2
     ram_gib = data["ram_bytes"] / 1024 ** 3
     threads = data["threads"]
-    if (ram_gib < 4 or threads < 4) and compatibility != "UNSUPPORTED":
-        reasons.append("ressources matérielles limitées (profil LITE recommandé)")
     if compatibility == "UNSUPPORTED":
         profile = "LEGACY"
-    elif (data["virtualization"] != "none" and not restricted_environment) or software or ram_gib < 4 or threads < 4:
+    elif (data["virtualization"] != "none" and not restricted_environment) or software:
         profile = "LITE"
-    elif ram_gib >= 12 and threads >= 8:
-        profile = "FULL"
+    elif not ram_mb or not threads:
+        profile = "LITE"
     else:
-        profile = "BALANCED"
+        profile = "LITE"
+        for candidate in ("FULL", "BALANCED", "LITE"):
+            candidate_requirements = profile_requirements[candidate]
+            if (
+                ram_mb >= candidate_requirements["min_ram_mb"]
+                and threads >= candidate_requirements["min_threads"]
+            ):
+                profile = candidate
+                break
+
+    if compatibility != "UNSUPPORTED":
+        lite_requirements = profile_requirements["LITE"]
+        if not ram_mb or not threads:
+            reasons.append(
+                "RAM ou threads non détectés; profil LITE conseillé par défaut (seuils non bloquants)"
+            )
+        elif ram_mb < lite_requirements["min_ram_mb"] or threads < lite_requirements["min_threads"]:
+            reasons.append("ressources matérielles limitées (profil LITE recommandé)")
+
+        disk_bytes = data["disk_free_bytes"]
+        if disk_bytes is None:
+            reasons.append("espace disque libre non détecté (seuil informatif non évalué)")
+        elif disk_bytes // 1024 ** 2 < profile_requirements[profile]["min_storage_mb"]:
+            reasons.append("espace disque inférieur au repère informatif du profil conseillé")
     return {
         "compatibility": compatibility,
         "profile": profile,
@@ -92,6 +132,12 @@ def main(argv=None):
                     "virtual machine detected (LITE profile recommended)",
                 "ressources matérielles limitées (profil LITE recommandé)":
                     "limited hardware resources (LITE profile recommended)",
+                "RAM ou threads non détectés; profil LITE conseillé par défaut (seuils non bloquants)":
+                    "RAM or threads not detected; LITE is the default recommendation (non-blocking thresholds)",
+                "espace disque libre non détecté (seuil informatif non évalué)":
+                    "free disk space not detected (informational threshold not evaluated)",
+                "espace disque inférieur au repère informatif du profil conseillé":
+                    "free disk space is below the profile's informational reference",
             }
             label = "WARNING" if english else "ATTENTION"
             message = translations.get(reason, reason) if english else reason

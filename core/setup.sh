@@ -15,15 +15,16 @@ deblestia_compatibility() {
 }
 
 deblestia_component_field() {
-    local catalog_field
+    local catalog_field component_json
     case "$2" in
         2) catalog_field=name ;;
         *) catalog_field= ;;
     esac
     if [ -f "$deblestia_repo_dir/manifests/components.json" ] &&
-       [ -n "$catalog_field" ] &&
-       python3 "$deblestia_repo_dir/core/registry/catalog.py" --validate >/dev/null 2>&1; then
-        python3 "$deblestia_repo_dir/core/registry/catalog.py" --component "$1" |
+       [ -n "$catalog_field" ]; then
+        component_json="$(python3 "$deblestia_repo_dir/core/registry/catalog.py" --component "$1")" ||
+            return $?
+        printf '%s\n' "$component_json" |
             python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1], ""))' "$catalog_field"
         return
     fi
@@ -32,13 +33,19 @@ deblestia_component_field() {
 }
 
 deblestia_components_for_profile() {
-    if [ -f "$deblestia_repo_dir/manifests/profiles.json" ] &&
-       python3 "$deblestia_repo_dir/core/registry/profiles.py" --validate >/dev/null 2>&1; then
-        python3 - "$deblestia_repo_dir/manifests/profiles.json" "$deblestia_manifest" "$1" <<'PY'
+    if [ -f "$deblestia_repo_dir/manifests/profiles.json" ]; then
+        python3 "$deblestia_repo_dir/core/registry/profiles.py" --validate >/dev/null ||
+            return $?
+        if [ -f "$deblestia_repo_dir/manifests/components.json" ]; then
+            python3 "$deblestia_repo_dir/core/registry/catalog.py" --validate >/dev/null ||
+                return $?
+        fi
+        python3 - "$deblestia_repo_dir/manifests/profiles.json" "$deblestia_manifest" \
+            "$1" "$deblestia_repo_dir/manifests/components.json" <<'PY'
 import json
 import sys
 
-profile_path, manifest_path, profile_id = sys.argv[1:4]
+profile_path, manifest_path, profile_id, component_catalog_path = sys.argv[1:5]
 with open(profile_path, encoding="utf-8") as handle:
     profiles = json.load(handle)["profiles"]
 profile = next(
@@ -46,7 +53,7 @@ profile = next(
     None,
 )
 if profile is None:
-    raise SystemExit(0)
+    raise SystemExit(f"unknown central profile: {profile_id}")
 
 legacy_ids = set()
 with open(manifest_path, encoding="utf-8") as handle:
@@ -57,13 +64,45 @@ with open(manifest_path, encoding="utf-8") as handle:
             if len(fields) >= 1:
                 legacy_ids.add(fields[0])
 
+profile_ids = []
+for section in ("installed", "recommended", "optional"):
+    values = profile[section]
+    if any(not isinstance(value, str) for value in values):
+        raise SystemExit(f"{profile_id}: {section} must contain component IDs")
+    profile_ids.extend(values)
+
+catalog_ids = None
+try:
+    with open(component_catalog_path, encoding="utf-8") as handle:
+        catalog = json.load(handle)
+except FileNotFoundError:
+    pass
+else:
+    catalog_ids = {component["id"] for component in catalog["components"]}
+
+if catalog_ids is not None:
+    missing_catalog_ids = sorted(set(profile_ids) - catalog_ids - {"hyprland"})
+    if missing_catalog_ids:
+        raise SystemExit(
+            f"{profile_id}: profile components missing from components.json: "
+            + ", ".join(missing_catalog_ids)
+        )
+
+selected_ids = set(profile["installed"] + profile["recommended"])
+missing_installers = sorted(selected_ids - legacy_ids - {"hyprland"})
+if missing_installers:
+    raise SystemExit(
+        f"{profile_id}: selected profile components lack a legacy installer mapping: "
+        + ", ".join(missing_installers)
+    )
+
 seen = set()
 for component_id in profile["installed"] + profile["recommended"]:
-    if component_id in legacy_ids and component_id not in seen:
+    if component_id != "hyprland" and component_id not in seen:
         seen.add(component_id)
         print(component_id)
 PY
-        return
+        return $?
     fi
     awk -F '\t' -v profile="$1" \
         '$0 !~ /^#/ && ("," $4 ",") ~ ("," profile ",") {print $1}' \

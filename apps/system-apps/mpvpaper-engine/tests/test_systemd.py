@@ -41,7 +41,7 @@ class SystemdTests(unittest.TestCase):
             wallpaper = Path(directory) / "wall.mp4"
             wallpaper.write_bytes(b"video")
             with mock.patch("mpvpaper_engine.systemd.shutil.which", return_value="/usr/bin/mpvpaper"):
-                manager.start_output("eDP-1", wallpaper, "loop-file=inf")
+                manager.start_output("eDP-1", wallpaper, "loop-file=inf", backend="mpvpaper")
         command = runner.calls[-1][0]
         self.assertEqual(command[:3], ["systemd-run", "--user", "--quiet"])
         self.assertNotIn("--collect", command)  # Retain failed-unit exit status for diagnostics.
@@ -56,7 +56,7 @@ class SystemdTests(unittest.TestCase):
             wallpaper = Path(directory) / "wall.png"
             wallpaper.write_bytes(b"image")
             with mock.patch("mpvpaper_engine.systemd.shutil.which", return_value="mpvpaper"):
-                manager.start_output("DP-1", wallpaper, "keep-open=yes", auto_pause=False)
+                manager.start_output("DP-1", wallpaper, "keep-open=yes", auto_pause=False, backend="mpvpaper")
         self.assertNotIn("--auto-pause", runner.calls[0][0])
 
     def test_missing_mpvpaper_is_reported(self):
@@ -65,7 +65,9 @@ class SystemdTests(unittest.TestCase):
             wallpaper.touch()
             with mock.patch("mpvpaper_engine.systemd.shutil.which", return_value=None):
                 with self.assertRaises(SystemdError):
-                    SystemdManager(RecordingRunner()).start_output("DP-1", wallpaper, "")
+                    SystemdManager(RecordingRunner()).start_output(
+                        "DP-1", wallpaper, "", backend="mpvpaper"
+                    )
 
     def test_stop_and_restart_target_only_requested_output(self):
         runner = RecordingRunner()

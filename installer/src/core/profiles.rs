@@ -144,7 +144,7 @@ pub fn load_profile<P: AsRef<Path>>(path: P) -> Result<Profile> {
     Ok(profile)
 }
 
-fn find_repo_root(path: &Path) -> Option<PathBuf> {
+pub fn find_repo_root(path: &Path) -> Option<PathBuf> {
     if let Ok(path) = std::env::var("DHC_REPO_ROOT") {
         let path = PathBuf::from(path);
         if path.join("manifests/profiles.json").is_file() {

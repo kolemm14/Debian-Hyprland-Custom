@@ -125,6 +125,15 @@ class ApplicationRegistryTests(unittest.TestCase):
         module = (ROOT / "apps/system-apps/mpvpaper-engine/mpvpaper_engine/__init__.py").read_text(encoding="utf-8")
         runtime_version = next(line.split('"')[1] for line in module.splitlines() if line.startswith("__version__"))
         self.assertEqual(app["version"], runtime_version.removesuffix(".dev1"))
+        runtime_dependencies = set(app["dependencies"]["runtime"])
+        optional_dependencies = set(app["optional_dependencies"])
+        self.assertTrue({
+            "ffmpeg", "ffmpegthumbnailer", "ffprobe", "python3", "python3-gi",
+            "gir1.2-gtk-4.0", "gir1.2-adw-1", "systemctl", "systemd-run",
+        }.issubset(runtime_dependencies))
+        self.assertTrue({"mpvpaper", "mpv", "qdbus6", "hyprctl", "gir1.2-webkit-6.0"}
+                        .issubset(optional_dependencies))
+        self.assertFalse({"hyprctl", "mpvpaper"} & runtime_dependencies)
         self.assertTrue((ROOT / "apps/system-apps/mpvpaper-engine" / app["app_entry"]).is_file())
         self.assertTrue((ROOT / "apps/system-apps/mpvpaper-engine" / app["ui_entry"]).is_file())
 
@@ -146,6 +155,46 @@ class ApplicationRegistryTests(unittest.TestCase):
             and rule.get("generate_mpvpaper_hub_desktop") is True
             for rule in rules
         ))
+        self.assertTrue(any(
+            rule.get("source") == "apps/system-apps/mpvpaper-engine/integrations/**/*"
+            and rule.get("destination") == "home:.local/lib/mpvpaper-engine/{relative}"
+            for rule in rules
+        ))
+
+    def test_mpvpaper_updater_inventory_has_distinct_managed_destinations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            env = {
+                **os.environ,
+                "HOME": str(root / "home"),
+                "XDG_CONFIG_HOME": str(root / "config"),
+                "XDG_DATA_HOME": str(root / "data"),
+                "XDG_STATE_HOME": str(root / "state"),
+                "XDG_CACHE_HOME": str(root / "cache"),
+            }
+            locations = updater_files.Locations(ROOT, env)
+            inventory = updater_files.inventory(ROOT, locations, {"mpvpaper-engine"})
+
+        self.assertIn(
+            "home:.local/share/applications/io.github.kebemouhamet08.MPVpaperEngine.desktop",
+            inventory,
+        )
+        self.assertIn(
+            "home:.local/share/applications/io.github.kebemouhamet08.MPVpaperEngine.Hub.desktop",
+            inventory,
+        )
+        self.assertIn(
+            "home:.local/lib/mpvpaper-engine/integrations/gnome-shell/mpvpaper-engine-bg@kebemouhamet08.github.io/extension.js",
+            inventory,
+        )
+        self.assertIn(
+            "home:.local/share/gnome-shell/extensions/mpvpaper-engine-bg@kebemouhamet08.github.io/extension.js",
+            inventory,
+        )
+        self.assertIn(
+            "home:.local/share/plasma/wallpapers/io.github.kebemouhamet08.mpvpaper/contents/ui/main.qml",
+            inventory,
+        )
 
 
 if __name__ == "__main__":

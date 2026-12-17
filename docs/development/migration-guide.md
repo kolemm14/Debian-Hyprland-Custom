@@ -19,6 +19,7 @@ After each slice, run the app tests/build, relevant shell/Python/Rust checks, re
 | `manager/` | `apps/system-apps/custom-manager/` (candidate) | C/GTK app plus Makefile/data/tests and installer links; preserve CLI/manager paths and optionality. |
 | `config/v2/`, `config/caelestia/`, selected `config/hypr/` | `apps/workspaces/custom-debian-v2-immersive/` and `apps/workspaces/caelestia/` | Shared Hyprland scripts/assets and installer overlaps; ownership must be split explicitly, not copied. |
 | `config/nova-shell/`, selected `config/hypr/` | `apps/workspaces/nova-shell/` | Shared session mode and Hyprland integrations; maintain distinct install/updater contracts. |
+| Intended Deblestia Aurora | Nova-derived Quickshell/QML workspace (not yet a separate app tree) | Product direction; keep distinct from the imported native C++/Meson compatibility prototype. |
 | `config/waybar/nova-mini/`, Nova 2 config/styles, selected `config/hypr/` | `apps/waybars/nova-2-waybar/` | Modified and untracked Nova Mini work; preserve Liquid Flow and symlinks to shared Waybar assets. Nova Mini stays in Nova 2. |
 | Deblestia Bar paths under `config/waybar/` | `apps/waybars/deblestia-bar/` | Overlapping Waybar tree and shared themes/config; updater installs by broad globs. |
 | `hyprscape/` application source | `apps/workspaces/aurora/hyprscape/` | HyprScape is an Aurora workspace component. Its source and installer now point to the migrated path; the nested NabyScape reference remains outside the migrated source. |
@@ -28,4 +29,4 @@ After each slice, run the app tests/build, relevant shell/Python/Rust checks, re
 
 MirrorBridge is path-autonomous in its Rust crate, but not reference-autonomous: the root installer, component table, update manifest, updater sentinel, manager data, and README sparse-checkout instructions refer to its old source path. The path migration must update those source references while preserving installed destination paths and component ID `mirrorbridge`. Its currently ignored Cargo target directory is generated output and must remain behind.
 
-The repository remains deliberately dirty with separate MPVpaper Engine, manager, and installer work. Aurora source import and HyprScape relocation are tracked as a separate workspace migration; both NabyScape reference checkouts remain untouched. No commit or push is part of this guide.
+The repository remains deliberately dirty with separate MPVpaper Engine, manager, and installer work. The native Aurora import and HyprScape relocation are retained as a compatibility prototype, not as the canonical Quickshell/QML product direction; both NabyScape reference checkouts remain untouched. No commit or push is part of this guide.

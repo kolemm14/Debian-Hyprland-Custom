@@ -1,3 +1,4 @@
+import io
 from pathlib import Path
 import subprocess
 import sys
@@ -306,9 +307,14 @@ class DiscoveryDownloadTests(unittest.TestCase):
             downloader = DiscoveryDownloader(Path(directory))
             with mock.patch("mpvpaper_engine.discovery_download.youtube_download_command",
                             return_value=["yt-dlp"]), \
-                    mock.patch("mpvpaper_engine.discovery_download.subprocess.run",
-                               return_value=subprocess.CompletedProcess(
-                                   ["yt-dlp"], 0, stdout=f"{video}\n", stderr="")), \
+                    mock.patch(
+                        "mpvpaper_engine.discovery_download.subprocess.Popen",
+                        return_value=mock.Mock(
+                            stdout=io.StringIO(f"{video}\n"),
+                            poll=mock.Mock(return_value=0),
+                            wait=mock.Mock(return_value=0),
+                        ),
+                    ), \
                     mock.patch("mpvpaper_engine.discovery_download.media_dimensions",
                                return_value=(1920, 1080)):
                 result = downloader._yt_dlp("https://media.example/video", "video", 720)

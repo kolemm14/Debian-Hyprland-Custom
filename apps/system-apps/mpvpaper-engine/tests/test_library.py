@@ -174,6 +174,7 @@ class CoreLibraryTests(unittest.TestCase):
             "('image', 'video', 'scene', 'web')",
             "('image', 'video', 'web')",
         )
+        self.paths.data_home.mkdir(mode=0o700, parents=True, exist_ok=True)
         with sqlite3.connect(self.paths.library_db) as connection:
             connection.executescript(old_schema)
             connection.execute("""

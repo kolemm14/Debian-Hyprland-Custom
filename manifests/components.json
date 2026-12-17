@@ -9,7 +9,7 @@
       "type": "core",
       "canonical_location": "core/",
       "version": null,
-      "maturity": "stable",
+      "maturity": "beta",
       "importance": "required",
       "dependencies": [],
       "conflicts": [],
@@ -211,7 +211,8 @@
       "version": "1.0.0",
       "maturity": "beta",
       "importance": "recommended",
-      "dependencies": ["mpvpaper", "ffmpeg", "python3"],
+      "dependencies": ["ffmpeg", "ffmpegthumbnailer", "python3", "python3-gi", "gir1.2-gtk-4.0", "gir1.2-adw-1", "systemd"],
+      "optional_dependencies": ["mpvpaper", "mpv", "qdbus6", "hyprctl", "linux-wallpaperengine", "deno", "steamcmd", "gir1.2-webkit-6.0", "gir1.2-gtklayershell-0.1", "python3-gi-cairo"],
       "conflicts": [],
       "profiles": ["BALANCED", "FULL"],
       "commands": {
@@ -354,7 +355,7 @@
     {
       "id": "aurora-core",
       "name": "Aurora Workspace",
-      "description": "Pre-alpha native C++/Meson Aurora workspace and HyprScape component.",
+      "description": "Imported native C++/Meson prototype retained for compatibility; the intended Deblestia Aurora evolves from Nova primarily with Quickshell/QML.",
       "category": "desktop",
       "type": "desktop-shell",
       "canonical_location": "apps/workspaces/aurora/",

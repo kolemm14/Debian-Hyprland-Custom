@@ -1,5 +1,11 @@
 # Aurora Workspace — intégration
 
+> **Statut architectural (2026-12-17) :** ce document décrit l'import
+> natif C++/Meson conservé pour compatibilité, pas l'architecture cible de
+> Deblestia Aurora. La direction produit demandée est une évolution de Nova
+> principalement en Quickshell/QML. Ne pas étendre cet import comme
+> remplacement de cette direction sans décision explicite.
+
 Aurora reprend la coquille de bureau native C++ du dépôt `pctrade/end4pC` et
 l’adapte progressivement à ce monorepo. Le nom amont `end4pC++` et les chemins
 internes historiques restent préservés pendant la migration afin de ne pas casser

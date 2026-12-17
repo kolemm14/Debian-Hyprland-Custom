@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).parent))
 from storage_service import SCHEMA_VERSION, StorageService, response_for_line
 
 

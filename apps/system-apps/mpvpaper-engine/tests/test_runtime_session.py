@@ -176,7 +176,9 @@ class RuntimeSessionTests(unittest.TestCase):
         from mpvpaper_engine.models import OutputMode
         self.config.mode=OutputMode.SAME
         self.config.outputs={'*':{'wallpaper':str(self.video)},'HDMI-A-1':{'wallpaper':str(self.scene)}}
-        self.manager.reconcile()
+        with patch("mpvpaper_engine.system_integration.detect_environment",
+                   return_value=SimpleNamespace(video_backend="mpvpaper")):
+            self.manager.reconcile()
         self.assertEqual(self.manager.status('HDMI-A-1')['runtime'],'mpvpaper')
         self.lwe.start_command.assert_not_called()
 

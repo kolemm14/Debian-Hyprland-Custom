@@ -1223,10 +1223,11 @@ class EngineWindow(Adw.ApplicationWindow):
             self.discover_source_picker.set_selected(source_index + 1)
             self._syncing_source_picker = False
         youtube = self._is_youtube_uri(uri)
-        self.download_button.set_sensitive(True)
+        self.download_button.set_sensitive(not youtube)
         from mpvpaper_download import steam_workshop_id
         steam = bool(steam_workshop_id(webview.get_uri() or ""))
         self.steam_open_button.set_visible(steam)
+        self.browser_import_button.set_visible(youtube)
         self.download_button.set_tooltip_text(
             "Importer le projet téléchargé par Steam" if steam else
             "Téléchargement direct désactivé pour YouTube." if youtube else
@@ -1249,9 +1250,15 @@ class EngineWindow(Adw.ApplicationWindow):
                 uri = webview.get_uri() or ""
                 youtube = self._is_youtube_uri(uri)
                 self.browser_import_button.set_visible(youtube)
-                self.download_button.set_sensitive(True)
-                self.download_button.set_tooltip_text(None)
-                self.browser_status.set_text(webview.get_title() or "Page chargée")
+                self.download_button.set_sensitive(not youtube)
+                self.download_button.set_tooltip_text(
+                    "Téléchargement direct désactivé pour YouTube."
+                    if youtube else None
+                )
+                self.browser_status.set_text(
+                    "Téléchargement direct YouTube désactivé. Importer un fichier local."
+                    if youtube else webview.get_title() or "Page chargée"
+                )
 
     @staticmethod
     def _is_youtube_uri(uri):

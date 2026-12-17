@@ -282,6 +282,12 @@ class GuiBackend:
                     "La source YouTube doit fournir un lien HTTPS direct vers un fichier vidéo.",
                     "authorized-source-required",
                 )
+        elif is_youtube_url(uri):
+            return DownloadOutcome(
+                None,
+                "Téléchargement direct YouTube désactivé. Importez un fichier local.",
+                "youtube-disabled",
+            )
         options = {"firefox": firefox, "preferred_codecs": tuple(preferred_codecs)}
         hooks = {
             "cancel_event": cancel_event,

@@ -54,7 +54,19 @@ def disk_bytes(path=Path.home()):
     try:
         return shutil.disk_usage(path).free
     except OSError:
-        return 0
+        return None
+
+
+def available_threads():
+    affinity = getattr(os, "sched_getaffinity", None)
+    if affinity is not None:
+        try:
+            count = len(affinity(0))
+            if count > 0:
+                return count
+        except OSError:
+            pass
+    return os.cpu_count() or 1
 
 
 def network_available(opener=urllib.request.urlopen):
@@ -142,7 +154,7 @@ def detect(check_network=False):
         "kernel": platform.release(),
         "virtualization": virtualization,
         "cpu": platform.processor() or command("sh", "-c", "sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1") or "unknown",
-        "threads": os.cpu_count() or 1,
+        "threads": available_threads(),
         "ram_bytes": memory_bytes(),
         "gpu": gpu_lines or ["unknown"],
         "opengl_renderer": renderer or "unavailable",
@@ -170,6 +182,8 @@ def human(data, lang=None):
     yes, no, missing, undetected = (("yes", "no", "missing", "not detected")
                                     if lang == "en" else
                                     ("oui", "non", "absent", "non détecté"))
+    free_disk = data["disk_free_bytes"]
+    disk = f'{free_disk / gib:.1f} GiB' if free_disk is not None else missing
     rows = (
         ("Debian", data["distribution_name"]), ("Architecture", data["architecture"]),
         (("Kernel" if lang == "en" else "Noyau"), data["kernel"]),
@@ -181,7 +195,7 @@ def human(data, lang=None):
         ("Session", data["session"]), ("Hyprland", yes if data["hyprland"] else no),
         (("GNOME preserved" if lang == "en" else "GNOME conservable"), yes if data["gnome"] else undetected),
         ("Display manager", data["display_manager"]),
-        (("Free disk space" if lang == "en" else "Disque libre"), f'{data["disk_free_bytes"] / gib:.1f} GiB'),
+        (("Free disk space" if lang == "en" else "Disque libre"), disk),
     )
     return "\n".join(f"{label:20} {value}" for label, value in rows)
 

@@ -34,6 +34,26 @@ class PlaybackCallbacks(unittest.TestCase):
 
         window.backend.playback.assert_called_once_with("fit", "DP-1", "contain")
 
+    def test_library_pages_use_separate_filter_bar_and_keep_title_controls_area(self):
+        try:
+            from mpvpaper_engine.gui import EngineWindow
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+        window = SimpleNamespace(
+            pages=Mock(), search=Mock(), media_filter=Mock(),
+            page_filter_bar=Mock(), inspector_split=Mock(),
+            _suspend_browser=Mock(), reload=Mock(),
+        )
+        row = SimpleNamespace(page_name="images")
+
+        EngineWindow._page_selected(window, None, row)
+
+        window.pages.set_visible_child_name.assert_called_once_with("images")
+        window.page_filter_bar.set_visible.assert_called_once_with(True)
+        window.search.set_visible.assert_called_once_with(True)
+        window.media_filter.set_visible.assert_called_once_with(False)
+        window.inspector_split.set_show_sidebar.assert_called_once_with(True)
+
     def test_right_menu_controls_dispatch_expected_actions(self):
         try:
             from mpvpaper_engine.gui import EngineWindow

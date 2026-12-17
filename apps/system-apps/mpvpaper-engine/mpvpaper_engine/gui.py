@@ -408,13 +408,11 @@ class EngineWindow(Adw.ApplicationWindow):
         self.search = Gtk.SearchEntry(placeholder_text="Rechercher", hexpand=True)
         self.search.set_size_request(180, -1)
         self.search.connect("search-changed", lambda _entry: self.reload(scan=False))
-        header.set_title_widget(self.search)
         self.media_filter = Gtk.DropDown.new_from_strings(
             ["Tous les médias", "Live · vidéos", "Images", "Scènes", "Projets Web"]
         )
         self.media_filter.set_tooltip_text("Filtrer les types de fonds et projets")
         self.media_filter.connect("notify::selected", lambda *_args: self.reload(scan=False))
-        header.pack_start(self.media_filter)
         self.inspector_toggle = Gtk.ToggleButton(
             icon_name="sidebar-show-right-symbolic",
             active=True,
@@ -425,6 +423,13 @@ class EngineWindow(Adw.ApplicationWindow):
         refresh.connect("clicked", lambda _button: self.reload(scan=True))
         header.pack_end(refresh)
         content_toolbar.add_top_bar(header)
+
+        self.page_filter_bar = Gtk.Box(
+            spacing=8, margin_start=12, margin_end=12, margin_top=6, margin_bottom=2,
+        )
+        self.page_filter_bar.append(self.search)
+        self.page_filter_bar.append(self.media_filter)
+        content_toolbar.add_top_bar(self.page_filter_bar)
 
         status_strip = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=4, margin_bottom=4)
         status_strip.add_css_class("engine-status-strip")
@@ -2996,7 +3001,9 @@ class EngineWindow(Adw.ApplicationWindow):
         if row.page_name != "discover":
             self._suspend_browser()
         self.pages.set_visible_child_name(row.page_name)
-        self.search.set_visible(row.page_name in {"library", "favorites", "live", "images", "scenes"})
+        show_page_filters = row.page_name in {"library", "favorites", "live", "images", "scenes"}
+        self.page_filter_bar.set_visible(show_page_filters)
+        self.search.set_visible(show_page_filters)
         self.media_filter.set_visible(row.page_name in {"library", "favorites"})
         self.inspector_split.set_show_sidebar(
             row.page_name in {"library", "favorites", "live", "images", "scenes"}

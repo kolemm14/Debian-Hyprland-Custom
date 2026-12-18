@@ -193,6 +193,20 @@ class ManagedRendererWindow {
                     this._applyGeometry();
             })
         );
+        this._signals.push(
+            metaWindow.connect('size-changed', () => {
+                if (!this._isDisposed)
+                    this._applyGeometry();
+            })
+        );
+        if (Main.layoutManager?.connect) {
+            this._signals.push(
+                Main.layoutManager.connect('monitors-changed', () => {
+                    if (!this._isDisposed)
+                        this._applyGeometry();
+                })
+            );
+        }
 
         this._syncFromTitle();
     }
@@ -243,9 +257,18 @@ class ManagedRendererWindow {
     }
 
     _applyGeometry() {
-        if (!this._actor || !this._geometry)
+        if (!this._actor)
             return;
-        const {x, y, width, height} = this._geometry;
+        const monitorIndex = this._window.get_monitor?.();
+        const monitor = Number.isInteger(monitorIndex)
+            ? Main.layoutManager?.monitors?.[monitorIndex]
+            : null;
+        const geometry = monitor && monitor.width > 0 && monitor.height > 0
+            ? {x: monitor.x, y: monitor.y, width: monitor.width, height: monitor.height}
+            : this._geometry;
+        if (!geometry)
+            return;
+        const {x, y, width, height} = geometry;
         this._actor.set_position(x, y);
         this._actor.set_size(width, height);
     }

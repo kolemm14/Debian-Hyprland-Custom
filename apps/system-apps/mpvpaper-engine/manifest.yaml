@@ -1,11 +1,11 @@
 {
   "id": "mpvpaper-engine",
   "name": "MPVpaper Engine",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "category": "system-app",
   "kind": "desktop-application",
   "description": "GTK4 wallpaper manager for Debian 13 with image/video playback, local recommendations, GNOME and Plasma adapters, and optional Hub integrations. Visual validation remains platform-specific.",
-  "app_entry": "mpvpaper-engine.py",
+  "app_entry": "mpvpaper-engine-v2.py",
   "ui_entry": "mpvpaper_engine/gui.py",
   "runtime": "python",
   "build": {

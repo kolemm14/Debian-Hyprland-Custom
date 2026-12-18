@@ -77,6 +77,16 @@ class FakeIpcBackend:
 
 
 class MultiDesktopEnvironmentTests(unittest.TestCase):
+    def test_gnome_extension_tracks_live_monitor_geometry(self):
+        extension = (
+            MODULE_DIR / "integrations/gnome-shell"
+            / "mpvpaper-engine-bg@kebemouhamet08.github.io/extension.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn("metaWindow.connect('size-changed'", extension)
+        self.assertIn("Main.layoutManager.connect('monitors-changed'", extension)
+        self.assertIn("Main.layoutManager?.monitors?.[monitorIndex]", extension)
+        self.assertIn("this._actor.set_size(width, height)", extension)
+
     def test_gnome_wayland_uses_native_mpv_with_engine_ipc_and_geometry(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

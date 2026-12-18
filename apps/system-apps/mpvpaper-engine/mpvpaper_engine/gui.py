@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import sys
 import threading
 import time
 from copy import deepcopy
@@ -408,13 +409,11 @@ class EngineWindow(Adw.ApplicationWindow):
         self.search = Gtk.SearchEntry(placeholder_text="Rechercher", hexpand=True)
         self.search.set_size_request(180, -1)
         self.search.connect("search-changed", lambda _entry: self.reload(scan=False))
-        header.set_title_widget(self.search)
         self.media_filter = Gtk.DropDown.new_from_strings(
             ["Tous les médias", "Live · vidéos", "Images", "Scènes", "Projets Web"]
         )
         self.media_filter.set_tooltip_text("Filtrer les types de fonds et projets")
         self.media_filter.connect("notify::selected", lambda *_args: self.reload(scan=False))
-        header.pack_start(self.media_filter)
         self.inspector_toggle = Gtk.ToggleButton(
             icon_name="sidebar-show-right-symbolic",
             active=True,
@@ -425,6 +424,13 @@ class EngineWindow(Adw.ApplicationWindow):
         refresh.connect("clicked", lambda _button: self.reload(scan=True))
         header.pack_end(refresh)
         content_toolbar.add_top_bar(header)
+
+        self.page_filter_bar = Gtk.Box(
+            spacing=8, margin_start=12, margin_end=12, margin_top=6, margin_bottom=2,
+        )
+        self.page_filter_bar.append(self.search)
+        self.page_filter_bar.append(self.media_filter)
+        content_toolbar.add_top_bar(self.page_filter_bar)
 
         status_strip = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=4, margin_bottom=4)
         status_strip.add_css_class("engine-status-strip")
@@ -2912,6 +2918,7 @@ class EngineWindow(Adw.ApplicationWindow):
         self.fit_mode = Gtk.DropDown.new_from_strings(fit_labels)
         saved_fit_mode = self.backend.config.selected_profile.get("fit_mode", "cover")
         self.fit_mode.set_selected(fit_modes.index(saved_fit_mode) if saved_fit_mode in fit_modes else 0)
+        self.fit_mode.connect("notify::selected", self._fit_mode_changed)
         box.append(self._section("Dimensionnement des images et vidéos", self.fit_mode))
         apply_button = Gtk.Button(label="Appliquer le fond",
                                   css_classes=["suggested-action", "pill"])
@@ -2995,7 +3002,9 @@ class EngineWindow(Adw.ApplicationWindow):
         if row.page_name != "discover":
             self._suspend_browser()
         self.pages.set_visible_child_name(row.page_name)
-        self.search.set_visible(row.page_name in {"library", "favorites", "live", "images", "scenes"})
+        show_page_filters = row.page_name in {"library", "favorites", "live", "images", "scenes"}
+        self.page_filter_bar.set_visible(show_page_filters)
+        self.search.set_visible(show_page_filters)
         self.media_filter.set_visible(row.page_name in {"library", "favorites"})
         self.inspector_split.set_show_sidebar(
             row.page_name in {"library", "favorites", "live", "images", "scenes"}
@@ -3327,6 +3336,12 @@ class EngineWindow(Adw.ApplicationWindow):
         fit_modes = ("cover", "contain", "stretch")
         mode = profile.get("fit_mode", "cover")
         self.fit_mode.set_selected(fit_modes.index(mode) if mode in fit_modes else 0)
+
+    def _fit_mode_changed(self, dropdown, _param):
+        modes = ("cover", "contain", "stretch")
+        index = dropdown.get_selected()
+        if 0 <= index < len(modes):
+            self._playback_action("fit", modes[index], "Dimensionnement appliqué et enregistré")
 
     def refresh_outputs(self):
         self.tasks.run(self.backend.outputs, self._outputs_loaded, self._failed)
@@ -3741,7 +3756,11 @@ class EngineWindow(Adw.ApplicationWindow):
 
 class EngineApplication(Adw.Application):
     def __init__(self):
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        super().__init__(
+            application_id=APP_ID,
+            flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
+        )
+        self.colors_mode = False
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -3765,9 +3784,35 @@ class EngineApplication(Adw.Application):
 
     def do_activate(self):
         window = self.props.active_window or EngineWindow(self)
+        if self.colors_mode:
+            for row in self._navigation_rows(window):
+                if row.page_name == "settings":
+                    window.navigation.select_row(row)
+                    break
+            self.colors_mode = False
         window.present()
         GLib.idle_add(window.check_runtime_dependencies)
 
+    def do_command_line(self, command_line):
+        arguments = command_line.get_arguments()[1:]
+        unknown = [argument for argument in arguments if argument != "--colors"]
+        if unknown:
+            command_line.printerr(
+                f"Argument(s) GUI non pris en charge : {' '.join(unknown)}\n"
+            )
+            return 2
+        self.colors_mode = "--colors" in arguments
+        self.activate()
+        return 0
 
-def main() -> int:
-    return EngineApplication().run()
+    @staticmethod
+    def _navigation_rows(window):
+        row = window.navigation.get_first_child()
+        while row is not None:
+            yield row
+            row = row.get_next_sibling()
+
+
+def main(argv=None) -> int:
+    arguments = sys.argv if argv is None else [sys.argv[0], *argv]
+    return EngineApplication().run(arguments)

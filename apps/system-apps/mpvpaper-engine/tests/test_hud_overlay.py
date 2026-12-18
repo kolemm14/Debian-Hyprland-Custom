@@ -52,7 +52,8 @@ class HudOverlayTests(unittest.TestCase):
     def test_stop_wallpaper_never_stops_or_reconfigures_hud(self):
         systemd = mock.Mock()
         controller = PlaybackController(normalize_v2_config({"schema_version": 2}),
-                                        self.paths, systemd=systemd)
+                                        self.paths, systemd=systemd,
+                                        env_detector=lambda: mock.Mock(video_backend="mpvpaper"))
         controller.desktop_hud = self.overlay
         with mock.patch.object(controller, "_client", side_effect=AssertionError("wallpaper IPC called")):
             controller.start_hud()

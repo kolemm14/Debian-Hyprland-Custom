@@ -221,6 +221,72 @@ class PlaybackTests(unittest.TestCase):
         self.controller._apply_hud(client, "DP-1")
         client.command.assert_called_once_with("sub-remove", 7)
 
+    def test_gnome_hud_is_rendered_and_selected_as_mpv_subtitle(self):
+        self.environment = DesktopEnvironmentInfo(
+            desktop="GNOME", session_type="wayland",
+            lock_supported=False, screensaver_supported=False,
+            detected_lock_tool=None, detected_idle_tool=None,
+            details="GNOME Wayland test environment", compositor="gnome",
+            video_backend="gnome_wayland", supports_video_wallpaper=True,
+        )
+        self.controller.monitor_detector = lambda: [
+            SimpleNamespace(name="DP-1", x=0, y=0, width=2560, height=1440),
+        ]
+        self.controller.configure_hud({
+            "enabled": True, "position": {"x": 0.8, "y": 0.7},
+        })
+        client = mock.Mock()
+        client.get_property.return_value = [
+            {"type": "sub", "id": 9, "external-filename": str(self.controller.hud.path("DP-1"))},
+            {"type": "sub", "id": 10, "external-filename": "/other/subtitle.ass"},
+        ]
+
+        with mock.patch.object(self.controller, "_client", return_value=client):
+            self.assertTrue(self.controller.refresh_hud("DP-1"))
+
+        subtitle = self.controller.hud.path("DP-1")
+        client.command.assert_has_calls([
+            mock.call("sub-remove", 9),
+            mock.call("sub-add", str(subtitle), "select"),
+        ])
+        rendered = subtitle.read_text(encoding="utf-8")
+        self.assertIn("PlayResX: 2560", rendered)
+        self.assertIn("PlayResY: 1440", rendered)
+        self.assertIn(r"\pos(2048,1007)", rendered)
+
+    def test_gnome_hud_preview_refreshes_subtitle_without_touching_overlay(self):
+        self.controller.env_detector = lambda: mock.Mock(video_backend="gnome_wayland")
+        self.controller.configure_hud({"enabled": True})
+        self.controller.monitor_detector = lambda: [
+            SimpleNamespace(name="DP-1", width=1920, height=1080),
+        ]
+        client = mock.Mock()
+        client.get_property.return_value = []
+        self.controller.desktop_hud = mock.Mock()
+        with mock.patch.object(self.controller, "_client", return_value=client):
+            self.assertEqual(
+                self.controller.preview_hud("DP-1", {"position": {"x": 0.75}}),
+                {"previewed": ["DP-1"]},
+            )
+        self.assertIn(r"\pos(1440,324)", self.controller.hud.path("DP-1").read_text())
+        self.controller.desktop_hud.update.assert_not_called()
+
+    def test_gnome_start_hud_avoids_unsupported_layer_shell_overlay(self):
+        self.controller.env_detector = lambda: mock.Mock(video_backend="gnome_wayland")
+        self.controller.configure_hud({"enabled": True})
+        self.controller.monitor_detector = lambda: [
+            SimpleNamespace(name="DP-1", width=1920, height=1080),
+        ]
+        client = mock.Mock()
+        client.get_property.return_value = []
+        self.controller.desktop_hud = mock.Mock()
+        with mock.patch.object(self.controller, "_active_hud_outputs", return_value=["DP-1"]), \
+             mock.patch.object(self.controller, "_client", return_value=client):
+            self.controller.start_hud()
+        self.controller.desktop_hud.close.assert_called_once()
+        self.controller.desktop_hud.start.assert_not_called()
+        client.command.assert_called_once()
+
     def test_hud_preview_is_temporary_and_restores_persistent_settings(self):
         persistent = {"enabled": True, "position": {"x": 0.2, "y": 0.3}}
         self.controller.configure_hud(persistent)

@@ -21,7 +21,7 @@ from .config import (
 )
 from .models import ColorProfile, PerformanceMode, PlaybackState, PlaybackStatus
 from .hud import HudManager
-from .hud import normalized_hud, merge_hud, effective_hud
+from .hud import normalized_hud, merge_hud, effective_hud, preview_settings
 from .hud_overlay import DesktopHud
 from .paths import EnginePaths
 from .profiles import detect_hardware_context, effective_settings, mpv_option_fragments
@@ -425,7 +425,20 @@ class PlaybackController:
         return strategy
 
     def _apply_hud(self, client: MpvClient, output: str) -> None:
-        # Remove only our old ASS track when reusing a pre-upgrade MPV process.
+        self._remove_hud_track(client, output)
+        if self._detect_env().video_backend != "gnome_wayland":
+            return
+        geometry = self._output_geometry(output)
+        width, height = geometry[2:] if geometry else (1920, 1080)
+        settings = preview_settings(self.hud._config, output, self._hud_previews)
+        subtitle = self.hud.render(
+            output, width=width, height=height, settings_override=settings,
+        )
+        if subtitle is not None:
+            client.command("sub-add", str(subtitle), "select")
+
+    def _remove_hud_track(self, client: MpvClient, output: str) -> None:
+        """Remove only this output's generated ASS track from its MPV player."""
         tracks = client.get_property("track-list")
         for track in tracks if isinstance(tracks, list) else ():
             if not isinstance(track, dict) or track.get("type") != "sub":
@@ -436,19 +449,55 @@ class PlaybackController:
 
     def refresh_hud(self, output: str) -> bool:
         self._validate_output(output)
+        if self._detect_env().video_backend == "gnome_wayland":
+            outputs = [output] if output != "*" else self._active_hud_outputs()
+            refreshed = False
+            for target in outputs:
+                try:
+                    self._apply_hud(self._client(target), target)
+                    refreshed = True
+                except (PlaybackError, OSError, TimeoutError):
+                    continue
+            return refreshed
         return self.desktop_hud.update(self.hud._config, self._hud_previews)
 
     def start_hud(self):
-        self.desktop_hud.start(self.hud._config, self._hud_previews)
-        for output in self.config.outputs:
-            if output != "*" and any(path.is_socket() for path in mpv_socket_candidates(self.paths, output)):
-                try:
-                    self._apply_hud(self._client(output), output)
-                except PlaybackError:
-                    pass
+        gnome_mpv = self._detect_env().video_backend == "gnome_wayland"
+        if gnome_mpv:
+            self.desktop_hud.close()
+            outputs = self._active_hud_outputs()
+        else:
+            self.desktop_hud.start(self.hud._config, self._hud_previews)
+            outputs = self._active_hud_outputs()
+        for output in outputs:
+            try:
+                self._apply_hud(self._client(output), output)
+            except (PlaybackError, OSError, TimeoutError):
+                continue
 
     def stop_hud(self):
+        if self._detect_env().video_backend == "gnome_wayland":
+            for output in self._active_hud_outputs():
+                try:
+                    self._remove_hud_track(self._client(output), output)
+                except (PlaybackError, OSError, TimeoutError):
+                    continue
         self.desktop_hud.close()
+
+    def _active_hud_outputs(self) -> list[str]:
+        candidates = {output for output in self.config.outputs if output != "*"}
+        if self.state is not None:
+            try:
+                snapshot = self.state.snapshot()
+                candidates.update(
+                    output for output in snapshot.outputs if output != "*"
+                )
+            except (AttributeError, TypeError):
+                pass
+        return sorted(
+            output for output in candidates
+            if any(path.is_socket() for path in mpv_socket_candidates(self.paths, output))
+        )
 
     def _hud_outputs(self, output: str) -> list[str]:
         self._validate_output(output)

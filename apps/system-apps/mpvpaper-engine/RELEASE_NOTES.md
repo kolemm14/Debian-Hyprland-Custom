@@ -1,15 +1,14 @@
-# MPVpaper Engine 1.1.0
+# MPVpaper Engine 1.1.1
 
-MPVpaper Engine 1.1.0 améliore la lecture et la gestion des fonds sur plusieurs bureaux Linux, et rend les recommandations locales plus utiles.
+Cette version améliore l'interface et le rendu du fond sous GNOME, et corrige plusieurs problèmes d'utilisation.
 
-## Nouveautés
+## Correctifs
 
-- **GNOME Wayland** utilise le lecteur MPV natif d’Engine afin d’appliquer ses réglages de décodage et de lecture. L’extension Shell dédiée place le lecteur derrière le bureau. GNOME X11 dispose aussi d’un lecteur MPV dédié.
-- **KDE Plasma** utilise le plugin Engine quand il est disponible, puis WalPE ou MPV selon la session et les composants installés. Des adaptateurs prennent également en charge X11.
-- Les modes d’image et vidéo **Remplir**, **Afficher l’image entière** et **Étendre** sont disponibles.
-- Les contrôles de fenêtre GNOME et le cycle fermer/réouvrir ont été corrigés. Fermer la fenêtre ne coupe pas le fond; le bouton **Arrêter** contrôle le lecteur séparément.
-- La page **Découvrir → Pour vous** charge en arrière-plan des aperçus YouTube, MoeWalls, MotionBGS et Steam, les vérifie puis les met en cache. Les actualisations évitent les fonds déjà présentés et le classement diversifie les tags. Les retours **Aimer** et **Moins** restent pris en compte.
-- L’installation et les mises à jour préservent mieux les choix et fichiers personnels; le Manager Deblestia reste facultatif.
+- Changer entre **Remplir**, **Afficher l’image entière** et **Étendre** met immédiatement à jour le fond actif et enregistre le choix pour les lectures suivantes.
+- Recherche et filtres occupent une rangée séparée de l’en-tête. Les boutons de fenêtre GNOME restent ainsi accessibles sur Bibliothèque, Images et Vidéos, même avec l’inspecteur ouvert.
+- L’interface v2 devient l’entrée graphique principale. L’ancien point d’entrée reste disponible pour compatibilité et les commandes CLI sans ouvrir l’ancienne fenêtre.
+- Sous GNOME Wayland, le HUD est rendu en sous-titre ASS par le lecteur MPV du fond. Aperçu et rafraîchissement mettent à jour ce rendu sans lancer l’overlay Layer Shell non pris en charge.
+- L’extension GNOME suit les changements de taille de fenêtre et de moniteur pour aligner le lecteur sur la géométrie réelle de l’écran.
 
 ## Installation et mise à jour
 
@@ -20,13 +19,12 @@ Depuis le dépôt source, consultez le guide [MPVpaper Engine](README.md), puis 
 ./install-mpvpaper-engine.sh install
 ```
 
-Le Manager n’est pas requis. Pour une installation existante via le checkout partiel, examinez d’abord les changements avec `./update.sh --dry-run`, puis lancez `./update.sh`.
+Pour une installation existante via le checkout partiel, examinez d’abord les changements avec `./update.sh --dry-run`, puis lancez `./update.sh`.
 
 ## Tests et validation
 
-- Suite MPVpaper Engine : depuis `apps/system-apps/mpvpaper-engine`, `python3 -m unittest discover -s tests -p 'test_*.py' -v` — **575 tests réussis**.
-- Depuis la racine : `python3 -m unittest tests.test_mpvpaper_lifecycle tests.test_app_registry tests.test_component_catalog -v` — **27 tests réussis**; `python3 -m unittest tests.test_update_system -v` — **35 tests réussis**.
-- Compilation Python, syntaxe Bash et `git diff --check` réussis.
-- Les parcours GNOME Wayland et lecture vidéo ont été exercés sur la machine de développement. Les adaptateurs Plasma et X11 disposent de tests automatisés. Une validation visuelle indépendante sur chaque version de GNOME, Plasma, X11, GPU et configuration multi-écran reste à effectuer.
+- Tests ciblés HUD et lecture : `test_playback.py` — **38 réussis**, `test_hud_overlay.py` — **6 réussis**, `test_service.py` — **25 réussis**.
+- Tests GUI/backend et catalogue exécutés précédemment dans cette branche; compilation Python et `git diff --check` réussis.
+- Lecteur GNOME actif vérifié via MPV IPC avec le sous-titre ASS du HUD sélectionné. La validation visuelle du placement reste à confirmer sur les configurations d’écran prises en charge.
 
 Cette release fournit les archives source ZIP et tar.gz de GitHub; elle ne publie pas de binaire autonome.

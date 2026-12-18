@@ -101,6 +101,64 @@ exit 0
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
+    def test_gnome_check_reports_supported_backend(self):
+        mpv = self.bin / "mpv"
+        mpv.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        mpv.chmod(0o755)
+        environment = self.environment()
+        environment.update({
+            "XDG_CURRENT_DESKTOP": "GNOME",
+            "XDG_SESSION_DESKTOP": "gnome",
+            "XDG_SESSION_TYPE": "wayland",
+        })
+
+        result = subprocess.run(
+            ["bash", "./install-mpvpaper-engine.sh", "check"],
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+
+        output = result.stdout + result.stderr
+        self.assertIn("GNOME détecté : Engine utilise MPV", output)
+        self.assertNotIn("NON PRIS EN CHARGE GNOME", output)
+        self.assertNotIn("MPVpaper Engine 1.0.0-alpha", output)
+
+    def test_gnome_check_requires_mpv(self):
+        for command_name in (
+            "bash", "dirname", "date", "ffmpeg", "ffmpegthumbnailer", "ffprobe", "python3",
+            "systemctl", "systemd-run",
+        ):
+            command = self.bin / command_name
+            if command_name in {"dirname", "date"}:
+                command.symlink_to(f"/usr/bin/{command_name}")
+                continue
+            command.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            command.chmod(0o755)
+        environment = self.environment()
+        environment.update({
+            "PATH": str(self.bin),
+            "XDG_CURRENT_DESKTOP": "GNOME",
+            "XDG_SESSION_DESKTOP": "gnome",
+            "XDG_SESSION_TYPE": "wayland",
+        })
+
+        result = subprocess.run(
+            ["/bin/bash", "./install-mpvpaper-engine.sh", "check"],
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("mpv (requis pour les fonds d’écran Engine sous GNOME)", result.stderr)
+
     def test_initial_install_uses_xdg_paths_and_initial_autostart(self):
         environment = self.environment()
         self.install(environment)

@@ -11,6 +11,7 @@ import threading
 import time
 from typing import Any, Callable
 
+from . import __version__
 from .config import EngineConfig, load_config, save_config, validate_output_name
 from .ipc import EngineServer, PROTOCOL_VERSION, RPCError
 from .logging import configure_logging
@@ -29,7 +30,7 @@ from .playlists import PlaylistManager
 from .recommendations import RecommendationEngine
 
 
-ENGINE_VERSION = "1.0.0-alpha"
+ENGINE_VERSION = __version__
 LOGGER = logging.getLogger(__name__)
 
 

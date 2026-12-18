@@ -1,9 +1,11 @@
-# MPVpaper Engine 1.1.1
+# MPVpaper Engine 1.1.2
 
-Cette version améliore l'interface et le rendu du fond sous GNOME, et corrige plusieurs problèmes d'utilisation.
+Cette version corrige les métadonnées de version du service et le diagnostic GNOME de l’installateur.
 
-## Correctifs
+## Changements
 
+- L’API du service annonce la version du paquet (`1.1.2`) au lieu de l’ancienne chaîne alpha.
+- L’installateur reconnaît le backend GNOME MPV et indique que l’extension Engine doit être activée sous Wayland. MPV est vérifié comme dépendance requise pour GNOME.
 - Changer entre **Remplir**, **Afficher l’image entière** et **Étendre** met immédiatement à jour le fond actif et enregistre le choix pour les lectures suivantes.
 - Recherche et filtres occupent une rangée séparée de l’en-tête. Les boutons de fenêtre GNOME restent ainsi accessibles sur Bibliothèque, Images et Vidéos, même avec l’inspecteur ouvert.
 - L’interface v2 devient l’entrée graphique principale. L’ancien point d’entrée reste disponible pour compatibilité et les commandes CLI sans ouvrir l’ancienne fenêtre.
@@ -23,8 +25,8 @@ Pour une installation existante via le checkout partiel, examinez d’abord les 
 
 ## Tests et validation
 
-- Tests ciblés HUD et lecture : `test_playback.py` — **38 réussis**, `test_hud_overlay.py` — **6 réussis**, `test_service.py` — **25 réussis**.
-- Tests GUI/backend et catalogue exécutés précédemment dans cette branche; compilation Python et `git diff --check` réussis.
-- Lecteur GNOME actif vérifié via MPV IPC avec le sous-titre ASS du HUD sélectionné. La validation visuelle du placement reste à confirmer sur les configurations d’écran prises en charge.
+- `test_service.py` : **25 tests réussis**; la réponse de version est comparée à `__version__`.
+- Tests d’installation isolés : **6 tests réussis**, dont la détection GNOME et l’exigence de MPV.
+- Catalogue : **12 tests réussis**; `bash -n`, `py_compile` et `git diff --check` réussis.
 
 Cette release fournit les archives source ZIP et tar.gz de GitHub; elle ne publie pas de binaire autonome.

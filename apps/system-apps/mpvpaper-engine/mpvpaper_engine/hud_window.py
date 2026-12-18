@@ -96,13 +96,29 @@ def _active_wallpaper_for_output(config_home: Path, output: str) -> Path | None:
 
 
 def main():
+    backend = os.environ.get("GDK_BACKEND", "").casefold()
+    if backend not in {"wayland", "x11"}:
+        session = os.environ.get("XDG_SESSION_TYPE", "").casefold()
+        backend = "wayland" if session == "wayland" or (
+            os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY")
+        ) else "x11"
+
     import gi
     gi.require_version("Gtk", "3.0")
-    gi.require_version("GtkLayerShell", "0.1")
-    from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
+    if backend == "wayland":
+        gi.require_version("GtkLayerShell", "0.1")
+    from gi.repository import Gtk, Gdk, GLib
     import cairo
 
-    if not Gtk.init_check()[0] or not GtkLayerShell.is_supported():
+    if backend == "wayland":
+        from gi.repository import GtkLayerShell
+    else:
+        GtkLayerShell = None
+
+    if not Gtk.init_check()[0]:
+        print("Desktop HUD: impossible d'initialiser GTK.", file=sys.stderr)
+        return 1
+    if backend == "wayland" and not GtkLayerShell.is_supported():
         print("Desktop HUD: Wayland layer-shell indisponible.", file=sys.stderr)
         return 1
     state_file, config_home = Path(sys.argv[1]), Path(sys.argv[2])
@@ -115,20 +131,40 @@ def main():
     monitors, layers = [], []
     last_frame = None
 
-    def create_window(monitor):
+    def create_window(monitor, gdk_monitor):
         window = Gtk.Window()
         window.set_title("MPVpaper Desktop HUD")
+        window.set_decorated(False)
+        window.set_resizable(False)
         window.set_app_paintable(True)
-        window.set_visual(window.get_screen().get_rgba_visual())
-        GtkLayerShell.init_for_window(window)
-        GtkLayerShell.set_namespace(window, "mpvpaper-desktop-hud")
-        GtkLayerShell.set_layer(window, GtkLayerShell.Layer.BOTTOM)
-        GtkLayerShell.set_monitor(window, monitor)
-        GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.NONE)
-        GtkLayerShell.set_exclusive_zone(window, -1)
-        for edge in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM,
-                     GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
-            GtkLayerShell.set_anchor(window, edge, True)
+        rgba_visual = window.get_screen().get_rgba_visual()
+        if rgba_visual is None:
+            print("Desktop HUD: le serveur graphique ne fournit pas de visuel transparent.",
+                  file=sys.stderr)
+            return None
+        window.set_visual(rgba_visual)
+        if backend == "wayland":
+            GtkLayerShell.init_for_window(window)
+            GtkLayerShell.set_namespace(window, "mpvpaper-desktop-hud")
+            GtkLayerShell.set_layer(window, GtkLayerShell.Layer.BOTTOM)
+            GtkLayerShell.set_monitor(window, gdk_monitor)
+            GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.NONE)
+            GtkLayerShell.set_exclusive_zone(window, -1)
+            for edge in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM,
+                         GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
+                GtkLayerShell.set_anchor(window, edge, True)
+        else:
+            # KWin stacks a below-normal window above the desktop wallpaper and
+            # below application windows and panels. It therefore behaves like
+            # a non-exclusive background layer without covering the taskbar.
+            window.set_type_hint(Gdk.WindowTypeHint.NORMAL)
+            window.set_keep_below(True)
+            window.set_skip_taskbar_hint(True)
+            window.set_skip_pager_hint(True)
+            window.set_accept_focus(False)
+            window.set_focus_on_map(False)
+            window.set_default_size(int(monitor.width), int(monitor.height))
+            window.move(int(monitor.x), int(monitor.y))
         window.connect("realize", lambda widget: widget.get_window().input_shape_combine_region(
             cairo.Region(), 0, 0))
 
@@ -203,8 +239,11 @@ def main():
             active.add(monitor.name)
             window = windows.get(monitor.name)
             if window is None:
-                window = windows[monitor.name] = create_window(gdk_monitor)
-            else:
+                window = create_window(monitor, gdk_monitor)
+                if window is None:
+                    continue
+                windows[monitor.name] = window
+            elif backend == "wayland":
                 GtkLayerShell.set_monitor(window, gdk_monitor)
             window.hud_frame = (data, screen, panel_rects(layers, monitor.name), monitor_palette)
             window.show_all()

@@ -47,6 +47,52 @@ class TestSystemIntegration(unittest.TestCase):
         self.assertEqual(info.desktop, "KDE Plasma")
         self.assertTrue(info.lock_supported)
 
+    def test_kde_lockscreen_sets_plugin_image_and_preview(self):
+        import subprocess
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wallpaper = Path(tmp) / "lock.png"
+            wallpaper.write_bytes(b"image")
+            calls = []
+
+            def runner(command, **_kwargs):
+                calls.append(command)
+                return subprocess.CompletedProcess(command, 0, "", "")
+
+            adapter = KdeAdapter(runner=runner)
+            with patch("mpvpaper_engine.system_integration.shutil.which", side_effect=lambda name: "/usr/bin/kwriteconfig6" if name == "kwriteconfig6" else None):
+                result = adapter.apply_lockscreen(str(wallpaper))
+
+            self.assertTrue(result["ok"])
+            self.assertEqual(len(calls), 3)
+            self.assertIn(["--key", "WallpaperPlugin", "org.kde.image"], [call[-3:] for call in calls])
+            self.assertEqual(calls[1][-2:], ["Image", str(wallpaper.resolve())])
+            self.assertEqual(calls[2][-2:], ["PreviewImage", str(wallpaper.resolve())])
+
+    def test_kde_screensaver_sets_timeout_autolock_and_wallpaper(self):
+        import subprocess
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wallpaper = Path(tmp) / "sleep.jpg"
+            wallpaper.write_bytes(b"image")
+            calls = []
+
+            def runner(command, **_kwargs):
+                calls.append(command)
+                return subprocess.CompletedProcess(command, 0, "", "")
+
+            adapter = KdeAdapter(runner=runner)
+            with patch("mpvpaper_engine.system_integration.shutil.which", side_effect=lambda name: "/usr/bin/kwriteconfig6" if name == "kwriteconfig6" else None):
+                result = adapter.apply_screensaver(str(wallpaper), idle_delay_seconds=240)
+
+            self.assertEqual(result["minutes"], 4)
+            self.assertEqual(len(calls), 5)
+            self.assertIn(["--group", "Daemon", "--key", "Timeout", "4"], [call[-5:] for call in calls])
+            self.assertIn(["--group", "Daemon", "--key", "Autolock", "true"], [call[-5:] for call in calls])
+            self.assertEqual(calls[-1][-2:], ["PreviewImage", str(wallpaper.resolve())])
+
     def test_hyprland_adapter_preview(self):
         adapter = HyprlandAdapter()
         # Use an existing file like this test file

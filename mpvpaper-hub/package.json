@@ -15,7 +15,7 @@
     "test:recommendations": "node scripts/check-recommendations.mjs",
     "test:local": "node scripts/check-local-hub.mjs",
     "test:ipc": "node scripts/check-ipc.mjs",
-    "test": "node scripts/check-recommendations.mjs && node scripts/check-hub.mjs && node scripts/check-local-hub.mjs && node scripts/check-ipc.mjs"
+    "test": "node scripts/check-recommendations.mjs && node scripts/check-hub.mjs && node scripts/check-local-hub.mjs && node scripts/check-ipc.mjs && node scripts/check-i18n.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

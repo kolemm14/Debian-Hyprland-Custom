@@ -242,3 +242,4 @@ h1 span{background:linear-gradient(90deg,#ff5364,#ff9b72);-webkit-background-cli
   .wall-grid{grid-template-columns:1fr}
 }
 .dialog-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px;flex-wrap:wrap}
+.language-switch{display:flex;align-items:center;gap:3px;padding:3px;border:1px solid #334052;border-radius:8px}.language-switch button{min-width:34px;padding:5px 7px;border-radius:5px;color:#a6b2c2;font-size:12px;font-weight:700}.language-switch button[aria-pressed=true]{background:#37202a;color:#ff9ba5}

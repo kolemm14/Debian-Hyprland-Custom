@@ -1,35 +1,102 @@
-# Waybar Deblestia
+# Deblestia Waybar profiles
 
-Waybar provides an alternative panel layer for Deblestia. Desktop Shell and Waybar keep separate saved selections, but only one may run at a time: choosing Waybar stops the Desktop Shell before startup.
+This directory contains Deblestia's Waybar configurations, styles, modules,
+switcher, and Nova Mini controller. A Waybar is a panel layer; it is managed
+separately from a complete Desktop Shell. The UI selector stops the active shell
+before starting a Waybar and stores the selections in separate state files.
 
-## Profiles and preview
+## Profiles
 
-- **Deblestia Bar**: vertical profile; screenshots: [`docs/images/deblestia-bar-desktop.png`](../../docs/images/deblestia-bar-desktop.png) and [`docs/images/deblestia-bar-launcher.png`](../../docs/images/deblestia-bar-launcher.png).
-- **Deblestia Nova / Nova Lite**: profile files are `configs/[Deblestia] Nova` and `styles/[Deblestia] Nova.css`.
-- **Nova 2 / Nova Mini**: multi-output profile in `configs/[Deblestia] Nova 2`, style in `styles/[Deblestia] Nova 2.css`, controller and native module in `nova-mini/`; preview: [`docs/images/deblestia-nova2-desktop.png`](../../docs/images/deblestia-nova2-desktop.png).
+| Profile | Layout and purpose | Config/style |
+| --- | --- | --- |
+| **Deblestia Bar** | Vertical panel with workspace, app, media, session, and system groups. | `[Deblestia] Bar` / `[Deblestia] Bar.css` |
+| **Deblestia Nova Lite** | Nova compact profile; the Nova and Nova Lite compatibility installers use the shared Nova configuration. | `[Deblestia] Nova` / `[Deblestia] Nova.css` |
+| **Deblestia Nova 2** | Horizontal multi-output profile with Nova Mini controller/module. | `[Deblestia] Nova 2` / `[Deblestia] Nova 2.css` |
 
-Profile JSON/configuration files and CSS themes are under `configs/` and `styles/`. User edits to these files are not disposable defaults; back them up before replacing them.
+The profile files are under `configs/` and `styles/`. Nova Mini's controller,
+native GTK module, launcher, and user settings are under `nova-mini/`; its
+settings file is `nova-mini/settings.json`. Screenshots:
 
-The legacy `configs/[Deblestia] Nova` profile contains a Caelestia dashboard button. That action is guarded by `active_desktop`: it only dispatches the dashboard while Custom Debian V2 is selected. Switching to Waybar records `active_desktop=none`; it does not start Caelestia.
+- [Deblestia Bar desktop](../../docs/images/deblestia-bar-desktop.png) and
+  [launcher](../../docs/images/deblestia-bar-launcher.png).
+- [Nova 2 multi-monitor desktop](../../docs/images/deblestia-nova2-desktop.png).
 
-## Runtime and dependencies
+The Nova configuration has a Caelestia dashboard action guarded by
+`active_desktop`; it only calls the dashboard while Custom Debian V2 is the
+selected shell. Waybar profiles do not install or select Caelestia themselves.
 
-Required for the standard profiles: Hyprland, Waybar, `jq`, `rofi` (for the menu), and the commands referenced by the chosen profile. Nova 2 additionally uses Python 3, GTK 3, GTK Layer Shell, Cairo, a C compiler, `pkg-config`, Cava, and the development packages checked by `install-nova2.sh`. Some modules (clipboard, brightness, power profile, media controls) need their respective optional system commands. See `install-nova2.sh check` for the current executable/build checks; this check does not install missing packages.
+## Install and dependencies
 
-The repository targets Debian 13 and Hyprland. The profile uses Hyprland-specific layer-shell and IPC behavior; other compositors are not claimed as supported.
+Run from the repository root. The wrappers select their matching profile:
 
-## Install, switch, and stop
+```bash
+./install-deblestia-bar.sh check
+./install-deblestia-bar.sh install
+./install-deblestia-nova-lite.sh check
+./install-deblestia-nova-lite.sh install
+./install-deblestia-nova2.sh check
+./install-deblestia-nova2.sh install
+```
 
-From the repository root, run `./install-deblestia-bar.sh check` then `./install-deblestia-bar.sh install`, or use the corresponding Nova 2 wrapper `./install-deblestia-nova2.sh check` and `install`. The root `./install.sh` also offers its manifest-listed components through `./install.sh component deblestia-bar` and related IDs. Nova 2 has a dedicated compatibility installer because it is not a separate ID in `manifests/components.tsv`.
+The installer checks for Waybar, `playerctl`, Cava, `jq`, Python 3, GTK 3
+bindings, Cairo, and GTK Layer Shell. Nova 2 additionally requires a C compiler,
+`pkg-config`, and the development files checked by its installer. Hyprland and
+the commands used by enabled modules must also be available in the session.
+Optional modules may use `brightnessctl`, `cliphist`, `grim`, `hyprpicker`,
+`powerprofilesctl`, `slurp`, `swaync-client`, or `wl-copy`. `check` reports
+missing build/runtime tools; it does not install them. The target environment is
+Debian 13 with Hyprland; other compositors are not claimed.
 
-The manager is `deblestia-waybar-switch.sh`: `bar`, `nova`, `nova2`, `none`, `--start`, `--session-start`, `--stop`, `--reload`, and `--status` are supported. Waybar selection is stored in `$XDG_STATE_HOME/deblestia/active_waybar` (default `~/.local/state/deblestia/active_waybar`). Desktop state is stored separately in `active_desktop`; the old `ui-mode` is read only for migration. Session startup restores a selected Desktop Shell first, or Waybar when the Desktop Shell is `none`/unset.
+## Select, stop, and session startup
 
-Nova Mini settings are in `nova-mini/settings.json`; customize that file rather than replacing it with a default. Profile-specific module and style customization should remain local and be backed up before updates.
+The manager installed at `~/.config/waybar/deblestia-waybar-switch.sh` supports
+profile names `bar`, `nova`, `nova2`, and `none`, as well as `--menu`, `--start`,
+`--session-start`, `--stop`, `--reload`, and `--status`. Examples:
 
-## Update, remove, troubleshoot
+```bash
+~/.config/waybar/deblestia-waybar-switch.sh --menu
+~/.config/waybar/deblestia-waybar-switch.sh nova2
+~/.config/waybar/deblestia-waybar-switch.sh --status
+```
 
-Use `./update.sh --check`, `./update.sh --dry-run`, then `./update.sh` to update installed components. Use `./uninstall.sh` for the project-level removal flow; do not remove shared Hyprland or user Waybar configuration manually unless you have checked its ownership.
+Waybar selection is recorded in
+`${XDG_STATE_HOME:-~/.local/state}/deblestia/active_waybar`; Desktop Shell state
+uses `active_desktop`. At session start, the manager restores a selected Desktop
+Shell first; otherwise it starts the selected Waybar. A Waybar not owned by this
+manager is intentionally left running rather than killed.
 
-If a profile does not start, run `./install-deblestia-nova2.sh check`, validate the selected JSON with `jq`, confirm the profile CSS and referenced module commands exist, then inspect `~/.local/state/deblestia/active_waybar` and the manager's `--status`. A non-managed Waybar is intentionally left running rather than killed by the manager.
+Shared menu shortcuts are defined by the Hyprland include: `Super+Alt+W` opens
+the Waybar selector, while `Ctrl+Shift+B` is an additional selector binding in
+the current shared config. `Super+Alt+B` directly selects Custom Debian V2;
+it is not the Waybar menu.
 
-General guides: [`README.md`](../../README.md), [`docs/UPDATER.md`](../../docs/UPDATER.md), and [`docs/installation/QUICKSTART.md`](../../docs/installation/QUICKSTART.md).
+## Configuration and modules
+
+Use the profile JSON/config and CSS files as the source for module layout and
+style. Shared custom modules live in `Modules`, `ModulesCustom`, and
+`ModulesWorkspaces`; helper scripts and styles are in this directory. Back up
+local edits before reinstalling or updating. Customize Nova Mini through
+`nova-mini/settings.json` and its controller settings rather than replacing it
+with a generated default.
+
+Profile commands can depend on optional system tools. If a module is blank,
+check the executable named in its profile and inspect the Waybar log before
+changing the profile config. `deblestia-waybar-switch.sh --reload` reloads the
+managed panel.
+
+## Update, restore, and troubleshooting
+
+Use the repository updater to update files recorded as installed, and the
+project uninstall flow to remove managed components:
+
+```bash
+./update.sh --dry-run
+./update.sh
+./uninstall.sh
+```
+
+If a profile fails to start, run the matching installer `check`, validate the
+selected JSON with `jq`, confirm its CSS and module commands exist, and inspect
+`active_waybar` plus `--status`. Desktop Shell controls and ownership are covered
+in the [Hyprland guide](../hypr/README.md); shared update behavior is in
+[`docs/UPDATER.md`](../../docs/UPDATER.md).

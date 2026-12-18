@@ -1,21 +1,87 @@
 # Custom Debian V2 Immersive
 
-This component supplies the Custom Debian V2 Immersive setup and its component/theme manifests. Its Caelestia shell definition is in [`config/caelestia/`](../caelestia/); shared launchers and Hyprland configuration are in [`config/hypr/`](../hypr/). It is a Desktop Shell, not a Waybar profile.
+Custom Debian V2 Immersive is a Hyprland Desktop Shell profile built around
+Caelestia Shell and Quickshell. It is a Desktop Shell integration, not a Waybar
+profile. Waybar selection is managed separately and the shared UI manager stops
+one layer before starting the other.
 
-## Features and architecture
+## Architecture and files
 
-The installer backs up its managed paths, checks runtime prerequisites, installs the shell and Hyprland integration, and records the active Desktop Shell separately from Waybar. `components.tsv` lists required runtime entries and the optional MPVpaper integration; `themes.tsv` lists themes supported by the installer. No V2-specific screenshot is currently verified in the repository.
+- `config/v2/components.tsv` lists the required runtime entries and optional
+  MPVpaper Engine integration.
+- `config/v2/themes.tsv` records upstream HyDE theme branches tracked by this
+  profile. Listed themes must be adapted for the Debian profile before use; the
+  upstream Arch installer is not used.
+- `config/caelestia/shell.json` is the Caelestia shell definition; the Caelestia
+  guide documents its user-facing controls.
+- `config/hypr/` contains Hyprland integration and shared Desktop Shell
+  selection scripts.
+- `install-custom-debian-v2.sh` is the compatibility entry point for
+  `install-v2.sh`.
 
-## Dependencies and compatibility
+The installer saves managed files, checks prerequisites, and records active
+Desktop Shell state independently from active Waybar state. It does not make
+every theme in the upstream catalog immediately installable.
 
-The maintained manifest requires Hyprland/`hyprctl`, Quickshell git (`qs`), Caelestia CLI, and a user wallpaper directory; MPVpaper Engine is optional. Debian 13 with Hyprland is the project target. Installing Quickshell git and Caelestia follows their upstream project procedures; this component installer checks them rather than silently fetching arbitrary scripts.
+## Compatibility and prerequisites
 
-## Install, run, update, and restore
+The maintained component manifest requires:
 
-From the repository root use `./install-custom-debian-v2.sh check` and `./install-custom-debian-v2.sh install`. Select/stop the shell with `~/.config/hypr/scripts/desktop-shell-mode.sh debian-v2` / `none`. The Desktop state is `~/.local/state/deblestia/active_desktop`; Waybar has its own manager and state.
+| Requirement | Purpose |
+| --- | --- |
+| Debian-compatible Hyprland / `hyprctl` | Compositor and integration |
+| Quickshell git (`qs`) | Caelestia runtime |
+| Caelestia CLI (`caelestia`) | Shell commands and panels |
+| `~/Pictures/Wallpapers` | User wallpaper directory |
+| MPVpaper Engine | Optional wallpaper integration |
 
-The installer supports `status`, `restore`, `pam-fix`, and `theme` actions; consult its `--help` output for exact subcommands. The repository updater and uninstall flow are documented in [`docs/UPDATER.md`](../../docs/UPDATER.md) and [`README.md`](../../README.md). Back up local themes and Hyprland settings before restoring.
+Caelestia and Quickshell git are not installed by silently running an upstream
+installer. Install them through their official project instructions, then use
+the V2 check action. This repository targets Debian 13 with Hyprland; it makes
+no compatibility claim for other compositors.
+
+## Install, select, and restore
+
+From the repository root:
+
+```bash
+./install-custom-debian-v2.sh check
+./install-custom-debian-v2.sh --dry-run
+./install-custom-debian-v2.sh install
+```
+
+The default action is `install`. Other supported actions are `status`,
+`restore`, `pam-fix`, and `theme list|download ID|apply ID`. Backups are stored
+under `~/.config/debian-immersive-v2-backups/`.
+
+Select or stop the Desktop Shell with the shared selector:
+
+```bash
+~/.config/hypr/scripts/desktop-shell-mode.sh debian-v2
+~/.config/hypr/scripts/desktop-shell-mode.sh none
+```
+
+The active Desktop Shell is recorded in
+`~/.local/state/deblestia/active_desktop`. The active Waybar uses a separate
+state file. Do not stop all Waybar processes as a method of changing shells.
+
+Theme operations are driven by `themes.tsv`; the installer can list, download,
+and apply supported manifest entries. A downloaded upstream theme still needs
+profile-specific adaptation. Preserve local Hyprland and theme changes before
+restore or update. General update and ownership rules are in
+[`docs/UPDATER.md`](../../docs/UPDATER.md).
 
 ## Troubleshooting
 
-Run `check` and resolve each required runtime before selecting the shell. If it is installed but absent, inspect `qs list --all`, `hyprctl`, the `source` entry in `hyprland.conf`, and `active_desktop`. Do not stop or restart all Waybar processes to change the Desktop Shell.
+- Run `check` and resolve missing Hyprland, `qs`, or `caelestia` before selecting
+  the shell.
+- If the shell is installed but absent, inspect `qs list --all`, `hyprctl`, the
+  shell include in `hyprland.conf`, and `active_desktop`.
+- For lock-screen authentication setup on Debian, inspect the `pam-fix` action
+  before using it; it installs a tmpfiles rule for Caelestia's faillock path.
+- For external display layout, use Hyprland's monitor configuration and verify
+  the result with `hyprctl monitors all`.
+
+Detailed shell controls and troubleshooting are in
+[`config/caelestia/README.md`](../caelestia/README.md). Shared Hyprland
+integration is documented in [`config/hypr/README.md`](../hypr/README.md).

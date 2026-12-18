@@ -73,6 +73,6 @@ Le fond translucide est dessiné en QML. Le flou réel derrière la fenêtre dé
 
 Pour revenir au Desktop Shell vide sans toucher à Waybar, sélectionnez **Aucun Desktop Shell** dans `Super+Alt+S` ou exécutez `~/.config/hypr/scripts/desktop-shell-mode.sh none`. Waybar s’arrête/redémarre séparément depuis son gestionnaire. Pour installer ou vérifier les fichiers, utilisez `./install-hyprscape.sh check` puis `install`; la désinstallation indépendante est `./uninstall-hyprscape.sh`. Le projet général propose aussi `./update.sh` et `./uninstall.sh`.
 
-Si le lancement échoue, vérifiez `qs`, une session Hyprland/Wayland et `playerctl`. L’installation garde la configuration locale existante. `wpctl` et `pactl` seront reconnectés lors du portage de leurs contrôles QML. Aucun screenshot HyprScape natif n’est actuellement suivi dans ce dépôt ; les captures globales sont dans [`docs/images/`](../docs/images/). Debian 13 + Hyprland est la cible documentée.
+Si le lancement échoue, vérifiez `qs`, une session Hyprland/Wayland et `playerctl`. L’installation garde la configuration locale existante. `wpctl` et `pactl` seront reconnectés lors du portage de leurs contrôles QML. Aucun screenshot HyprScape natif n’est actuellement suivi dans ce dépôt ; les captures globales sont dans [`docs/images/`](../../../../docs/images/). Debian 13 + Hyprland est la cible documentée.
 
 Documentation générale : [`README.md`](../README.md).

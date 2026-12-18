@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -228,6 +229,46 @@ class ApplicationRegistryTests(unittest.TestCase):
             and rule.get("destination") == "home:.local/lib/mpvpaper-engine/{relative}"
             for rule in rules
         ))
+
+    def test_mpvpaper_graphical_compatibility_routes_to_v2(self):
+        app_dir = ROOT / "apps/system-apps/mpvpaper-engine"
+        app = next(item for item in registry.load_manifests(ROOT) if item["id"] == "mpvpaper-engine")
+        self.assertEqual(app["app_entry"], "mpvpaper-engine-v2.py")
+
+        desktop = (app_dir / "io.github.kebemouhamet08.MPVpaperEngine.desktop").read_text(encoding="utf-8")
+        self.assertIn("Exec=mpvpaper-engine --colors", desktop)
+        self.assertIn("Name=Couleurs du fond vidéo", desktop)
+
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            install_dir = home / ".local/lib/mpvpaper-engine"
+            install_dir.mkdir(parents=True)
+            for entry in ("mpvpaper-engine.py", "mpvpaper-engine-v2.py"):
+                executable = install_dir / entry
+                executable.write_text(
+                    f'#!/bin/sh\nprintf "%s|%s\\n" {entry} "$*"\n', encoding="utf-8"
+                )
+                executable.chmod(0o755)
+
+            expected = (
+                (("--colors",), "mpvpaper-engine-v2.py|--colors"),
+                (("--legacy",), "mpvpaper-engine-v2.py|"),
+                ((), "mpvpaper-engine-v2.py|"),
+            )
+            for arguments, expected_output in expected:
+                result = subprocess.run(
+                    ["bash", str(app_dir / "mpvpaper-engine-launcher"), *arguments],
+                    env={**os.environ, "HOME": str(home), "XDG_DATA_HOME": str(home / ".local/share")},
+                    check=True, capture_output=True, text=True,
+                )
+                self.assertEqual(result.stdout.strip(), expected_output)
+
+            result = subprocess.run(
+                ["bash", str(app_dir / "mpvpaper-engine-launcher"), "--prefetch"],
+                env={**os.environ, "HOME": str(home), "XDG_DATA_HOME": str(home / ".local/share")},
+                check=True, capture_output=True, text=True,
+            )
+            self.assertEqual(result.stdout.strip(), "mpvpaper-engine.py|--prefetch")
 
     def test_mpvpaper_updater_inventory_has_distinct_managed_destinations(self):
         with tempfile.TemporaryDirectory() as temporary:

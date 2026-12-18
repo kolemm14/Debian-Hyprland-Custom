@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import sys
 import threading
 import time
 from copy import deepcopy
@@ -3755,7 +3756,11 @@ class EngineWindow(Adw.ApplicationWindow):
 
 class EngineApplication(Adw.Application):
     def __init__(self):
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        super().__init__(
+            application_id=APP_ID,
+            flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
+        )
+        self.colors_mode = False
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -3779,9 +3784,35 @@ class EngineApplication(Adw.Application):
 
     def do_activate(self):
         window = self.props.active_window or EngineWindow(self)
+        if self.colors_mode:
+            for row in self._navigation_rows(window):
+                if row.page_name == "settings":
+                    window.navigation.select_row(row)
+                    break
+            self.colors_mode = False
         window.present()
         GLib.idle_add(window.check_runtime_dependencies)
 
+    def do_command_line(self, command_line):
+        arguments = command_line.get_arguments()[1:]
+        unknown = [argument for argument in arguments if argument != "--colors"]
+        if unknown:
+            command_line.printerr(
+                f"Argument(s) GUI non pris en charge : {' '.join(unknown)}\n"
+            )
+            return 2
+        self.colors_mode = "--colors" in arguments
+        self.activate()
+        return 0
 
-def main() -> int:
-    return EngineApplication().run()
+    @staticmethod
+    def _navigation_rows(window):
+        row = window.navigation.get_first_child()
+        while row is not None:
+            yield row
+            row = row.get_next_sibling()
+
+
+def main(argv=None) -> int:
+    arguments = sys.argv if argv is None else [sys.argv[0], *argv]
+    return EngineApplication().run(arguments)

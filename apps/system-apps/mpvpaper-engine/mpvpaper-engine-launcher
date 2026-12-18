@@ -22,9 +22,17 @@ if [ ! -d "$install_dir" ]; then
 fi
 
 case "${1:-}" in
-    --colors|--prefetch|--prefetch-continuous|--prefetch-all|--legacy)
-        if [ "${1:-}" = --legacy ]; then shift; fi
+    --prefetch|--prefetch-continuous|--prefetch-all)
         exec "$install_dir/mpvpaper-engine.py" "$@"
+        ;;
+    --legacy)
+        # Keep the old flag as an alias, but never launch the legacy window.
+        shift
+        exec "$install_dir/mpvpaper-engine-v2.py" "$@"
+        ;;
+    --colors)
+        # The v2 GUI handles this action, including for an existing instance.
+        exec "$install_dir/mpvpaper-engine-v2.py" "$@"
         ;;
     --detach)
         shift

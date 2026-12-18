@@ -86,6 +86,9 @@ class MultiDesktopEnvironmentTests(unittest.TestCase):
         self.assertIn("Main.layoutManager.connect('monitors-changed'", extension)
         self.assertIn("Main.layoutManager?.monitors?.[monitorIndex]", extension)
         self.assertIn("this._actor.set_size(width, height)", extension)
+        self.assertIn("backgroundGroup.add_child(actor)", extension)
+        self.assertNotIn("Clutter.Clone", extension)
+        self.assertNotIn("_createBackgroundActor", extension)
 
     def test_gnome_wayland_uses_native_mpv_with_engine_ipc_and_geometry(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -106,8 +109,8 @@ class MultiDesktopEnvironmentTests(unittest.TestCase):
 
             self.assertEqual(result, 0)
             command = popen.call_args.args[0]
-            self.assertEqual(command[:5], [
-                "/usr/bin/mpv", "--no-config", "--no-border", "--force-window=yes",
+            self.assertEqual(command[:6], [
+                "/usr/bin/mpv", "--no-config", "--no-border", "--osc=no", "--force-window=yes",
                 "--title=mpvpaper-engine-bg:eDP-1@0,0,1920x1080",
             ])
             self.assertIn(f"--input-ipc-server={socket_path}", command)

@@ -1,16 +1,10 @@
 // MPVpaper Engine GNOME Shell Extension
-// Uses Hanabi-style BackgroundManager._createBackgroundActor + Clutter.Clone
-// injection and keep-minimized window management for Wayland & X11 compatibility.
+// Places one managed MPV window actor directly in GNOME's background group.
 
-import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
-import GObject from 'gi://GObject';
-import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
-import St from 'gi://St';
 
-import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Workspace from 'resource:///org/gnome/shell/ui/workspace.js';
 import * as WorkspaceThumbnail from 'resource:///org/gnome/shell/ui/workspaceThumbnail.js';
@@ -18,8 +12,6 @@ import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extension
 
 const TITLE_PREFIX = 'mpvpaper-engine-bg:';
 const TITLE_RE = /^mpvpaper-engine-bg:([^@]+)(?:@(-?\d+),(-?\d+),(\d+)x(\d+))?$/;
-const RENDERER_POLL_INTERVAL_MS = 500;
-const BACKGROUND_FADE_MS = 600;
 const BACKGROUND_RELOAD_REFRESH_DELAY_MS = 500;
 
 function isRendererWindow(metaWindow) {
@@ -45,124 +37,6 @@ function parseTitleGeometry(title) {
         },
     };
 }
-
-const LiveWallpaperWidget = GObject.registerClass(
-class LiveWallpaperWidget extends St.Widget {
-    _init(backgroundActor, getAllWindowActors) {
-        super._init({
-            layout_manager: new Clutter.BinLayout(),
-            width: backgroundActor.width,
-            height: backgroundActor.height,
-            x_expand: true,
-            y_expand: true,
-            opacity: 0,
-        });
-
-        this._backgroundActor = backgroundActor;
-        this._monitorIndex = backgroundActor.monitor;
-        this._getAllWindowActors = getAllWindowActors;
-        this._isDisposed = false;
-        this._pollId = 0;
-        this._clone = null;
-        this._sourceDestroyId = 0;
-
-        this.connect('destroy', () => {
-            this._isDisposed = true;
-            if (this._pollId) {
-                GLib.source_remove(this._pollId);
-                this._pollId = 0;
-            }
-            this._clearClone();
-        });
-
-        backgroundActor.layout_manager = new Clutter.BinLayout();
-        backgroundActor.add_child(this);
-
-        this._applyWallpaper();
-    }
-
-    _clearClone() {
-        if (this._clone) {
-            if (this._sourceDestroyId && this._clone.source) {
-                try {
-                    this._clone.source.disconnect(this._sourceDestroyId);
-                } catch (_e) {
-                    // Source already finalized.
-                }
-            }
-            this._sourceDestroyId = 0;
-            this._clone.set_source(null);
-            this._clone.destroy();
-            this._clone = null;
-        }
-    }
-
-    _findRendererActor() {
-        const actors = this._getAllWindowActors().filter(
-            actor => isRendererWindow(actor.meta_window ?? actor.get_meta_window?.())
-        );
-        if (actors.length === 0)
-            return null;
-
-        const exactMonitor = actors.find(actor => {
-            const win = actor.meta_window ?? actor.get_meta_window?.();
-            return win?.get_monitor?.() === this._monitorIndex;
-        });
-        if (exactMonitor)
-            return exactMonitor;
-
-        // Single-renderer fallback when monitor index hasn't settled yet.
-        if (actors.length === 1)
-            return actors[0];
-
-        return null;
-    }
-
-    _applyWallpaper() {
-        if (this._isDisposed)
-            return;
-
-        const tryAttach = () => {
-            if (this._isDisposed) {
-                this._pollId = 0;
-                return GLib.SOURCE_REMOVE;
-            }
-
-            const renderer = this._findRendererActor();
-            if (!renderer)
-                return GLib.SOURCE_CONTINUE;
-
-            this._clearClone();
-            this._clone = new Clutter.Clone({
-                source: renderer,
-                pivot_point: new Graphene.Point({x: 0.5, y: 0.5}),
-                x_expand: true,
-                y_expand: true,
-            });
-            this._sourceDestroyId = renderer.connect('destroy', () => {
-                this._clearClone();
-                if (!this._isDisposed)
-                    this._applyWallpaper();
-            });
-            this.add_child(this._clone);
-            this.ease({
-                opacity: 255,
-                duration: BACKGROUND_FADE_MS,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            });
-            this._pollId = 0;
-            return GLib.SOURCE_REMOVE;
-        };
-
-        if (tryAttach() === GLib.SOURCE_CONTINUE && !this._pollId) {
-            this._pollId = GLib.timeout_add(
-                GLib.PRIORITY_DEFAULT,
-                RENDERER_POLL_INTERVAL_MS,
-                tryAttach
-            );
-        }
-    }
-});
 
 class ManagedRendererWindow {
     constructor(metaWindow) {
@@ -309,38 +183,11 @@ export default class MpvpaperEngineBackgroundExtension extends Extension {
         log('MPVpaper Engine: background extension enabled');
         this._injectionManager = new InjectionManager();
         this._getAllWindowActors = () => global.get_window_actors();
-        this._wallpaperActors = new Set();
         this._managedWindows = new Map();
         this._pendingWindows = new Map();
         this._reloadTimeoutId = 0;
 
         const self = this;
-
-        this._injectionManager.overrideMethod(
-            Background.BackgroundManager.prototype,
-            '_createBackgroundActor',
-            originalMethod => {
-                return function () {
-                    const backgroundActor = originalMethod.call(this);
-                    const isLockScreen = this._container?.style_class?.includes?.('screen-shield-background') ?? false;
-                    if (isLockScreen)
-                        return backgroundActor;
-
-                    const widget = new LiveWallpaperWidget(
-                        backgroundActor,
-                        () => self._getAllWindowActors()
-                    );
-                    this.wallpaperActor = widget;
-                    self._wallpaperActors.add(widget);
-                    widget.connect('destroy', actor => {
-                        self._wallpaperActors.delete(actor);
-                        if (this.wallpaperActor === actor)
-                            this.wallpaperActor = undefined;
-                    });
-                    return backgroundActor;
-                };
-            }
-        );
 
         this._injectionManager.overrideMethod(
             Shell.Global.prototype,
@@ -473,19 +320,11 @@ export default class MpvpaperEngineBackgroundExtension extends Extension {
             this._managedWindows.delete(metaWindow);
         }
 
-        for (const actor of [...this._wallpaperActors])
-            actor.destroy();
-        this._wallpaperActors.clear();
-
         this._injectionManager.clear();
         this._reloadBackgrounds();
     }
 
     _reloadBackgrounds() {
-        for (const actor of [...this._wallpaperActors])
-            actor.destroy();
-        this._wallpaperActors.clear();
-
         global.compositor?.get_laters?.().add(Meta.LaterType.BEFORE_REDRAW, () => {
             Main.layoutManager?._updateBackgrounds?.();
             try {

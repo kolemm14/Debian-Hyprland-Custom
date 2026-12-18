@@ -12,6 +12,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
+import hashlib
 import logging
 import os
 from pathlib import Path
@@ -97,6 +98,7 @@ class TaskRecord:
     _cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
     _cancel_callback: Callable[[], None] | None = field(default=None, repr=False)
     _uncancellable: bool = field(default=False, repr=False)
+    _cache_key: str | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -129,6 +131,7 @@ class TaskManager:
         self.tasks: dict[str, TaskRecord] = {}
         self._futures: dict[str, Future] = {}
         self._lock = threading.Lock()
+        self._video_conversion = threading.Semaphore(1)
         self._persist_lock = threading.Lock()
         self._closing = False
         self._executor = ThreadPoolExecutor(
@@ -536,6 +539,16 @@ class TaskManager:
         # Estimation & validation
         est_result = self.estimate(params)
         est = est_result["estimate"]
+        if est_result["media_type"] == "video":
+            from .metadata import probe_media as probe_source
+            source_meta = probe_source(path)
+            if source_meta.is_hdr is True or source_meta.has_alpha is True:
+                raise RPCError(
+                    "unsupported_source_characteristics",
+                    "La conversion MP4/H.264 standard ne préserve pas le HDR ou la transparence de cette source.",
+                )
+        else:
+            source_meta = None
         confirmed_lossy = bool(params.get("confirmed_lossy", False))
 
         if est.get("requires_lossy_confirmation") and not confirmed_lossy:
@@ -546,12 +559,13 @@ class TaskManager:
 
         # Check disk space
         try:
-            stat_vfs = shutil.disk_usage(path.parent)
+            self.paths.cache_home.mkdir(mode=0o700, parents=True, exist_ok=True)
+            stat_vfs = shutil.disk_usage(self.paths.cache_home)
             needed_bytes = int(est.get("estimated_size_mb", 150) * 1024 * 1024 * 2)
             if stat_vfs.free < needed_bytes:
                 raise RPCError(
                     "insufficient_disk_space",
-                    f"Espace disque insuffisant sur {path.parent} : requis {needed_bytes // (1024*1024)} Mo, disponible {stat_vfs.free // (1024*1024)} Mo",
+                    f"Espace disque insuffisant dans le cache {self.paths.cache_home} : requis {needed_bytes // (1024*1024)} Mo, disponible {stat_vfs.free // (1024*1024)} Mo",
                 )
         except OSError as err:
             raise RPCError("disk_check_failed", f"Vérification de l'espace disque impossible : {err}")
@@ -560,15 +574,55 @@ class TaskManager:
         task_id = uuid.uuid4().hex[:12]
         now = datetime.now(timezone.utc).isoformat()
 
-        # Output path (NEVER overwrite original)
-        output_dir = path.parent
-        stem = path.stem
-        ext = params.get("format", "mp4" if est_result["media_type"] == "video" else "webp").lstrip(".")
-        output_file = output_dir / f"{stem}_optimized.{ext}"
-        counter = 1
-        while output_file.exists() or output_file == path:
-            output_file = output_dir / f"{stem}_optimized_{counter}.{ext}"
-            counter += 1
+        # Deterministic cache key binds the artifact to source identity and
+        # conversion parameters. The source is never modified.
+        output_dir = self.paths.cache_home / "media-optimized"
+        output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        source_stat = path.stat()
+        params = dict(params)
+        params["_source_identity"] = {"size": source_stat.st_size, "mtime_ns": source_stat.st_mtime_ns}
+        if source_meta is not None and source_meta.bit_depth == 8 and source_meta.chroma_subsampling == "4:2:0" and source_meta.has_alpha is False:
+            params["_target_pixel_format"] = "yuv420p"
+        cache_payload = json.dumps({
+            "path": str(path), "size": source_stat.st_size,
+            "mtime_ns": source_stat.st_mtime_ns,
+            "resolution": params.get("resolution", DEFAULT_INITIAL_RESOLUTION),
+            "fps": params.get("fps", "original"), "codec": params.get("codec", "h264"),
+            "compression": params.get("compression", "medium"),
+        }, sort_keys=True).encode()
+        cache_key = hashlib.sha256(cache_payload).hexdigest()
+        ext = str(params.get("format", "mp4" if est_result["media_type"] == "video" else "webp")).lstrip(".").casefold()
+        allowed_extensions = {"mp4"} if est_result["media_type"] == "video" else set(IMAGE_FORMATS)
+        if ext not in allowed_extensions:
+            raise RPCError("invalid_params", "Format de sortie non pris en charge.")
+        output_file = output_dir / f"{cache_key}.{ext}"
+        if output_file.is_file() and output_file.stat().st_size:
+            manifest = output_file.with_suffix(output_file.suffix + ".json")
+            try:
+                cached_manifest = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                cached_manifest = {}
+            cache_valid = cached_manifest.get("key") == cache_key
+            if cache_valid and est_result["media_type"] == "video":
+                try:
+                    from .metadata import probe_media as probe_cached
+                    cached_meta = probe_cached(output_file)
+                    cache_valid = cached_meta.video_stream_present is True and bool(cached_meta.width and cached_meta.height)
+                except (OSError, ValueError):
+                    cache_valid = False
+            if cache_valid:
+                if est_result["media_type"] == "video":
+                    from .library import Library
+                    Library(self.paths).import_file(output_file, source="optimized")
+                task_id = uuid.uuid4().hex[:12]
+                now = datetime.now(timezone.utc).isoformat()
+                record = TaskRecord(task_id, "media_optimize", "completed", 1.0, now,
+                                    started_at=now, completed_at=now, phase="Cache disponible",
+                                    result={"input_path": str(path), "output_path": str(output_file), "cached": True})
+                with self._lock:
+                    self.tasks[task_id] = record
+                self._persist_journal()
+                return {"task_id": task_id, "state": "completed", "output_path": str(output_file), "cached": True}
 
         record = TaskRecord(
             task_id=task_id,
@@ -576,9 +630,13 @@ class TaskManager:
             state="queued",
             progress=0.0,
             created_at=now,
+            _cache_key=cache_key,
         )
 
         with self._lock:
+            for active in self.tasks.values():
+                if active._cache_key == cache_key and active.state in ACTIVE_STATES:
+                    return {"task_id": active.task_id, "state": active.state, "output_path": str(output_file), "deduplicated": True}
             self._ensure_capacity_locked()
             self.tasks[task_id] = record
             try:
@@ -628,7 +686,11 @@ class TaskManager:
                 if media_type == "image":
                     self._execute_image_optimization(task, input_path, temp_file, params)
                 else:
-                    self._execute_video_optimization(task, input_path, temp_file, params, est_result)
+                    with self._video_conversion:
+                        if task._cancel_event.is_set():
+                            self._safe_temp_cleanup(temp_file)
+                            return
+                        self._execute_video_optimization(task, input_path, temp_file, params, est_result)
 
                 if task.state == "cancelled" or task._cancel_event.is_set():
                     self._safe_temp_cleanup(temp_file)
@@ -637,9 +699,35 @@ class TaskManager:
                 # Verify result
                 if not temp_file.exists() or temp_file.stat().st_size == 0:
                     raise OptimizationError("Le fichier produit est vide ou manquant.")
+                current_stat = input_path.stat()
+                source_identity = params.get("_source_identity", {})
+                if (current_stat.st_size, current_stat.st_mtime_ns) != (source_identity.get("size"), source_identity.get("mtime_ns")):
+                    raise OptimizationError("Le média source a changé pendant l’optimisation; la sortie est abandonnée.")
+
+                if media_type == "video":
+                    from .metadata import probe_media as probe_output
+                    checked = probe_output(temp_file)
+                    if checked.video_stream_present is not True or not checked.width or not checked.height:
+                        raise OptimizationError("La sortie ne contient pas de flux vidéo exploitable.")
+                    if params.get("_target_pixel_format") == "yuv420p" and checked.pixel_format != "yuv420p":
+                        raise OptimizationError("Le format pixel de sortie ne correspond pas à la cible yuv420p.")
 
                 # Atomic move to final destination
                 shutil.move(str(temp_file), str(output_path))
+                if media_type == "video":
+                    manifest = output_path.with_suffix(output_path.suffix + ".json")
+                    temporary_manifest = manifest.with_name(f".{manifest.name}.tmp")
+                    temporary_manifest.write_text(json.dumps({"key": hashlib.sha256(json.dumps({
+                        "path": str(input_path), "size": input_path.stat().st_size,
+                        "mtime_ns": input_path.stat().st_mtime_ns,
+                        "resolution": params.get("resolution", DEFAULT_INITIAL_RESOLUTION),
+                        "fps": params.get("fps", "original"), "codec": params.get("codec", "h264"),
+                        "compression": params.get("compression", "medium"),
+                    }, sort_keys=True).encode()).hexdigest(), "source": str(input_path)}), encoding="utf-8")
+                    os.replace(temporary_manifest, manifest)
+                if media_type == "video":
+                    from .library import Library
+                    Library(self.paths).import_file(output_path, source="optimized")
 
                 final_size_mb = round(output_path.stat().st_size / (1024 * 1024), 2)
                 with self._lock:
@@ -735,6 +823,13 @@ class TaskManager:
         )
 
         base_cmd = build_ffmpeg_video_command(str(input_path), str(temp_file), cfg)
+        target_pixel_format = params.get("_target_pixel_format")
+        if target_pixel_format == "yuv420p":
+            base_cmd[base_cmd.index(str(temp_file)):base_cmd.index(str(temp_file))] = ["-pix_fmt", "yuv420p"]
+        from .profiles import _cpu_count
+        thread_count = max(1, min(4, _cpu_count()))
+        output_index = base_cmd.index(str(temp_file))
+        base_cmd[output_index:output_index] = ["-threads", str(thread_count)]
         # Add real progress reporting after -i <input>
         idx = base_cmd.index(str(input_path)) + 1
         cmd = base_cmd[:idx] + ["-progress", "pipe:1", "-nostats"] + base_cmd[idx:]

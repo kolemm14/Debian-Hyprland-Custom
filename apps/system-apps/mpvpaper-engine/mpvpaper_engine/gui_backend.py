@@ -645,30 +645,17 @@ class GuiBackend:
         resolution: str = "1080p",
         codec: str = "h264",
         runner=subprocess.run,
-    ) -> Wallpaper:
-        from .media_optimizer import VideoOptimizationConfig, build_ffmpeg_video_command
+    ) -> dict:
         wallpaper = self._wallpaper(wallpaper_id)
         if wallpaper.media_type != MediaType.VIDEO:
             raise ValueError("L’optimisation vidéo s’applique uniquement aux fonds vidéo.")
-        source = wallpaper.path
-        candidate = source.with_name(f"{source.stem}_{resolution}_{codec}.mp4")
-        counter = 1
-        while candidate.exists():
-            candidate = source.with_name(f"{source.stem}_{resolution}_{codec}_{counter}.mp4")
-            counter += 1
-        config = VideoOptimizationConfig(
-            resolution=resolution,
-            fps="original",
-            codec=codec,
-            compression="medium",
-            preserve_original=True,
-        )
-        cmd = build_ffmpeg_video_command(str(source), str(candidate), config)
-        result = runner(cmd, capture_output=True, text=True, check=False)
-        if result.returncode != 0 or not candidate.is_file():
-            candidate.unlink(missing_ok=True)
-            raise RuntimeError(result.stderr.strip() or "Échec de la conversion vidéo ffmpeg.")
-        return self.library.import_file(candidate)
+        # Use the service TaskManager so the UI never runs FFmpeg itself and the
+        # conversion inherits task cancellation, cache, and output validation.
+        return self.client.media_optimize({
+            "file_path": str(wallpaper.path), "resolution": resolution,
+            "fps": "original", "codec": codec, "compression": "medium",
+            "format": "mp4", "confirmed_lossy": True,
+        })
 
     def decoding_status(self, output: str = "*") -> dict:
         from .playback import MpvClient, mpv_socket_candidates

@@ -1,23 +1,29 @@
-# MPVpaper Engine 1.2.0
+# MPVpaper Engine 1.3.0
 
-MPVpaper Engine 1.2.0 is the stable release with a French and English interface. The selected language is saved in the Engine configuration; restart the application after changing it. Untranslated or unknown strings safely fall back to their source text.
+Version stable avec adaptation de la lecture, optimisation média plus sûre et correction du renderer GNOME Wayland.
 
-## Changes
+## Modifications
 
-- Added language selection in Settings, automatic system-language selection, and English translations for the main navigation, settings, and common actions.
-- Added English and French language selection to MPVpaper Hub, with translated interface, connection messages, errors, and contributor-facing documentation. Phase 2 and 3 languages remain planned for later community-led releases.
-- Added English installation scripts and bilingual Hub setup guides; untranslated Engine messages safely retain their source text.
-- Fixed Plasma lock-screen wallpaper configuration: explicitly selects the image plugin and writes both the image and preview. The screensaver destination now applies the selected image and enables the configured idle lock timeout.
-- Fixed the HUD window path for X11 sessions while preserving Wayland layer-shell behavior.
-- The Engine service now shuts down its background task manager cleanly.
-- Updated Engine's reported version to `1.2.0`.
+- Ajout d’une analyse média mise en cache et d’une évaluation prudente de compatibilité. AUTO peut réduire le profil pour les médias exigeants ou incertains; les profils manuels restent appliqués.
+- Détection matérielle élargie : quotas CPU, mémoire/cgroups, batterie, moteur graphique et charge cumulée des écrans. Les capacités inconnues restent inconnues et ne sont pas interprétées comme une preuve de décodage matériel.
+- Envoi des conversions vidéo au gestionnaire de tâches de fond, avec travail FFmpeg borné, annulation par l’API des tâches, validation du cache, vérification des sorties et conservation des originaux. Les formats d’image déclarés par l’optimiseur, dont PNG sans perte, sont acceptés.
+- Réduction des scans et analyses répétés de la bibliothèque, limitation des workers GUI selon les ressources disponibles et correction de la résolution de téléchargement AUTO.
+- Désactivation de l’OSC MPV sous GNOME Wayland. L’extension Shell place désormais un seul acteur MPV dans le groupe d’arrière-plan, au lieu d’afficher simultanément le clone du renderer et l’acteur déplacé.
+- Icône arrondie avec coins extérieurs transparents, installée sous le nom attendu par le lanceur.
+- Correction de l’installateur : une unité systemd utilisateur désactivée ne fait plus échouer l’installation avant la mise à jour du marqueur de version.
+
+## Compatibilité et limites
+
+- Les profils MPV s’appliquent aux backends MPV. Plasma Qt Multimedia n’expose pas les mêmes réglages; Engine refuse les changements de profil sur ce backend plutôt que de remplacer le lecteur.
+- L’évaluation média reste prudente et ne garantit pas le décodage de chaque codec/profil par un pilote donné. Le basculement runtime vers un décodeur logiciel et la vérification par média ne sont pas fournis.
+- La conversion vidéo est une opération avec perte explicitement demandée; l’original est conservé et le chemin H.264 standard refuse les vidéos HDR ou avec alpha. L’interface GTK n’expose pas encore de politique de conversion ni de commande d’annulation; l’annulation reste disponible par l’API des tâches.
+- L’extension GNOME utilise des API Shell internes. Les contrôles automatisés ne remplacent pas la vérification visuelle sur différentes versions de GNOME, configurations multi-écrans, GPU et écrans HDR.
 
 ## Validation
 
-- Full Python suite: `python3 -m unittest discover -s tests -v` — 597 tests passed.
-- Hub checks: `npm test`, TypeScript type check, and production build passed.
-- Root component catalog: 12 tests passed; installer scripts passed `bash -n`.
-- Targeted language, config, system-integration, and multi-desktop checks passed during development.
-- The UI was not visually exercised in every supported desktop session, distribution, GPU, and display configuration. The automated suite does not prove that all hardware combinations are bug-free.
+- Suite Python Engine : `python3 -m unittest discover -s tests -v` — 609 tests réussis sur l’arbre final.
+- Syntaxe de l’extension GNOME : `node --input-type=module --check` — réussie après la correction mono-acteur.
+- Régression ciblée géométrie GNOME : réussie après la correction mono-acteur.
+- Compilation Python, syntaxe shell, syntaxe JS et `git diff --check` réussis. Une vérification visuelle GNOME multi-écrans et sur d’autres versions de Shell reste hors de cette suite automatisée.
 
-This release provides source archives through GitHub; it does not publish a standalone binary.
+GitHub fournit les archives source ZIP et tar.gz; cette release ne fournit pas de binaire autonome.

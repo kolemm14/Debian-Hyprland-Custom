@@ -91,6 +91,18 @@ class TestTaskManager(unittest.TestCase):
         cancelled = self.tm.cancel_task(task_id)
         self.assertIn(cancelled["state"], {"cancelled", "completed"})
 
+    def test_start_optimize_accepts_lossless_png_output(self):
+        res = self.tm.start_optimize({
+            "file_path": str(self.sample_file),
+            "media_type": "image",
+            "format": "png",
+            "resolution": "original",
+            "compression": "weak",
+            "confirmed_lossy": True,
+        })
+        self.assertIn("task_id", res)
+        self.tm.cancel_task(res["task_id"])
+
     def test_task_not_found(self):
         with self.assertRaises(RPCError) as ctx:
             self.tm.get_task("nonexistent")

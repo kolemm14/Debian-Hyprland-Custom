@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 
 MODULE_DIR = Path(__file__).parents[1]
@@ -12,6 +13,7 @@ from mpvpaper_engine.profiles import (  # noqa: E402
     detect_hwdec,
     effective_settings,
     mpv_option_fragments,
+    recommended_gui_workers,
     select_auto,
 )
 
@@ -31,6 +33,8 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(profile.render_height, 720)
         self.assertEqual(profile.animated_preview, AnimatedPreview.OFF)
         self.assertTrue(profile.pause_on_fullscreen)
+        self.assertFalse(profile.pause_on_lock)
+        self.assertFalse(profile.pause_on_dpms)
 
     def test_balanced_profile(self):
         profile = effective_settings("balanced")
@@ -51,6 +55,8 @@ class ProfileTests(unittest.TestCase):
         self.assertIsNone(profile.fps_limit)
         self.assertIsNone(profile.render_height)
         self.assertFalse(profile.pause_on_fullscreen)
+        self.assertFalse(profile.pause_on_lock)
+        self.assertFalse(profile.pause_on_dpms)
 
     def test_auto_uses_eco_on_battery(self):
         selected, reason = select_auto(self.context(on_battery=True))
@@ -80,15 +86,47 @@ class ProfileTests(unittest.TestCase):
         selected, _ = select_auto(self.context(total_output_pixels=16_000_000))
         self.assertEqual(selected, PerformanceMode.BALANCED)
 
-    def test_auto_uses_ultra_for_capable_discrete_machine(self):
+    def test_auto_stays_bounded_for_discrete_machine(self):
         selected, _ = select_auto(self.context(
             cpu_count=8, ram_gib=16, gpu_class="discrete",
         ))
-        self.assertEqual(selected, PerformanceMode.ULTRA)
+        self.assertEqual(selected, PerformanceMode.PERFORMANCE)
+
+    def test_auto_does_not_treat_hwdec_help_as_media_compatibility(self):
+        selected, reason = select_auto(self.context(
+            cpu_count=8, ram_gib=16, gpu_class="discrete",
+            available_hwdec=("vaapi", "nvdec"),
+        ))
+        self.assertEqual(selected, PerformanceMode.PERFORMANCE)
+        self.assertIn("media-dependent", reason)
+
+    def test_auto_uses_eco_when_cgroup_available_memory_is_low(self):
+        selected, _ = select_auto(self.context(available_ram_gib=1.5))
+        self.assertEqual(selected, PerformanceMode.ECO)
+
+    def test_gui_worker_limit_tracks_effective_machine_capacity(self):
+        gib = 1024 ** 3
+        with mock.patch("mpvpaper_engine.profiles._cpu_count", return_value=2), \
+             mock.patch("mpvpaper_engine.profiles._memory_values", return_value=(16 * gib, 8 * gib, None)):
+            self.assertEqual(recommended_gui_workers(), 1)
+        with mock.patch("mpvpaper_engine.profiles._cpu_count", return_value=4), \
+             mock.patch("mpvpaper_engine.profiles._memory_values", return_value=(16 * gib, 8 * gib, None)):
+            self.assertEqual(recommended_gui_workers(), 2)
+        with mock.patch("mpvpaper_engine.profiles._cpu_count", return_value=8), \
+             mock.patch("mpvpaper_engine.profiles._memory_values", return_value=(16 * gib, 8 * gib, None)):
+            self.assertEqual(recommended_gui_workers(), 3)
 
     def test_auto_uses_performance_for_8_to_16_gib(self):
         selected, _ = select_auto(self.context(ram_gib=12))
         self.assertEqual(selected, PerformanceMode.PERFORMANCE)
+
+    def test_auto_stays_conservative_when_display_metrics_are_unavailable(self):
+        selected, reason = select_auto(self.context(
+            cpu_count=8, ram_gib=16, gpu_class="discrete",
+            display_info_known=False,
+        ))
+        self.assertEqual(selected, PerformanceMode.BALANCED)
+        self.assertIn("display workload unknown", reason)
 
     def test_auto_does_not_choose_ultra_without_hardware_decode(self):
         selected, _ = select_auto(self.context(

@@ -74,7 +74,9 @@ class TestMediaOptimizer(unittest.TestCase):
         self.assertIn("ffmpeg", cmd[0])
         self.assertIn("-c:v", cmd)
         self.assertIn("libx265", cmd)
-        self.assertIn("scale=1280:720", " ".join(cmd))
+        self.assertIn("min(1280,iw)", " ".join(cmd))
+        self.assertNotIn("pad=", " ".join(cmd))
+        self.assertNotIn("-an", cmd)
         self.assertIn("fps=30", " ".join(cmd))
 
 

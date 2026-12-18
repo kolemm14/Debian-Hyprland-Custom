@@ -31,6 +31,7 @@ from .hud_editor_geometry import (
     canvas_from_normalized, canvas_transform, normalized_from_canvas,
 )
 from .models import Wallpaper
+from .profiles import recommended_gui_workers
 from .recommendations import Recommendation
 from .youtube_provider import YouTubeProvider, is_youtube_url
 from .i18n import LANGUAGES, set_language, tr
@@ -146,7 +147,8 @@ switch:checked { background: #ff5277; }
 
 
 class AsyncTasks:
-    def __init__(self, workers=3):
+    def __init__(self, workers=None):
+        workers = recommended_gui_workers() if workers is None else workers
         self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="mpvpaper-gui")
 
     def run(self, operation, success, failure):
@@ -3004,13 +3006,13 @@ class EngineWindow(Adw.ApplicationWindow):
         box.append(self._section("Muet", self.mute))
         box.append(self._section("Boucle", self.loop))
         self.profile = Gtk.DropDown.new_from_strings([
-            tr("AUTO · Détection matérielle"), tr("ECO · 2–4 Gio · 480p–720p"),
-            tr("BALANCED · 4–8 Gio · 720p"), tr("PERFORMANCE · 8–16 Gio · 1080p–1440p"),
-            tr("ULTRA · 16 Gio+ · 4K si décodage matériel disponible"),
+            tr("AUTO · Détection matérielle"), tr("ECO · 24 FPS · 720p max"),
+            tr("BALANCED · 30 FPS · 720p max"), tr("PERFORMANCE · 60 FPS · 1440p max"),
+            tr("ULTRA · sans limite de rendu"), tr("QUALITY · qualité sans limite"),
         ])
         self.profile.set_tooltip_text(
-            tr("Auto choisit une limite selon RAM, GPU, écrans et capacités de décodage. "
-            "AV1/HEVC dépend du fichier et du décodeur matériel disponible.")
+            tr("Auto choisit une limite selon la mémoire, le GPU, les écrans et l’alimentation. "
+               "Le décodage matériel réel dépend du fichier et du pilote.")
         )
         self.profile.connect("notify::selected", self._profile_changed)
         box.append(self._section("Performance", self.profile))
@@ -3224,7 +3226,7 @@ class EngineWindow(Adw.ApplicationWindow):
             self.status.set_text(tr("Sélectionnez au moins une destination : Bureau, Veille ou Verrouillage."))
             return
         theme_modes = ("off", "on_apply", "always")
-        profiles = ("auto", "eco", "balanced", "performance", "ultra")
+        profiles = ("auto", "eco", "balanced", "performance", "ultra", "quality")
         output = self._output()
         theme = theme_modes[self.theme_mode.get_selected()]
         profile = profiles[self.profile.get_selected()]
@@ -3295,7 +3297,7 @@ class EngineWindow(Adw.ApplicationWindow):
         wallpaper_id = self.selected.id
         self._dispatch(
             lambda: self.backend.optimize_video(wallpaper_id, resolution="1080p", codec="h264"),
-            "Vidéo optimisée en 1080p H.264 ajoutée à la bibliothèque",
+            tr("Optimisation H.264 demandée au service; l’original reste disponible"),
             refresh=True,
         )
 
@@ -3328,7 +3330,7 @@ class EngineWindow(Adw.ApplicationWindow):
         self._playback_action(action, switch.get_active())
 
     def _profile_changed(self, dropdown, _param):
-        values = ("auto", "eco", "balanced", "performance", "ultra")
+        values = ("auto", "eco", "balanced", "performance", "ultra", "quality")
         self._playback_action("profile", values[dropdown.get_selected()], "Profil appliqué")
 
     def _color_changed(self, _scale, _scroll, value):
@@ -3340,7 +3342,7 @@ class EngineWindow(Adw.ApplicationWindow):
         settings = {"volume": int(self.volume.get_value()), "muted": self.mute.get_active(),
                     "speed": (0.5, 0.75, 1.0, 1.25, 1.5)[self.speed.get_selected()],
                     "loop": self.loop.get_active(),
-                    "performance_profile": ("auto", "eco", "balanced", "performance", "ultra")[self.profile.get_selected()]}
+                    "performance_profile": ("auto", "eco", "balanced", "performance", "ultra", "quality")[self.profile.get_selected()]}
         self._playback_action("save", settings, "Réglages enregistrés pour les prochaines lectures")
 
     def _playback_action(self, action, value=None, message="Réglage appliqué"):

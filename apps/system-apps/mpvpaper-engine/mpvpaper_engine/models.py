@@ -159,8 +159,8 @@ class PerformanceProfile:
     fps_limit: int | None = None
     render_height: int | None = None
     pause_on_fullscreen: bool = True
-    pause_on_lock: bool = True
-    pause_on_dpms: bool = True
+    pause_on_lock: bool = False
+    pause_on_dpms: bool = False
     animated_preview: AnimatedPreview = AnimatedPreview.SELECTION
     theme_analysis_frames: int = 4
 

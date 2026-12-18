@@ -20,6 +20,8 @@ DEFAULT_CATEGORY_QUOTAS = {
     "thumbnails": 128 * MIB,
     "temporary": 96 * MIB,
     "palette_log": 32 * MIB,
+    "media_analysis": 32 * MIB,
+    "media_optimized": 384 * MIB,
 }
 SUGGESTION_MAX_AGE = 30 * 24 * 60 * 60
 INDEX_FILENAME = "cache-index.json"
@@ -62,6 +64,8 @@ class CacheManager:
             "thumbnails": (self.paths.thumbnail_dir,),
             "temporary": (self.paths.temp_dir,),
             "palette_log": (self.paths.palette_dir, self.paths.log_dir),
+            "media_analysis": (self.paths.cache_home / "media-analysis",),
+            "media_optimized": (self.paths.cache_home / "media-optimized",),
         }
 
     def _scan(self) -> list[CacheEntry]:

@@ -158,24 +158,17 @@ def _probe_image(path: Path, size_bytes: int) -> MediaMetadata:
 def _probe_video(path: Path, size_bytes: int, runner: Callable) -> MediaMetadata:
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
-        # Fallback metadata if ffprobe not available
-        return MediaMetadata(
-            path=str(path.resolve()),
-            media_type="video",
-            width=1920,
-            height=1080,
-            size_bytes=size_bytes,
-            duration_seconds=30.0,
-            fps=30.0,
-            codec="h264",
-        )
+        raise OptimizationError("FFprobe est requis pour analyser une vidéo; aucune métadonnée fictive ne sera utilisée.")
 
     cmd = [
         ffprobe, "-v", "error", "-select_streams", "v:0",
         "-show_entries", "stream=width,height,r_frame_rate,codec_name:format=duration",
         "-of", "json", str(path.resolve())
     ]
-    res = runner(cmd, capture_output=True, text=True, check=False)
+    try:
+        res = runner(cmd, capture_output=True, text=True, timeout=12, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise OptimizationError(f"Analyse FFprobe impossible : {error}") from error
     if res.returncode == 0:
         import json
         try:
@@ -207,16 +200,7 @@ def _probe_video(path: Path, size_bytes: int, runner: Callable) -> MediaMetadata
         except Exception:
             pass
 
-    return MediaMetadata(
-        path=str(path.resolve()),
-        media_type="video",
-        width=1920,
-        height=1080,
-        size_bytes=size_bytes,
-        duration_seconds=30.0,
-        fps=30.0,
-        codec="h264",
-    )
+    raise OptimizationError("FFprobe n’a pas trouvé de flux vidéo exploitable.")
 
 
 def estimate_video_optimization(meta: MediaMetadata, config: VideoOptimizationConfig) -> dict[str, Any]:
@@ -300,7 +284,11 @@ def build_ffmpeg_video_command(input_path: str, output_path: str, config: VideoO
     res = RESOLUTIONS[config.resolution]
     if res:
         w, h = res
-        vf_filters.append(f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2")
+        # Bound both dimensions without enlarging smaller inputs or adding bars.
+        vf_filters.append(
+            f"scale='min({w},iw)':'min({h},ih)':"
+            "force_original_aspect_ratio=decrease:force_divisible_by=2"
+        )
 
     target_fps = VIDEO_FPS[config.fps]
     if target_fps:
@@ -317,5 +305,5 @@ def build_ffmpeg_video_command(input_path: str, output_path: str, config: VideoO
         cmd.extend(["-c:v", "libx264"])
         crf = VIDEO_COMPRESSION_CRF[config.compression]["h264"]
 
-    cmd.extend(["-crf", str(crf), "-preset", "medium", "-an", str(out_p)])
+    cmd.extend(["-crf", str(crf), "-preset", "medium", str(out_p)])
     return cmd

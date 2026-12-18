@@ -7,12 +7,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
 import logging
+import os
 import subprocess
 from typing import Callable, Iterable
 
 from .metadata import (
     MEDIA_EXTENSIONS,
     MediaMetadata,
+    MetadataError,
     content_signature,
     generate_thumbnail,
     probe_media,
@@ -128,8 +130,11 @@ class Library:
         self.probe = probe
         self.thumbnail_builder = thumbnail_builder
         self.trash_runner = trash_runner
+        self._initialized = False
 
     def initialize(self) -> None:
+        if self._initialized:
+            return
         self.paths.data_home.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.paths.scenes_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self._connection() as connection:
@@ -175,6 +180,7 @@ class Library:
                 (SCHEMA_VERSION, _utc_text()),
             )
         self.paths.library_db.chmod(0o600)
+        self._initialized = True
 
     def _connect(self):
         connection = sqlite3.connect(self.paths.library_db, timeout=5)
@@ -259,7 +265,17 @@ class Library:
                     ).fetchone()
                 return self._wallpaper(existing)
 
-        metadata = self.probe(path)
+        try:
+            metadata = self.probe(path)
+        except MetadataError as error:
+            # Keep the local library usable when FFprobe is absent or a file is
+            # temporarily unreadable. Unknown values remain unknown in SQLite.
+            logging.getLogger(__name__).warning("Media metadata unavailable for %s: %s", path, error)
+            metadata = MediaMetadata(
+                media_type=MediaType.IMAGE if path.suffix.casefold() in {".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"} else MediaType.VIDEO,
+                duration=None, width=None, height=None, fps=None,
+                video_codec=None, audio_codec=None, bitrate=None,
+            )
         fingerprint = scan_fingerprint(path)
         signature = content_signature(path)
         now = _utc_text()
@@ -318,37 +334,51 @@ class Library:
     def scan(self, roots: Iterable[Path]) -> dict[str, int]:
         self.initialize()
         canonical_roots = [Path(root).expanduser().resolve() for root in roots]
+        with self._connection() as connection:
+            existing_files = {
+                row["path"]: (row["file_size"], row["mtime_ns"])
+                for row in connection.execute(
+                    "SELECT path, file_size, mtime_ns FROM wallpapers"
+                )
+            }
         found = set()
         imported = 0
         unchanged = 0
         for root in canonical_roots:
             if not root.is_dir():
                 continue
-            projects = sorted({manifest.parent for manifest in root.rglob("project.json")}, key=lambda p: len(p.parts))
-            project_roots = []
-            for project in projects:
-                if any(parent in project.parents for parent in project_roots):
+            for directory, subdirectories, filenames in os.walk(root):
+                current = Path(directory)
+                if "project.json" in filenames:
+                    # Project directories own their media files. Prune their full
+                    # subtree in the same walk to avoid a second recursive pass.
+                    subdirectories.clear()
+                    try:
+                        item = self.import_project(current)
+                    except (ValueError, OSError) as error:
+                        logging.getLogger(__name__).warning("Invalid project %s: %s", current, error)
+                    else:
+                        found.add(str(item.path))
+                        imported += 1
                     continue
-                project_roots.append(project)
-                try:
-                    item = self.import_project(project)
-                except (ValueError, OSError) as error:
-                    logging.getLogger(__name__).warning("Invalid project %s: %s", project, error)
-                    continue
-                found.add(str(item.path))
-                imported += 1
-            for path in root.rglob("*"):
-                if any(parent == path or parent in path.parents for parent in project_roots):
-                    continue
-                if path.is_file() and path.suffix.casefold() in MEDIA_EXTENSIONS:
-                    resolved = path.resolve()
-                    found.add(str(resolved))
-                    before = self.get_by_path(resolved)
+                for filename in filenames:
+                    path = current / filename
+                    if path.suffix.casefold() not in MEDIA_EXTENSIONS:
+                        continue
+                    try:
+                        resolved = path.resolve()
+                        info = resolved.stat()
+                    except OSError:
+                        continue
+                    key = str(resolved)
+                    found.add(key)
+                    before = existing_files.get(key)
                     self.import_file(resolved)
-                    if before and before.file_size == resolved.stat().st_size and before.mtime_ns == resolved.stat().st_mtime_ns:
+                    if before and before == (info.st_size, info.st_mtime_ns):
                         unchanged += 1
                     else:
                         imported += 1
+                    existing_files[key] = (info.st_size, info.st_mtime_ns)
         missing = 0
         with self._connection() as connection:
             rows = connection.execute("SELECT id, path, missing FROM wallpapers").fetchall()

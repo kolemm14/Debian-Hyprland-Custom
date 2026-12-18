@@ -105,6 +105,7 @@ class PlaybackTests(unittest.TestCase):
                 self.assertIn("image-display-duration=inf", options)
         profile["performance_profile"] = "eco"
         video_options = self.controller._mpv_options("DP-1", profile, self.wallpaper)
+        self.assertIn("osc=no", video_options)
         self.assertIn("vf-add=fps=", video_options)
         self.assertIn("vf-add=scale=", video_options)
 
@@ -428,6 +429,21 @@ class PlaybackTests(unittest.TestCase):
             "DP-1", performance_profile=mock.ANY
         )
 
+    def test_plasma_rejects_unimplemented_profile_without_replacing_wallpaper(self):
+        self.environment = DesktopEnvironmentInfo(
+            desktop="KDE Plasma", session_type="wayland",
+            lock_supported=True, screensaver_supported=True,
+            detected_lock_tool=None, detected_idle_tool=None,
+            details="Plasma test environment", compositor="plasma",
+            video_backend="plasma_plugin", supports_video_wallpaper=True,
+        )
+        with self.assertRaisesRegex(PlaybackError, "Qt Multimedia"):
+            self.controller.set_performance_profile("DP-1", "eco")
+
+        self.assertEqual(self.config.outputs["DP-1"]["performance_profile"], "auto")
+        self.systemd.stop_output.assert_not_called()
+        self.systemd.start_output.assert_not_called()
+
     def test_performance_profile_rejects_unknown_mode(self):
         with self.assertRaisesRegex(ValueError, "invalid performance"):
             self.controller.set_performance_profile("DP-1", "turbo")
@@ -448,8 +464,12 @@ class PlaybackTests(unittest.TestCase):
                     system_profile="",
                     cpu_count=8,
                     ram_gib=15.0,
+                    available_ram_gib=15.0,
                     gpu_class="integrated",
                     total_output_pixels=2_073_600,
+                    monitor_count=1,
+                    max_refresh_hz=60.0,
+                    display_info_known=True,
                     available_hwdec=("vaapi",),
                     media_fps=None,
                     media_height=None,

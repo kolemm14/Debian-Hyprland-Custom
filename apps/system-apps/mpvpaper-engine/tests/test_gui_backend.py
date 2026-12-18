@@ -618,20 +618,23 @@ class GuiBackendTests(unittest.TestCase):
         self.assertEqual(restored.path, image.resolve())
         self.assertEqual(self.backend.list_trash(), [])
 
-    def test_optimize_video_preserves_original_and_imports_h264(self):
-        def fake_runner(cmd, **_kwargs):
-            Path(cmd[-1]).write_bytes(b"mp4-optimized")
-            return mock.Mock(returncode=0, stderr="")
+    def test_optimize_video_queues_task_and_preserves_original(self):
+        queued = {"task_id": "task-123", "state": "queued"}
+        self.client.media_optimize.return_value = queued
 
-        optimized = self.backend.optimize_video(
+        result = self.backend.optimize_video(
             self.wallpaper.id,
             resolution="1080p",
             codec="h264",
-            runner=fake_runner,
         )
+
+        self.assertEqual(result, queued)
         self.assertTrue(self.wallpaper.path.is_file())
-        self.assertEqual(optimized.path.name, "night_1080p_h264.mp4")
-        self.assertTrue(optimized.path.is_file())
+        self.client.media_optimize.assert_called_once_with({
+            "file_path": str(self.wallpaper.path), "resolution": "1080p",
+            "fps": "original", "codec": "h264", "compression": "medium",
+            "format": "mp4", "confirmed_lossy": True,
+        })
 
     def test_decoding_status_reports_hardware_or_software(self):
         self.assertFalse(self.backend.decoding_status("DP-1")["active"])

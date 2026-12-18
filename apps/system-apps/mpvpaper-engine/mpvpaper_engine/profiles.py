@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import math
 import os
 from pathlib import Path
+import re
 import subprocess
 from typing import Callable
 
@@ -25,6 +27,11 @@ class HardwareContext:
     is_vm: bool = False
     is_software_renderer: bool = False
     system_profile: str = ""
+    available_ram_gib: float | None = None
+    memory_limit_gib: float | None = None
+    monitor_count: int = 0
+    max_refresh_hz: float | None = None
+    display_info_known: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,23 +52,23 @@ class EffectivePerformanceSettings:
 PROFILES = {
     PerformanceMode.ECO: EffectivePerformanceSettings(
         PerformanceMode.ECO, PerformanceMode.ECO, "auto-safe", 24, 720,
-        True, True, True, AnimatedPreview.OFF, 2, "ECO selected",
+        True, False, False, AnimatedPreview.OFF, 2, "ECO selected",
     ),
     PerformanceMode.BALANCED: EffectivePerformanceSettings(
         PerformanceMode.BALANCED, PerformanceMode.BALANCED, "auto-safe", 30, 720,
-        True, True, True, AnimatedPreview.SELECTION, 4, "BALANCED selected",
+        True, False, False, AnimatedPreview.SELECTION, 4, "BALANCED selected",
     ),
     PerformanceMode.PERFORMANCE: EffectivePerformanceSettings(
         PerformanceMode.PERFORMANCE, PerformanceMode.PERFORMANCE, "auto-safe", 60, 1440,
-        True, True, True, AnimatedPreview.SELECTION, 4, "PERFORMANCE selected",
+        True, False, False, AnimatedPreview.SELECTION, 4, "PERFORMANCE selected",
     ),
     PerformanceMode.ULTRA: EffectivePerformanceSettings(
         PerformanceMode.ULTRA, PerformanceMode.ULTRA, "auto-safe", None, None,
-        False, True, True, AnimatedPreview.SELECTION, 4, "ULTRA selected",
+        False, False, False, AnimatedPreview.SELECTION, 4, "ULTRA selected",
     ),
     PerformanceMode.QUALITY: EffectivePerformanceSettings(
         PerformanceMode.QUALITY, PerformanceMode.QUALITY, "auto-safe", None, None,
-        False, True, True, AnimatedPreview.SELECTION, 4, "QUALITY selected",
+        False, False, False, AnimatedPreview.SELECTION, 4, "QUALITY selected",
     ),
 }
 
@@ -81,6 +88,153 @@ def detect_hwdec(runner: Callable = subprocess.run) -> tuple[str, ...]:
     return tuple(name for name in known if name in lowered)
 
 
+def _read_number(path: Path) -> int | None:
+    try:
+        value = path.read_text().strip()
+        if value == "max":
+            return None
+        number = int(value)
+        return number if number >= 0 else None
+    except (OSError, ValueError):
+        return None
+
+
+def _cgroup_file(name: str, controller: str | None = None) -> Path:
+    candidates = []
+    try:
+        for line in Path("/proc/self/cgroup").read_text().splitlines():
+            _, controllers, relative = line.split(":", 2)
+            if controller is None and not controllers:
+                candidates.append(Path("/sys/fs/cgroup") / relative.lstrip("/") / name)
+            elif controller is not None and controller in controllers.split(","):
+                candidates.extend((
+                    Path("/sys/fs/cgroup") / controller / relative.lstrip("/") / name,
+                    Path("/sys/fs/cgroup") / relative.lstrip("/") / name,
+                ))
+    except (OSError, ValueError):
+        pass
+    if controller is not None:
+        candidates.extend((
+            Path("/sys/fs/cgroup") / controller / name,
+            Path("/sys/fs/cgroup") / name,
+        ))
+    else:
+        candidates.append(Path("/sys/fs/cgroup") / name)
+    return next((path for path in candidates if path.is_file()), candidates[-1])
+
+
+def _memory_values() -> tuple[int, int | None, int | None]:
+    """Return effective total, conservative available memory, and cgroup cap."""
+    total = available = 0
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            key, _, raw = line.partition(":")
+            if key in {"MemTotal", "MemAvailable"}:
+                value = int(raw.split()[0]) * 1024
+                if key == "MemTotal":
+                    total = value
+                else:
+                    available = value
+    except (OSError, ValueError, IndexError):
+        pass
+
+    limit = _read_number(_cgroup_file("memory.max"))
+    current = _read_number(_cgroup_file("memory.current"))
+    if limit is None:
+        # cgroup v1 reports "-1" for unlimited memory.
+        legacy_limit = _read_number(_cgroup_file("memory.limit_in_bytes", "memory"))
+        legacy_current = _read_number(_cgroup_file("memory.usage_in_bytes", "memory"))
+        if legacy_limit is not None and legacy_limit < (1 << 60):
+            limit, current = legacy_limit, legacy_current
+
+    effective_total = min(total, limit) if total and limit else (total or limit or 0)
+    if available:
+        if limit and current is None:
+            effective_available = 0
+        else:
+            effective_available = min(available, max(0, limit - (current or 0))) if limit else available
+    else:
+        effective_available = (
+            max(0, effective_total - current)
+            if limit and current is not None else 0
+        )
+    return effective_total, effective_available, limit
+
+
+def _cpu_count() -> int:
+    count = os.cpu_count() or 1
+    cpuset = _cgroup_file("cpuset.cpus.effective")
+    if not cpuset.is_file():
+        cpuset = _cgroup_file("cpuset.cpus", "cpuset")
+    try:
+        raw = cpuset.read_text().strip()
+        allowed = 0
+        for part in raw.split(","):
+            start, separator, end = part.partition("-")
+            allowed += (int(end) - int(start) + 1) if separator else 1
+        if allowed > 0:
+            count = min(count, allowed)
+    except (OSError, ValueError):
+        pass
+    try:
+        quota, period = _cgroup_file("cpu.max").read_text().split()[:2]
+        if quota != "max":
+            count = min(count, max(1, math.ceil(int(quota) / int(period))))
+    except (OSError, ValueError, ZeroDivisionError):
+        try:
+            quota = int(_cgroup_file("cpu.cfs_quota_us", "cpu").read_text())
+            period = int(_cgroup_file("cpu.cfs_period_us", "cpu").read_text())
+            if quota > 0 and period > 0:
+                count = min(count, max(1, math.ceil(quota / period)))
+        except (OSError, ValueError, ZeroDivisionError):
+            pass
+    return max(1, count)
+
+
+def _detect_gpu_class() -> str:
+    """Classify only clear sysfs cases; ambiguous multi-GPU systems stay unknown."""
+    devices = []
+    for device_dir in Path("/sys/class/drm").glob("card[0-9]*"):
+        if re.fullmatch(r"card\d+", device_dir.name) is None:
+            continue
+        device = device_dir / "device"
+        vendor = _read_number(device / "vendor")
+        if vendor is None:
+            try:
+                vendor = int((device / "vendor").read_text().strip(), 16)
+            except (OSError, ValueError):
+                continue
+        boot_vga = _read_number(device / "boot_vga")
+        devices.append((vendor, boot_vga == 1))
+    if not devices:
+        return "unknown"
+    if any(vendor in {0x1002, 0x10DE} and not boot for vendor, boot in devices):
+        return "discrete"
+    if len(devices) == 1 and devices[0][0] == 0x8086 and devices[0][1]:
+        return "integrated"
+    return "unknown"
+
+
+def _detect_power_saver() -> bool:
+    try:
+        profile = Path("/sys/firmware/acpi/platform_profile").read_text().strip().casefold()
+        return profile in {"low-power", "powersave", "power-saver"}
+    except OSError:
+        return False
+
+
+def recommended_gui_workers() -> int:
+    """Keep media and discovery work concurrency modest on constrained hosts."""
+    cpu_count = _cpu_count()
+    total_bytes, available_bytes, _ = _memory_values()
+    gib = 1024 ** 3
+    if cpu_count <= 2 or total_bytes < 4 * gib or available_bytes < 1536 * 1024 ** 2:
+        return 1
+    if cpu_count <= 4 or total_bytes < 8 * gib:
+        return 2
+    return 3
+
+
 def detect_hardware_context(
     *,
     total_output_pixels: int = 0,
@@ -89,18 +243,16 @@ def detect_hardware_context(
     media_fps: float | None = None,
     runner: Callable = subprocess.run,
 ) -> HardwareContext:
-    ram_gib = 0.0
-    try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemTotal:"):
-                ram_gib = int(line.split()[1]) / (1024 * 1024)
-                break
-    except (OSError, ValueError, IndexError):
-        pass
+    total_bytes, available_bytes, memory_limit_bytes = _memory_values()
     supplies = Path("/sys/class/power_supply")
     batteries = list(supplies.glob("BAT*")) if supplies.is_dir() else []
     mains = list(supplies.glob("AC*/online")) + list(supplies.glob("ADP*/online"))
-    online = any(path.read_text().strip() == "1" for path in mains if path.is_file())
+    online = False
+    for path in mains:
+        try:
+            online = online or path.read_text().strip() == "1"
+        except OSError:
+            continue
     on_battery = bool(batteries) and not online
     is_vm = False
     try:
@@ -119,17 +271,22 @@ def detect_hardware_context(
     except OSError:
         pass
     return HardwareContext(
-        cpu_count=os.cpu_count() or 1,
-        ram_gib=ram_gib,
+        cpu_count=_cpu_count(),
+        ram_gib=total_bytes / (1024 ** 3),
         total_output_pixels=max(0, int(total_output_pixels)),
-        gpu_class=gpu_class if gpu_class in {"integrated", "discrete", "unknown"} else "unknown",
+        gpu_class=(gpu_class if gpu_class in {"integrated", "discrete"} else _detect_gpu_class()),
         on_battery=on_battery,
+        power_saver=_detect_power_saver(),
         media_height=media_height,
         media_fps=media_fps,
-        available_hwdec=detect_hwdec(runner),
+        # Backend presence is not evidence that this file can be decoded by it;
+        # avoid spawning MPV during detection until a media-specific probe exists.
+        available_hwdec=(),
         is_vm=is_vm,
         is_software_renderer=is_software_renderer,
         system_profile=system_profile,
+        available_ram_gib=available_bytes / (1024 ** 3),
+        memory_limit_gib=memory_limit_bytes / (1024 ** 3) if memory_limit_bytes else None,
     )
 
 
@@ -140,19 +297,36 @@ def select_auto(context: HardwareContext) -> tuple[PerformanceMode, str]:
         return PerformanceMode.ECO, "software rendering active"
     if context.is_vm or context.system_profile in {"LITE", "LEGACY"}:
         return PerformanceMode.ECO, "virtual machine or LITE profile active"
-    if context.cpu_count <= 2 or context.ram_gib < 4:
+    if context.cpu_count <= 2 or context.ram_gib < 4 or (
+        context.available_ram_gib is not None and context.available_ram_gib < 2
+    ):
         return PerformanceMode.ECO, "limited CPU or RAM"
     if context.ram_gib <= 8:
         return PerformanceMode.BALANCED, "4–8 GiB RAM profile"
+    if not context.display_info_known:
+        return PerformanceMode.BALANCED, "display workload unknown; using a conservative limit"
+    if context.total_output_pixels >= 8_000_000 or (
+        context.monitor_count >= 3 and context.total_output_pixels > 4_000_000
+    ):
+        return PerformanceMode.BALANCED, "large combined display workload"
+    if (
+        context.total_output_pixels > 4_000_000
+        and context.max_refresh_hz is not None
+        and context.max_refresh_hz >= 120
+    ):
+        return PerformanceMode.BALANCED, "high refresh rate across a large display workload"
     if context.gpu_class == "integrated" and context.total_output_pixels > 4_000_000:
         return PerformanceMode.BALANCED, "integrated GPU driving a high pixel count"
     if (
         context.gpu_class == "discrete"
         and context.cpu_count >= 6
         and context.ram_gib >= 16
-        and bool(context.available_hwdec)
+        and (context.available_ram_gib is None or context.available_ram_gib >= 4)
     ):
-        return PerformanceMode.ULTRA, "16+ GiB RAM, discrete GPU and hardware decoding available"
+        # hwdec help lists compiled backends; it cannot prove this driver's support
+        # for the selected codec/profile. Keep AUTO bounded until per-media runtime
+        # decoding has been observed successfully.
+        return PerformanceMode.PERFORMANCE, "ample memory and a discrete GPU; decode support remains media-dependent"
     if context.ram_gib >= 8:
         return PerformanceMode.PERFORMANCE, "8–16 GiB RAM performance profile"
     return PerformanceMode.BALANCED, "balanced default for detected resources"

@@ -34,6 +34,23 @@ class PlaybackCallbacks(unittest.TestCase):
 
         window.backend.playback.assert_called_once_with("fit", "DP-1", "contain")
 
+    def test_quality_profile_is_selectable_from_playback_controls(self):
+        try:
+            from mpvpaper_engine.gui import EngineWindow
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+        window = SimpleNamespace(
+            _output=Mock(return_value="DP-1"), _dispatch=Mock(), backend=Mock(),
+        )
+        window._playback_action = MethodType(EngineWindow._playback_action, window)
+
+        EngineWindow._profile_changed(
+            window, Mock(get_selected=Mock(return_value=5)), None,
+        )
+        window._dispatch.call_args.args[0]()
+
+        window.backend.playback.assert_called_once_with("profile", "DP-1", "quality")
+
     def test_library_pages_use_separate_filter_bar_and_keep_title_controls_area(self):
         try:
             from mpvpaper_engine.gui import EngineWindow

@@ -33,7 +33,10 @@ class MetadataTests(unittest.TestCase):
         payload = {
             "streams": [
                 {"codec_type": "video", "codec_name": "h264", "width": 1920,
-                 "height": 1080, "avg_frame_rate": "30000/1001"},
+                 "height": 1080, "avg_frame_rate": "30000/1001", "profile": "High",
+                 "codec_tag_string": "avc1", "level": 40, "pix_fmt": "yuv420p",
+                 "color_transfer": "bt709", "sample_aspect_ratio": "1:1",
+                 "display_aspect_ratio": "16:9"},
                 {"codec_type": "audio", "codec_name": "aac"},
             ],
             "format": {"duration": "12.5", "bit_rate": "4000000"},
@@ -52,6 +55,11 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(result.width, 1920)
         self.assertAlmostEqual(result.fps, 29.97002997)
         self.assertEqual(result.audio_codec, "aac")
+        self.assertEqual(result.codec_profile, "High")
+        self.assertEqual(result.pixel_format, "yuv420p")
+        self.assertEqual(result.bit_depth, 8)
+        self.assertEqual(result.stream_count, 2)
+        self.assertTrue(result.video_stream_present)
 
     def test_image_has_no_fake_duration(self):
         with tempfile.TemporaryDirectory() as directory:

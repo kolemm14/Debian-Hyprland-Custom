@@ -78,6 +78,18 @@ class DownloadPolicyTests(unittest.TestCase):
         self.assertNotIn("not-allowed", selector)
         self.assertTrue(selector.endswith("b[height<=2160]"))
 
+    def test_auto_download_does_not_create_zero_height_cap(self):
+        with mock.patch.object(DOWNLOADS, "PRIVATE_PYTHON", Path("/missing")), \
+                mock.patch.object(DOWNLOADS, "LOCAL_YTDLP", Path("/bin/yt-dlp")), \
+                mock.patch.object(DOWNLOADS, "LOCAL_DENO", Path("/missing-deno")):
+            command = DOWNLOADS.youtube_download_command(
+                "https://youtube.test/watch?v=1", "/tmp/video.%(ext)s", 0,
+                preferred_codecs=("avc1",),
+            )
+        selector = command[command.index("-f") + 1]
+        self.assertNotIn("height<=0", selector)
+        self.assertIn("vcodec^=avc1", selector)
+
     def test_youtube_command_enables_available_node_js_runtime(self):
         with mock.patch.object(DOWNLOADS, "PRIVATE_PYTHON", Path("/missing")), \
                 mock.patch.object(DOWNLOADS, "LOCAL_YTDLP", Path("/bin/yt-dlp")), \

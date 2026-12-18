@@ -642,7 +642,7 @@ def run_gnome_wayland_player(
     extra_args = [f"--{token}" if not token.startswith("--") else token
                   for token in shlex.split(mpv_options)]
     cmd = [
-        mpv_bin, "--no-config", "--no-border", "--force-window=yes",
+        mpv_bin, "--no-config", "--no-border", "--osc=no", "--force-window=yes",
         f"--title={title}", f"--input-ipc-server={socket_path}",
         *extra_args, str(media_path),
     ]

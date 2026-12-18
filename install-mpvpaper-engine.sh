@@ -72,7 +72,7 @@ systemctl_state() {
     local unit="$1" state="$2"
     [ "${MPVPAPER_ENGINE_SKIP_SYSTEMD:-0}" = 1 ] && { printf 'inactive\n'; return; }
     command -v systemctl >/dev/null 2>&1 || { printf 'inactive\n'; return; }
-    systemctl --user "$state" "$unit" 2>/dev/null | head -n 1
+    systemctl --user "$state" "$unit" 2>/dev/null | head -n 1 || true
 }
 
 MISSING_REQUIRED_PKGS=()

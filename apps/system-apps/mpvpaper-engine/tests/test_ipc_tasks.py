@@ -3,10 +3,14 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from mpvpaper_engine.paths import EnginePaths
 from mpvpaper_engine.service import EngineService
 from mpvpaper_engine.ipc import EngineClient, EngineServer, RPCError
+from mpvpaper_engine.metadata import MediaMetadata as PlaybackMediaMetadata
+from mpvpaper_engine.media_optimizer import MediaMetadata as OptimizationMediaMetadata
+from mpvpaper_engine.models import MediaType
 
 
 def temporary_paths(root: Path) -> EnginePaths:
@@ -65,33 +69,45 @@ class TestIPCTasks(unittest.TestCase):
         self.assertEqual(client.request("slow-test"), {"finished": True})
 
     def test_media_estimate_and_optimize_ipc(self):
-        est = self.client.media_estimate({
-            "file_path": str(self.sample),
-            "media_type": "video",
-            "resolution": "720p",
-        })
-        self.assertIn("estimate", est)
-
-        # Optimize without confirmation should raise error
-        with self.assertRaises(Exception):
-            self.client.media_optimize({
+        optimizer_metadata = OptimizationMediaMetadata(
+            path=str(self.sample), media_type="video", width=640,
+            height=360, size_bytes=self.sample.stat().st_size,
+            duration_seconds=1, fps=24, codec="h264",
+        )
+        playback_metadata = PlaybackMediaMetadata(
+            media_type=MediaType.VIDEO, duration=1, width=640, height=360,
+            fps=24, video_codec="h264", audio_codec=None, bitrate=1000,
+            video_stream_present=True, is_hdr=False, has_alpha=False,
+        )
+        with mock.patch("mpvpaper_engine.task_manager.probe_media", return_value=optimizer_metadata), \
+             mock.patch("mpvpaper_engine.metadata.probe_media", return_value=playback_metadata):
+            est = self.client.media_estimate({
                 "file_path": str(self.sample),
                 "media_type": "video",
-                "confirmed_lossy": False,
+                "resolution": "720p",
             })
+            self.assertIn("estimate", est)
 
-        # With confirmation
-        opt = self.client.media_optimize({
-            "file_path": str(self.sample),
-            "media_type": "video",
-            "confirmed_lossy": True,
-        })
-        self.assertIn("task_id", opt)
-        task_id = opt["task_id"]
+            # Optimize without confirmation should be rejected.
+            with self.assertRaises(Exception):
+                self.client.media_optimize({
+                    "file_path": str(self.sample),
+                    "media_type": "video",
+                    "confirmed_lossy": False,
+                })
 
-        status = self.client.task_status(task_id)
-        self.assertIn("state", status)
-        self.assertEqual(status["id"], task_id)
+            # With confirmation, the request is queued and queryable over IPC.
+            opt = self.client.media_optimize({
+                "file_path": str(self.sample),
+                "media_type": "video",
+                "confirmed_lossy": True,
+            })
+            self.assertIn("task_id", opt)
+            task_id = opt["task_id"]
+
+            status = self.client.task_status(task_id)
+            self.assertIn("state", status)
+            self.assertEqual(status["id"], task_id)
 
         tasks = self.client.task_list()
         self.assertTrue(any(t["id"] == task_id for t in tasks))

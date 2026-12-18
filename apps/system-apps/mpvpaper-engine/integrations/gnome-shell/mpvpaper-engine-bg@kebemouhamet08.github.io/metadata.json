@@ -1,7 +1,7 @@
 {
   "uuid": "mpvpaper-engine-bg@kebemouhamet08.github.io",
   "name": "MPVpaper Engine Background",
-  "description": "Places MPVpaper Engine's GTK/GStreamer renderer behind the GNOME desktop windows.",
+  "description": "Places one MPV wallpaper renderer actor behind GNOME desktop windows.",
   "shell-version": ["45", "46", "47", "48", "49", "50"],
-  "version": 2
+  "version": 3
 }

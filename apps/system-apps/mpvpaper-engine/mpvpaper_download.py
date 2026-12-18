@@ -174,13 +174,11 @@ def youtube_download_command(uri, output_template, height, *, firefox=False,
     if not prefix:
         raise FileNotFoundError("yt-dlp est introuvable")
     maximum_height = int(height)
-    fallback_format = (
-        f"bv*[height<={maximum_height}]+ba/"
-        f"b[height<={maximum_height}]"
-    )
+    height_filter = f"[height<={maximum_height}]" if maximum_height > 0 else ""
+    fallback_format = f"bv*{height_filter}+ba/b{height_filter}"
     preferred_formats = [
-        f"bv*[height<={maximum_height}][vcodec^={codec}]+ba/"
-        f"b[height<={maximum_height}][vcodec^={codec}]"
+        f"bv*{height_filter}[vcodec^={codec}]+ba/"
+        f"b{height_filter}[vcodec^={codec}]"
         for codec in preferred_codecs if codec in {"avc1", "av01", "hev1", "hvc1"}
     ]
     format_selector = "/".join([*preferred_formats, fallback_format])

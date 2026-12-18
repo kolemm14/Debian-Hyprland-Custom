@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 import math
 from pathlib import Path
@@ -19,6 +19,8 @@ from .config import (
     effective_output_config,
     validate_output_name,
 )
+from .adaptive_media import assess_media
+from .metadata import MetadataError, media_type_for_path, probe_media
 from .models import ColorProfile, PerformanceMode, PlaybackState, PlaybackStatus
 from .hud import HudManager
 from .hud import normalized_hud, merge_hud, effective_hud, preview_settings
@@ -198,6 +200,7 @@ class PlaybackController:
         self._hud_previews: dict[str, dict[str, Any]] = {}
         self.desktop_hud = DesktopHud(self.paths)
         self._hardware_context = None
+        self._hardware_context_at = 0.0
 
     def _detect_env(self):
         if self.env_detector is not None:
@@ -233,8 +236,44 @@ class PlaybackController:
         return None
 
     def _get_hardware_context(self):
-        if self._hardware_context is None:
-            self._hardware_context = detect_hardware_context()
+        # Hardware probes invoke a small number of bounded system commands. Cache
+        # their result across rapid output changes, but refresh on a later apply so
+        # battery and hotplug changes are eventually reflected without a poller.
+        if self._hardware_context is None or time.monotonic() - self._hardware_context_at >= 60:
+            monitors = []
+            try:
+                detector = self.monitor_detector
+                if detector is None:
+                    from .monitors import detect_all_monitors
+                    detector = detect_all_monitors
+                detected = detector()
+                monitors = detected if isinstance(detected, (list, tuple)) else []
+            except Exception:
+                pass
+            display_info_known = bool(monitors) and all(
+                monitor.name != "default"
+                and isinstance(monitor.width, int) and monitor.width > 0
+                and isinstance(monitor.height, int) and monitor.height > 0
+                for monitor in monitors
+            )
+            self._hardware_context = detect_hardware_context(
+                total_output_pixels=sum(
+                    max(0, int(monitor.width or 0)) * max(0, int(monitor.height or 0))
+                    for monitor in monitors if display_info_known
+                ),
+            )
+            self._hardware_context = replace(
+                self._hardware_context,
+                monitor_count=len(monitors) if display_info_known else 0,
+                max_refresh_hz=max(
+                    (float(monitor.refresh_rate) for monitor in monitors
+                     if display_info_known and monitor.refresh_rate is not None
+                     and monitor.refresh_rate > 0),
+                    default=None,
+                ),
+                display_info_known=display_info_known,
+            )
+            self._hardware_context_at = time.monotonic()
         return self._hardware_context
 
     def _validate_output(self, output: str) -> None:
@@ -259,6 +298,7 @@ class PlaybackController:
         socket_path = self.paths.mpv_socket(output)
         options = [
             "load-scripts=no", "terminal=no",
+            "osc=no",
             f"input-ipc-server={socket_path}",
             f"speed={profile['speed']}",
             *(f"{key}={int(profile[key])}" for key in (
@@ -273,9 +313,7 @@ class PlaybackController:
         options.append("sub-auto=no")
         if profile.get("loop", True):
             options.append("loop-file=inf")
-        requested_profile = profile.get("performance_profile", "auto")
-        context = self._get_hardware_context() if requested_profile == "auto" else None
-        performance = effective_settings(requested_profile, context)
+        performance = self._effective_performance(profile, wallpaper)
         is_image = wallpaper is not None and wallpaper.suffix.casefold() in {
             ".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"
         }
@@ -300,6 +338,22 @@ class PlaybackController:
         else:
             options.extend(["audio=yes", f"volume={int(profile['volume'])}"])
         return " ".join(options)
+
+    def _effective_performance(self, profile: dict[str, Any], wallpaper: Path | None = None):
+        requested = profile.get("performance_profile", "auto")
+        context = self._get_hardware_context() if requested == "auto" else None
+        if requested == "auto" and wallpaper is not None:
+            try:
+                if media_type_for_path(wallpaper).value == "video":
+                    media = probe_media(wallpaper)
+                    backend = self._detect_env().video_backend
+                    plan = assess_media(media, context, backend, requested)
+                    if plan.effective_profile != PerformanceMode.AUTO:
+                        return effective_settings(plan.effective_profile, context)
+            except (MetadataError, OSError, ValueError):
+                # Probe failure is uncertainty, never grounds for rejecting native playback.
+                pass
+        return effective_settings(requested, context)
 
     @staticmethod
     def _fit_options(mode: str) -> list[str]:
@@ -407,7 +461,8 @@ class PlaybackController:
                     output,
                     wallpaper,
                     self._mpv_options(output, profile, wallpaper),
-                    auto_pause=bool(profile.get("auto_pause", True)),
+                    auto_pause=(bool(profile.get("auto_pause", True))
+                                and self._effective_performance(profile, wallpaper).pause_on_fullscreen),
                     backend=env.video_backend,
                     socket_path=self.paths.mpv_socket(output),
                     geometry=self._output_geometry(output),
@@ -415,7 +470,8 @@ class PlaybackController:
             else:
                 self.systemd.start_output(
                     output, wallpaper, self._mpv_options(output, profile, wallpaper),
-                    auto_pause=bool(profile.get("auto_pause", True)),
+                    auto_pause=(bool(profile.get("auto_pause", True))
+                                and self._effective_performance(profile, wallpaper).pause_on_fullscreen),
                 )
             strategy = "systemd"
         self._state_update(
@@ -600,6 +656,10 @@ class PlaybackController:
             selected = mode if isinstance(mode, PerformanceMode) else PerformanceMode(mode)
         except ValueError as error:
             raise ValueError("invalid performance profile") from error
+        if self._detect_env().video_backend == "plasma_plugin":
+            raise PlaybackError(
+                "Le backend Plasma Qt Multimedia ne permet pas d’appliquer les limites des profils Engine."
+            )
         profile = self.config.outputs.setdefault(output, {})
         profile["performance_profile"] = selected.value
         current = self.state.snapshot().outputs.get(output) if self.state is not None else None
@@ -612,7 +672,8 @@ class PlaybackController:
             self.systemd.stop_output(output)
             self.systemd.start_output(
                 output, path, self._mpv_options(output, effective, path),
-                auto_pause=bool(effective.get("auto_pause", True)),
+                auto_pause=(bool(effective.get("auto_pause", True))
+                            and self._effective_performance(effective).pause_on_fullscreen),
             )
         self._state_update(output, performance_profile=selected)
         return selected.value

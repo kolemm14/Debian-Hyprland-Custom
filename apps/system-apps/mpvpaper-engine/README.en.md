@@ -6,9 +6,9 @@ MPVpaper Engine is a GTK4 and Libadwaita Linux desktop application for managing 
 
 ## Version and compatibility
 
-Version `1.2.0` adds a French/English interface with a saved language preference. It also fixes Plasma X11 lock screen and screensaver wallpaper settings, the X11 desktop HUD, and clean shutdown of background service tasks. Hyprland Wayland is the reference environment with manual image and video validation ([runtime report](./docs/runtime_validation.json), [Hyprland validation](./docs/steam_workshop_validation.md)). Automated tests pass on the development machine; visual behavior has not been checked on every desktop, distribution, GPU, or display configuration.
+Stable version `1.3.0` adds playback profile adaptation to detected hardware and media, cached media analysis, and optional background conversion that preserves the original. It also improves library scanning, AUTO download limits, GNOME Wayland playback without the MPV OSC, and the rounded transparent application icon. The performance report describes backend limits; video compatibility still depends on the codec, driver, and desktop session.
 
-**GNOME Wayland uses Engine's native MPV player and dedicated Shell extension.** MPV applies Engine decoding and performance profiles. The extension places the MPV window behind GNOME windows on each display. Install and enable it from Settings → Engine GNOME Wayland integration. Engine asks before installing, writes only to the user extension directory, preserves existing extensions, then asks `gnome-extensions` to enable it. It uses internal GNOME Shell APIs and may require signing in again after a major GNOME update. GNOME X11 also uses the dedicated MPV player. Plasma uses the Engine plugin when installed, otherwise WalPE when available, and MPV as the Plasma X11 fallback. WalPE cannot stop one output through its CLI, so Engine refuses to stop only one display when that runtime is active. Sway, Niri, and other Wayland compositors are not claimed as supported unless WalPE and compatible outputs are detected.
+**GNOME Wayland uses Engine's native MPV player and dedicated Shell extension.** A single MPV actor is placed in GNOME's background group, without a competing clone; MPV's OSC is disabled to keep playback controls off the wallpaper. Install and enable the extension from Settings → Engine GNOME Wayland integration. Engine asks before installing, writes only to the user extension directory, preserves existing extensions, then asks `gnome-extensions` to enable it. It uses internal GNOME Shell APIs and may require signing in again after a major GNOME update. GNOME X11 also uses the dedicated MPV player. Plasma uses the Engine plugin when installed, otherwise WalPE when available, and MPV as the Plasma X11 fallback. WalPE cannot stop one output through its CLI, so Engine refuses to stop only one display when that runtime is active. Sway, Niri, and other Wayland compositors are not claimed as supported unless WalPE and compatible outputs are detected.
 
 Hyprland playback requires `mpvpaper`, `hyprctl`, `systemd --user`/`systemd-run`, and `ffmpeg`. `ffmpegthumbnailer` improves thumbnails but is optional. `./install-mpvpaper-engine.sh check` checks common dependencies and checks for `mpvpaper`/`hyprctl` when it detects a Hyprland session. GTK4 and Libadwaita are required for the GUI; WebKitGTK and the HUD are optional.
 
@@ -70,6 +70,8 @@ Keep the sparse checkout for updates and restoration. It contains `update.sh` an
 - The built-in browser is optional. Without WebKitGTK 6.0, the library and playback remain available.
 - Optional desktop HUD and theme integration.
 - Local service protected by a Unix socket (`0700`/`0600`).
+
+See [Performance and resource usage](./docs/performance.md) for hardware and media aware AUTO behavior, metadata caching, backend differences, original preserving optimization, and known limits.
 
 ## Tests and development
 

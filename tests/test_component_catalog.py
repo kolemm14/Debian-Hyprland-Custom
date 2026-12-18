@@ -88,7 +88,7 @@ class ComponentCatalogTests(unittest.TestCase):
         self.assertTrue(required.issubset(ids), sorted(required - ids))
 
         mpv = catalog.find_component("mpvpaper-engine")
-        self.assertEqual(mpv["version"], "1.1.1")
+        self.assertEqual(mpv["version"], "1.1.2")
         self.assertTrue({
             "ffmpeg", "ffmpegthumbnailer", "python3", "python3-gi",
             "gir1.2-gtk-4.0", "gir1.2-adw-1", "systemd", "mpvpaper", "hyprctl",

@@ -14,6 +14,7 @@ from mpvpaper_engine.ipc import (  # noqa: E402
     EngineClient,
     EngineProtocolError,
 )
+from mpvpaper_engine import __version__  # noqa: E402
 from mpvpaper_engine.paths import EnginePaths  # noqa: E402
 from mpvpaper_engine.service import EngineService  # noqa: E402
 from mpvpaper_engine.service import initial_state_from_config  # noqa: E402
@@ -127,6 +128,7 @@ class ServiceTests(unittest.TestCase):
     def test_get_version(self):
         self.service.start()
         version = EngineClient(self.paths).get_version()
+        self.assertEqual(version["engine"], __version__)
         self.assertEqual(version["protocol"], 1)
         self.assertEqual(version["state"], 1)
 

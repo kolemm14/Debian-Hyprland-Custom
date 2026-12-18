@@ -40,12 +40,14 @@ check_dependencies() {
     local desktop_names="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
     local desktop_names_lower="${desktop_names,,}"
     local is_hyprland=0
+    local is_gnome=0
     MISSING_REQUIRED_PKGS=()
     MISSING_RECOMMENDED_PKGS=()
     MISSING_REQUIRED_COMMANDS=()
 
     if [[ "$desktop_names_lower" == *gnome* ]]; then
-        printf 'NON PRIS EN CHARGE GNOME : les fonds d’écran ne sont pas pris en charge dans MPVpaper Engine 1.0.0-alpha.\n' >&2
+        is_gnome=1
+        printf 'GNOME détecté : Engine utilise MPV; sous Wayland, activez l’extension Engine dans Réglages.\n'
     fi
     if [[ "$desktop_names_lower" == *hyprland* ]] || [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
         is_hyprland=1
@@ -93,6 +95,11 @@ check_dependencies() {
         printf 'MANQUANT mpvpaper (requis pour les fonds d’écran sous Hyprland)\n' >&2
         failed=1
         add_unique_pkg MISSING_REQUIRED_COMMANDS "mpvpaper"
+    fi
+    if [ "$is_gnome" -eq 1 ] && ! command -v mpv >/dev/null 2>&1; then
+        printf 'MANQUANT mpv (requis pour les fonds d’écran Engine sous GNOME)\n' >&2
+        failed=1
+        add_unique_pkg MISSING_REQUIRED_PKGS "mpv"
     fi
     if [ "$has_video_backend" -eq 0 ]; then
         printf 'ATTENTION aucun backend vidéo détecté (mpvpaper, mpv ou qdbus6)\n' >&2

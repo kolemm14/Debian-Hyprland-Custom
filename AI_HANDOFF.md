@@ -442,5 +442,180 @@ Continuer la fusion contrôlée entre les dépôts de travail et les copies loca
   leur ownership canonique, leur unicité et leur présence dans le catalogue central.
 - Historique inchangé: `core`, `mpvpaper-engine`, `aurora`, `mirrorbridge`,
   `nova-shell`, `hyprscape`, `pericored`.
+
 - Limite: Manager ne charge pas `components.json` à l'exécution; la cohérence est
   garantie aux tests. Cette dépendance d'exécution n'a pas été introduite.
+# Reprise — préparation MPVpaper Engine 1.0.0-alpha
+
+## Objectif et décisions
+
+- Préparer `Deblestia MPVpaper Engine v1.0.0-alpha` sans publication, tag ou commit.
+- Hyprland Wayland est l'environnement de référence; les validations manuelles locales existantes ont confirmé l'application d'images, de vidéos et plusieurs sorties.
+- GNOME Wayland/X11 est explicitement non pris en charge. KDE Plasma et Sway sont préparés uniquement architecturalement et refusés dans cette release. Les autres environnements ne sont pas déclarés compatibles.
+- Le Core Engine reste indépendant du bureau; `system_integration.py` identifie l'environnement et les Runtime/Playback refusent les environnements non Hyprland avec un message explicite.
+
+## Changements effectués
+
+- Aligné les versions sur `1.0.0-alpha` dans le manifeste, `__init__.py`, `service.py`, le catalogue central et les métadonnées du workflow.
+- Retiré les destinations GNOME/Plasma des règles d'installation/update et empêché l'installateur d'activer/copier GNOME.
+- Ajouté les limites de compatibilité dans les README, les notes de release et les métadonnées.
+- Mis à jour les tests de desktop, RuntimeManager, lecture, lifecycle et registre.
+- Ajouté `apps/system-apps/mpvpaper-engine/RELEASE_NOTES.md`.
+
+## Validations observées
+
+- Engine complet : 555 tests réussis.
+- Registre des applications : 11 tests réussis.
+- Catalogue central : 12 tests réussis.
+- Lifecycle MPVpaper isolé : 4 tests réussis.
+- Update/rollback/restore isolé : 35 tests réussis.
+- `bash -n install-mpvpaper-engine.sh update.sh` et `compileall` réussis.
+- `git diff --check` réussi.
+
+Les tests utilisent uniquement des mocks, tempdirs, XDG temporaire, commandes factices et dépôts Git temporaires. Aucun GNOME réel, Hyprland live, VirtualBox, sudo ou modification système n'a été utilisé dans cette phase.
+
+## État Git
+
+- Branche réelle : `refactor/deblestia-architecture`.
+- Nombreux changements préexistants et dossiers non suivis présents; ne pas les nettoyer ni les écraser.
+- Aucun commit/tag/push ni publication effectué.
+
+## Éléments restant avant publication
+
+- Validation visuelle fraîche dans une vraie session Hyprland/Debian 13 avec deux écrans.
+- Validation d'une mise à jour depuis `1.0.0` vers `1.0.0-alpha`.
+- Validation complète logout/login/reboot et hotplug réel.
+- Vérification du téléchargement/installation du workflow GitHub après création de tag hors périmètre.
+- Vérifier les ressources optionnelles Linux Wallpaper Engine, WebKit, Steam et LWE comme non requis pour la cible alpha.
+
+## Conception MPVpaper Engine v1.0.0 — 2026-12-17
+
+- Ajout de `apps/system-apps/mpvpaper-engine/docs/V1-DESIGN.md` à partir de la demande utilisateur et d'une lecture des trois dépôts de référence.
+- Décision: Hanabi sert de référence/adaptateur GNOME, l'extracteur MIT sert uniquement à l'import statique de certains contenus Workshop, WalPE est évalué comme runtime alternatif exclusif et non comme daemon parallèle. Le téléchargement universel n'est pas promis; le DRM et les contrôles d'accès ne sont pas contournés.
+- Contrat UI proposé: fenêtre complète indépendante du menu de barre; service unique propriétaire des lectures; état « appliqué » uniquement après confirmation du runtime; tâches avec progression, annulation, destination et erreurs; demandes de dépendances explicites et sans `sudo` caché.
+- Compatibilité Plasma X11 et autres couples session/média/runtime restent non qualifiés jusqu'aux essais réels. Ce lot n'a modifié aucun code d'exécution et n'a pas exécuté de tests.
+- État Git conservé: branche `refactor/deblestia-architecture`; nombreux changements préexistants non commités. Aucun commit, tag ou publication.
+
+### Lot dépendances GUI
+
+- Le diagnostic runtime est maintenant exposé dans `mpvpaper_engine/dependency_advisor.py`. Il distingue les outils requis/facultatifs par session et propose une installation via APT/DNF/Pacman uniquement quand `pkexec` est présent; aucune commande privilégiée n'est exécutée sans choix utilisateur et autorisation Polkit. Sans Polkit, la commande suggérée est affichée seulement.
+- La GUI demande si elle doit installer les requises, tout installer ou remettre à plus tard, re-vérifie les outils ensuite, et propose de relancer le diagnostic depuis Réglages. Les tests `tests/test_dependency_advisor.py` couvrent détection, commandes argv, absence Polkit et résultats d'installation simulés.
+- Validation observée : `python3 -m unittest tests.test_dependency_advisor tests.test_runtime_session tests.test_runtimes tests.test_playback tests.test_gui_backend tests.test_system_integration` — 119 tests réussis. `compileall` et `git diff --check` ciblés réussis.
+- Aucun paquet n'a été installé; aucune session GNOME/Plasma/X11 réelle ni aucun crash matériel n'a été testé. Compatibilité d'exécution reste limitée par les garde-fous alpha existants.
+- Vérification des sources effectuée : WalPE `walpe-ctl open <path> --monitor <sortie>` cible un écran par nom/index; `status --json` expose `monitors[].name/current/loading/load_error/load_restored`. Pause/reprise CLI sont globales et aucun arrêt par écran documenté. Hanabi dépend strictement de la version GNOME et du type de session; l'extracteur ne lit pas les projets Web/application et ne rend pas les scènes live. Le document v1.0 précise le routage envisagé; le code actif garde encore les refus alpha.
+
+## Reprise du 2026-12-17 — phase alpha multi-bureau
+
+- Branche réelle : `refactor/deblestia-architecture`; le dépôt contient de nombreux changements utilisateurs préexistants. Ne pas nettoyer, restaurer ou remplacer leurs fichiers. Aucun commit/tag/release effectué.
+- Repris le prompt `pront gemini_mpvpaper-engine.txt` et les sources Hanabi, WalPE et Wallpaper Engine Extractor. Hanabi est une extension GNOME indépendante avec préférence propre; Engine n'a pas de commande vérifiée pour lui transmettre un média et confirmer l'application. GNOME Wayland reste donc refusé explicitement. GNOME X11 sélectionne le lecteur MPV Engine dédié. Le routage de Plasma est plugin intégré, puis WalPE disponible, puis lecteur MPV sur X11. Hyprland conserve `mpvpaper`; WalPE est routé sur wlroots quand présent.
+- Ajouté `WalpeRuntime`: contrôle JSON status, association d'écran par nom exact, ouverture scène/média, attente jusqu'à confirmation `current` et `loading=false`, erreurs de chargement et refus d'un daemon déjà géré par systemd mais sans status (pas de doublon). Il ne signale comme possédée que l'unité systemd réservée à Engine (identifiée par sa description) et peut ainsi la reprendre après redémarrage du service sans arrêter un daemon externe. WalPE ne gérant pas l'arrêt CLI par écran, Engine refuse l'arrêt unitaire et stop-all arrête uniquement cette unité Engine.
+- `RuntimeManager` route les projets scène vers WalPE dans les environnements concernés et confirme les états WalPE; `PlaybackController` route médias vers WalPE. L'API de service bloque les contrôles MPV sur WalPE et n'annonce plus un stop réussi après refus.
+- Détection système et conseiller de dépendances adaptés pour MPV/X11. Pas de tentative d'installation de WalPE depuis un dépôt tiers. README, notes alpha et `docs/V1-DESIGN.md` indiquent les routes et limites. `service.capabilities` expose l'état WalPE.
+- Contrôle ciblé exécuté dans `apps/system-apps/mpvpaper-engine` : `python3 -m unittest tests.test_walpe_runtime tests.test_multi_desktop tests.test_runtimes tests.test_runtime_session tests.test_playback tests.test_system_integration tests.test_service tests.test_dependency_advisor` — 118 tests réussis (le test WalPE RuntimeManager route une scène, lit son état et refuse l'arrêt individuel).
+- `python3 -m unittest tests.test_gui_backend tests.test_theme_sync tests.test_hud_scene tests.test_dependency_advisor` — 79 tests réussis pour les panneaux/réactivité backend, thème et conseiller des dépendances. `python3 -m compileall -q mpvpaper_engine` et `git diff --check` réussis après changements.
+- **Non testé en session graphique réelle** : GNOME X11, Plasma X11/Wayland, WalPE sous Wayland, et application après crash/récupération d'un GPU. L'environnement courant ne certifie pas ces compatibilités; Hyprland existant reste le seul backend avec validation manuelle référencée. Avant alpha distribuée, effectuer smoke tests par session/GPU, confirmer les dépendances de WalPE et l'UX d'erreur d'arrêt WalPE.
+- Prochaine tâche : vérifier une dernière fois les changements UI responsive et les statuts d'application/téléchargement dans le GUI; ensuite préparer une matrice de smoke-tests graphique par bureau. Ne pas publier la 1.0.0 stable à partir de cette validation seule.
+
+### Correctif GNOME Wayland Hanabi — 2026-12-17
+
+- Réponse au constat utilisateur : l'intégration Hanabi n'était simplement pas faite. La documentation upstream expose bien un contrôle GSettings : `gsettings set io.github.jeffshee.hanabi-extension video-path '<path>'` ([guide de scripting Hanabi](https://github.com/jeffshee/gnome-ext-hanabi/blob/main/docs/scripting.md)).
+- `system_integration.py` détecte UUID Hanabi, état activé et schéma. Nouveau `runtimes/hanabi_runtime.py` applique les vidéos avec un argument argv sans shell et relit le chemin, ou configure les URI GNOME pour les images statiques. `RuntimeManager` exige une application globale « Tous les écrans », bloque les projets scène, reflète la préférence dans le statut, refuse le stop individuel et ne désactive pas l'extension externe. Le statut précise que la relecture du réglage ne constitue pas une confirmation du décodage/rendu.
+- Hanabi n'est pas installé/activé automatiquement. La version upstream recommande des branches différentes selon GNOME; les soucis GStreamer/NVIDIA mentionnés dans sa doc demeurent à tester.
+- Tests ciblés finaux : `python3 -m unittest tests.test_hanabi_runtime tests.test_walpe_runtime tests.test_multi_desktop tests.test_runtimes tests.test_runtime_session tests.test_playback tests.test_system_integration tests.test_service tests.test_dependency_advisor tests.test_gui_backend` — 164 tests réussis. `python3 -m compileall -q mpvpaper_engine` et `git diff --check` réussis. Aucun test de rendu sur session GNOME réelle dans cette exécution.
+
+### Correction — rendu GNOME natif Engine, 2026-12-17
+
+La section précédente décrivant un bridge GSettings Hanabi est dépassée : il a été retiré. L’utilisateur a demandé que Engine reste le centre; l’inspection a révélé que le dépôt contient déjà son propre lecteur GTK4/GStreamer (`desktop_player.py`) et sa propre extension Shell (`integrations/gnome-shell/.../extension.js`) qui déplace les fenêtres renderer dans le groupe d’arrière-plan GNOME, par écran. Hanabi a une architecture de référence similaire (extension Shell + renderer), mais Engine n’en dépend pas et aucun code Hanabi n’est embarqué.
+
+- `detect_environment` sélectionne `gnome_wayland` seulement si l’extension Engine existe et est activée; `PlaybackController`/`RuntimeManager` envoient ensuite les images et vidéos au player Engine. Les projets scene sont refusés sous ce backend car l’extension Engine ne peut intégrer que les fenêtres du renderer Engine.
+- `install_desktop_integrations` installe l’extension locale vers `~/.local/share/gnome-shell/extensions/<uuid>` par staging atomique, vérifie l’UUID, préserve tout dossier utilisateur existant et n’active que si `enable=True`. Un bouton Réglages demande confirmation avant copie/activation; l’installateur principal conserve les sources sans activer l’extension.
+- README, release notes et V1-DESIGN corrigés. La métadonnée de l’extension ne la marque plus comme désactivée/non prise en charge. Commentaire installateur corrigé.
+- Limites : l’extension utilise des API internes GNOME Shell (couverture metadata GNOME 45–50 actuellement) et nécessite validation graphique réelle. Vérifier GStreamer/GTK media et récupération après crash; aucun test sur session GNOME Wayland réelle ici.
+- Validation finale avant cette correction de handoff : `python3 -m unittest tests.test_multi_desktop tests.test_playback tests.test_runtimes tests.test_runtime_session tests.test_service tests.test_system_integration tests.test_gui_backend tests.test_dependency_advisor tests.test_theme_sync tests.test_hud_scene` — 190 tests réussis; `python3 -m compileall -q mpvpaper_engine`, `git diff --check` réussis. Trois tests GNOME natif/installation relancés après ajout du test de routage — 3 tests réussis.
+- Prochaine étape : session GNOME Wayland réelle, clic utilisateur sur l’installation depuis Réglages, application vidéo puis image et test multi-écran; vérifier les logs après un échec GStreamer. Le choix « Engine central » signifie que l’UI, le processus média, la sélection et les statuts appartiennent à Engine; l’extension Shell reste l’adaptateur nécessaire pour placer ce renderer dans l’espace du bureau GNOME.
+
+### Synchronisation de l’application installée pour test — 2026-12-17
+
+- L’utilisateur a précisé vouloir tester la version installée. Installation réelle : `~/.local/lib/mpvpaper-engine`; launcher `~/.local/bin/mpvpaper-engine` (symlink).
+- Sauvegarde préalable complète de l’installation : `~/.local/state/mpvpaper-engine/upgrade-backups-20261217/native-gnome-test/installed-app-before-sync.tar.gz` (SHA256 `96795c2939973ccb9021ad79d8fbfe3b174c2c40f0ea44226a279189ba745fb8`).
+- Copié les modules Python source du projet vers le paquet installé, y compris `dependency_advisor.py`, le runtime WalPE, `desktop_player.py`, les modules GUI, intégration, runtime manager et service; synchronisé tous les fichiers `integrations/` et scripts launcher/quick-menu/toggle/downloader. Aucune extension GNOME n’a été installée/activée dans `~/.local/share/gnome-shell/extensions`.
+- Les scripts d’entrée copiés ont perdu leur mode exécutable car la source est en 0664; corrigé sur la copie installée avec le mode 0755 attendu par l’installateur.
+- `python3 -m compileall -q -f ~/.local/lib/mpvpaper-engine/mpvpaper_engine` réussi. Le service `mpvpaper-engine.service` a été redémarré puis confirmé `active/running` (PID 604823); le wallpaper systemd indépendant eDP-1 est resté `active/running` (PID 198575). `mpvpaper-enginectl status --json` répond, `engine-ping` retourne `pong`.
+- L’interface installée est ouverte pour l’utilisateur (processus PID 607492, session d’exécution 45531). Aucun crash observé au lancement. Avertissements GTK/Adwaita visibles : préférence dark legacy et panneau `AdwNavigationSplitView` demande 921 px alors que 514 px sont disponibles; vérifier l’affichage responsive en usage. Aucun test GNOME Wayland réel dans cette session. La fenêtre ouverte utilise le nouveau code; pour un prochain test, la relancer via le menu si elle a été fermée.
+
+### Application réelle des destinations Hyprland — 2026-12-17
+
+- L’essai initial via le backend installé révélait un faux positif : `apply_lockscreen`/`apply_screensaver` annonçaient OK en écrivant des fichiers non sourcés; `hypridle.service` était inactif. Sauvegarde préalable des configs utilisateur dans `~/.local/state/mpvpaper-engine/destination-test-20261217T155923Z/` (chemin exact dans `latest-destination-test-backup`).
+- Corrigé `HyprlandAdapter`: le fond du premier bloc `background` est changé dans le `hyprlock.conf` existant en gardant ses effets et champs; le délai remplace uniquement celui du listener existant `loginctl lock-session`; les autres timers sont préservés; `hypridle.service` est démarré et un échec système n’est plus masqué comme succès. Le module modifié a été copié dans l’application installée; son SHA256 concorde avec le source. GUI redémarrée via `~/.local/bin/mpvpaper-engine --detach` (PID 637233).
+- Appliqué depuis le backend installé pour `eDP-1` le média déjà en lecture `Dark King of the Abyss Live Wallpaper.mp4`: destination Bureau retournée `strategy=unchanged` et `persisted=true` (lecture continue); écran de veille et verrouillage retournés OK. Comme le média est une vidéo, les deux fonctions statiques pointent vers sa miniature JPEG valide 640x360. `hyprlock.conf` référence ce fichier et garde le style existant; timeout d’inactivité maintenant à 300 s; `hypridle.service` confirmé actif et journal indique trois règles chargées; le moteur confirme le MP4 toujours en lecture. Tests ciblés `python3 -m unittest tests.test_system_integration -v`: 6/6 passés; `py_compile` du module installé réussi.
+- Limite du smoke test : aucun verrouillage visuel n’a été déclenché (cela interromprait la session utilisateur); le chemin actif du launcher hyprlock, la config, le fichier image et le service d’inactivité ont été vérifiés séparément. Retour arrière possible avec les copies de `hyprlock.conf` et `hypridle.conf` dans la sauvegarde ci-dessus.
+
+### Correction veille et verrouillage GNOME — 2026-12-17
+
+- L’utilisateur a signalé que l’application du bureau marche sous GNOME, mais pas les destinations écran de veille/verrouillage.
+- Cause dans `GnomeAdapter`: `apply_screensaver` ignorait son image et ne faisait que régler `org.gnome.desktop.session idle-delay`; `apply_lockscreen` réglait l’image sans garantir le verrouillage lorsque l’inactivité démarre.
+- Correction : le verrouillage règle `org.gnome.desktop.screensaver picture-uri`, `picture-options=zoom` et `lock-enabled=true`. La veille règle son délai et applique aussi cette image de verrouillage. La GUI explique que GNOME n’a pas de fond animé distinct pour la veille; l’image est fixe et le délai reste celui du système GNOME.
+- Validation : `python3 -m unittest tests.test_system_integration tests.test_gui_backend -v` — 50 tests réussis; `python3 -m compileall -q mpvpaper_engine` et `git diff --check` réussis. Pas de validation par verrouillage réel, qui perturberait la session; vérifier le comportement visuel après synchronisation de la nouvelle version sur la session GNOME.
+- Synchronisation demandée implicitement pour l’application installée : `system_integration.py` et `gui.py` copiés après sauvegarde dans `~/.local/state/mpvpaper-engine/upgrade-backups-20261217T162921Z/gnome-lockscreen-fix/`; SHA256 source/installation identiques. Interface relancée (nouveau PID observé 665828), `mpvpaper-engine.service` reste `active` et le renderer vidéo existant reste actif. Aucun verrouillage réel déclenché; l’utilisateur doit réappliquer la destination depuis l’interface puis vérifier visuellement sans interrompre le travail en cours.
+
+### Ajustement des proportions d’images — 2026-12-17
+
+- L’utilisateur indique des problèmes intermittents de dimensionnement sur le fond appliqué; bureau exact non précisé. Analyse : Engine avait `cover` par défaut (recadrage nécessaire si proportions image/écran différentes) sans contrôle correspondant dans l’interface; Plasma QML ne prenait pas en compte les métadonnées EXIF d’orientation (`autoTransform` défaut Qt false).
+- Ajout du choix explicite `Remplir l’écran (recadrer)` / `Afficher l’image entière` / `Étendre l’image`, persisté par sortie et transmis au service avant le démarrage MPV/Plasma. Plasma interprète aussi désormais l’orientation EXIF avant le fitting. WalPE n’expose pas actuellement ce réglage dans son CLI; UI de fit devra être qualifiée/masquée pour ce backend si utilisé.
+- Tests exécutés dans `apps/system-apps/mpvpaper-engine` : `python3 -m unittest tests.test_playback tests.test_gui_backend tests.test_service tests.test_multi_desktop -v` — 118 réussis; `python3 -m compileall -q mpvpaper_engine` et `git diff --check` réussis.
+- L’utilisateur a précisé que le défaut porte sur le fond appliqué, mais n’a pas encore indiqué GNOME/X11/Plasma ni donné une image/résolution. Aucun rendu visuel par bureau vérifié dans cette passe.
+- Version installée synchronisée le 2026-12-17 : sauvegarde `~/.local/state/mpvpaper-engine/upgrade-backups-20261217T165136Z/image-fit-fix/`; modules GUI/backend/service/QML copiés et hashes des trois modules Python concordants avec le source. Service redémarré avec succès et reste `active`; le renderer GNOME a conservé la vidéo Red Bull sur eDP-1. GUI relancée après le dernier ajustement de disponibilité (PID observé 677457). Au prochain apply, choisir **Afficher l’image entière** si le défaut observé est un recadrage excessif; aucun choix n’a été appliqué à la place de l’utilisateur.
+
+### Boutons de fenêtre GNOME — 2026-12-17
+
+- Clarification utilisateur : il demande réduire/agrandir/fermer dans l’application GNOME. `Adw.HeaderBar` était dans le `Adw.ToolbarView`; désormais, pour une session GNOME, il devient la vraie barre de titre via `set_titlebar()` et active explicitement les boutons à droite, selon le layout système. Les autres bureaux conservent la barre dans leur toolbar. L’action existante « Optimiser en 1080p H.264 » est conservée.
+- Synchronisation installée après sauvegarde `~/.local/state/mpvpaper-engine/upgrade-backups-20261217T165136Z/image-fit-fix/mpvpaper_engine/gui.py.before-gnome-only`; hash source/installation concordant. Interface relancée (PID 679702), service toujours actif, renderer MPV eDP-1 conservé. `gsettings get org.gnome.desktop.wm.preferences button-layout` confirme `icon:minimize,maximize,close` dans la session.
+- Validation : `python3 -m unittest tests.test_gui_backend tests.test_multi_desktop -v` — 58 tests réussis; `python3 -m compileall -q mpvpaper_engine`, `git diff --check` et `py_compile` installé réussis. Pas de capture visuelle automatisée disponible dans l’environnement.
+- Correction après smoke launch : `Adw.ApplicationWindow` rejette `set_titlebar()` (observé `Adwaita-ERROR`, code 133); cette première implémentation a été retirée. La barre reste dans `Adw.ToolbarView` et `Adw.HeaderBar.set_show_end_title_buttons(True)` explicite l’affichage des contrôles selon le layout GNOME (lecture observée `icon:minimize,maximize,close`). Version installée re-synchronisée et relancée; GUI PID 680158 toujours actif après 5 s, service `active`, renderer vidéo inchangé. Validation finale `python3 -m unittest tests.test_gui_backend tests.test_multi_desktop -v` — 58 tests OK, compileall et diff-check OK.
+
+### Découvrir « Pour vous » : aperçus et variété — 2026-12-17
+
+- Les cartes de recommandation n’avaient aucun mécanisme pour créer leurs fichiers `.preview`; le widget affichait donc son fond noir. Le GUI demande maintenant les aperçus en tâche de fond. `RecommendationEngine.fetch_thumbnail()` extrait `og:image`/`twitter:image` sur les pages HTTPS des sources reconnues (YouTube, MoeWalls, MotionBGS, Steam) ou construit l’aperçu YouTube; URL de destination, redirections, type MIME et taille sont contrôlés avant cache local.
+- Le bouton de mise à jour passe la liste des URI déjà affichées au classement; les résultats ne reviennent pas lors des demandes suivantes. Les filtres modifiés réinitialisent la série, et le classement pénalise le chevauchement des tags tout en gardant une distribution entre sources. Les favoris/« Moins » continuent à alimenter le profil local.
+- Tests : `python3 -m unittest discover -s tests -p 'test_recommendations.py' -v` — 6 réussis; `test_gui_backend.py` — 44 réussis; `py_compile` et `git diff --check` réussis. Non vérifié visuellement avec toutes les sources en ligne; certains sites peuvent bloquer les métadonnées d’aperçu, auquel cas leur carte restera sans image.
+- Paquet installé synchronisé après sauvegarde préalable dans `~/.local/state/mpvpaper-engine/upgrade-backups-20261217T170352Z/discover-thumbnails-diversity/`. Hashes des modules GUI/backend/recommandations concordants. GUI relancée (PID 682816); service Engine `active`; processus vidéo GNOME existant PID 675280 toujours présent. Aucun redémarrage du service n’était requis.
+
+### Fermeture GUI sans arrêter le fond d’écran — 2026-12-17
+
+- À la fermeture de la dernière fenêtre, `EngineWindow._close()` nettoyait ses tâches mais ne quittait pas explicitement `Adw.Application`; son nom D-Bus pouvait garder une instance invisible et détourner le lancement suivant. Le handler demande maintenant `application.quit()` via une source GLib idle, une fois la fermeture GTK terminée. Le lecteur vidéo est géré par le service séparé et reste actif.
+- Vérifications : `python3 -m unittest discover -s tests -p 'test_multi_desktop.py' -v` — 14 tests OK; `py_compile` et `git diff --check` OK. Interface installée synchronisée avec sauvegarde préalable `~/.local/state/mpvpaper-engine/upgrade-backups-20261217T170920Z/gui-close-reopen-callback/`; GUI relancée PID 685578, service `active`, renderer GNOME PID 675280 toujours présent. Test visuel interactif de fermer puis rouvrir la fenêtre non automatisé faute d’outil de contrôle fenêtre.
+- Précision utilisateur confirmée : fermer Engine doit fermer l’interface sans commander l’arrêt du fond; seul le bouton « Arrêter » appelle l’action `stop` du backend, puis `engine.stop`/le gestionnaire systemd sur l’écran sélectionné. Vérifié `test_playback.PlaybackTests.test_stop_and_restart_use_systemd_abstraction` : OK. Service Engine de contrôle reste actif après arrêt d’un wallpaper individuel pour permettre un nouvel Apply.
+- Suite au retour utilisateur (« impossible de rouvrir sans arrêter le fond »), diagnostic live le 2026-12-17 : après fermeture, aucun processus GUI ni owner D-Bus de l’application (`NameHasOwner=false`), alors que le service et renderer GNOME restaient `active`. `gtk-launch io.github.kebemouhamet08.MPVpaperEngine` a relancé l’interface avec succès sans arrêter le renderer; owner D-Bus redevenu `true`. La fenêtre est donc actuellement relancée et le fond est toujours actif.
+
+## MPVpaper Engine 1.1.2 — correction service/GNOME diagnostics (2026-12-18)
+
+- Corrected `ENGINE_VERSION` to derive from `mpvpaper_engine.__version__`; aligned package, component catalogue, root docs and release notes to 1.1.2. The IPC version test now guards this invariant.
+- Replaced the stale installer warning claiming GNOME unsupported with the MPV/Wayland-extension guidance. The dependency check now requires MPV on GNOME. Lifecycle tests cover supported messaging and missing-MPV detection.
+- Validation: `test_service.py` 25 passed; lifecycle 6 passed; component catalogue 12 passed; `bash -n`, `py_compile` and `git diff --check` passed.
+- Merged PR #7 and published `mpvpaper-engine-v1.1.2`; GitHub release workflow succeeded. Local installation updated from the same Git tree; backup at `~/.config/mpvpaper-engine-backup-20261218-134410`.
+- Local check prints GNOME support guidance, IPC reports `engine=1.1.2`, and both `mpvpaper-engine.service` and the eDP-1 renderer are active. The HUD track remains selected. `install-mpvpaper-engine.sh check` still reports Rain Clock fonts missing despite the prior install attempt; unrelated to the version/compatibility corrections and not resolved here.
+
+## Diagnostic Plasma Wayland/X11, session restore et Waybar — 2026-12-18
+
+- Session courante pendant l’audit : GNOME Wayland; Plasma ne pouvait pas être reproduit directement. `kwinrc` ne contenait aucune règle de fenêtre, les raccourcis KWin observés étaient standards (Alt+F4, Meta+PgDown/PgUp), et `input-remapper-2` avait `autoload: {}`.
+- Cause Waybar confirmée : `/etc/systemd/user/graphical-session.target.wants/waybar.service` activait la barre dans toutes les sessions graphiques. Le journal du 2026-12-18 montre les tentatives sous GNOME, les échecs `wlr-layer-shell` et les redémarrages automatiques. Le gestionnaire Waybar Deblestia lance déjà directement la barre dans Hyprland via `deblestia-ui.conf`/`--session-start`.
+- Correctif local réversible : masque utilisateur `~/.config/systemd/user/waybar.service -> /dev/null`, puis `systemctl --user daemon-reload`; statut `masked/inactive`. Les lancements directs depuis Hyprland ne sont pas concernés.
+- Cause session confirmée : `ksmserverrc` ne définissait pas `General/loginMode`, et Plasma utilise alors `restorePreviousLogout`; un état KWin enregistré contenait xwaylandvideobridge. `loginMode=emptySession` est maintenant défini pour empêcher la restauration de fenêtres inattendues.
+- Sauvegardes des fichiers KSM, de l’état KWin enregistré et de la cible Waybar dans `~/.local/state/desktop-session-repair-20261218T/`. Aucune règle KWin ni raccourci personnalisé n’a été remis à zéro faute d’indice.
+- Le comportement final sous Plasma Wayland et X11 reste à confirmer à la prochaine connexion; session non active pendant la correction. En cas d’aggravation, restaurer `ksmserverrc` depuis la sauvegarde et retirer le masque Waybar; le lien global `/etc/.../waybar.service` reste intact.
+
+## Correctif HUD Plasma X11 — 2026-12-18
+
+- Cause observée dans le journal Engine : `DesktopHud` forçait `GDK_BACKEND=wayland` et `hud_window` exigeait `GtkLayerShell`; le worker échouait donc sous Plasma X11 avec « Wayland layer-shell indisponible ».
+- Le backend HUD sélectionne maintenant la session X11 ou Wayland. Sous X11, le worker crée une fenêtre GTK transparente, sans focus ni zone de clic, de type normal maintenue dessous par KWin; elle se place au-dessus du fond et sous les fenêtres applicatives/panneaux. La voie Wayland layer-shell reste inchangée.
+- Tests exécutés dans `apps/system-apps/mpvpaper-engine` : `python3 -m unittest tests.test_hud_overlay tests.test_hud_scene -v` — 26 réussis; `py_compile` et `git diff --check` réussis.
+- Installation active synchronisée après sauvegarde des deux modules dans `~/.local/state/mpvpaper-engine/x11-hud-before-sync-20261218/`. Service relancé et actif; worker `mpvpaper_engine.hud_window` vivant. X11 observé : fenêtre 1920×1080, visuel RGBA, mappée, état EWMH `BELOW`, pas de focus; zone de travail KWin conserve 1920×1020 avec panneau inférieur de 60 px. Configuration HUD activée. Le HUD reste un calque de bureau et se trouve derrière les fenêtres normales. Sélection Wayland couverte par tests unitaires; pas de session Wayland réelle testée dans cette passe.
+
+## MPVpaper Engine 1.2.0 — langues, Plasma X11 et validation stable
+
+- Ajout du choix de langue français/anglais dans Réglages, avec détection système par défaut et préférence persistée dans `config.ui.language`. L’interface applique la préférence au lancement suivant; les chaînes inconnues restent lisibles dans leur langue source. 234 chaînes statiques de l’interface sont cataloguées en anglais; certaines chaînes dynamiques héritées restent en français.
+- Correction KDE Plasma : l’adaptateur lockscreen sélectionne le plugin image et écrit Image/PreviewImage; l’application Veille écrit l’image et configure l’autolock/délai. Tests ciblés dans `test_system_integration.py`.
+- Le service ferme maintenant le TaskManager lors de son arrêt; test de régression ajouté.
+- Version alignée sur `1.2.0` dans le paquet, manifeste et catalogue Deblestia; la maturité du catalogue est `stable`.
+- Validation : `python3 -m unittest discover -s tests -v` dans le paquet Engine — 595 tests OK; catalogue racine — 12 tests OK; suite ciblée i18n/service/KDE — 41 tests OK; `compileall` et `git diff --check` OK. Pas de preuve d’absence absolue de bugs ni de validation visuelle de tous les environnements/matériels.
+- État Git lors de cette passe : branche `fix/mpvpaper-engine-1.1.2`, base distante `origin/main` au tag 1.1.2. Patches non committés comprennent les fixes HUD X11 et KDE préparés dans la conversation active, plus la localisation et le correctif de shutdown; préserver les dossiers personnels non suivis. La release 1.2.0 n’est pas encore poussée/publiée tant que la vérification du diff final n’est pas terminée.

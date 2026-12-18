@@ -2,6 +2,56 @@
 
 set -euo pipefail
 
+engine_locale="${LANGUAGE:-${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}}"
+case "${engine_locale,,}" in fr*|fr_*|fr-*) ENGINE_LANGUAGE=fr ;; *) ENGINE_LANGUAGE=en ;; esac
+
+# Translate the installer's printf format strings while keeping substitutions intact.
+printf() {
+    local format="${1-}"
+    if [ "$ENGINE_LANGUAGE" = en ]; then
+        case "$format" in
+            'GNOME détecté : Engine utilise MPV; sous Wayland, activez l’extension Engine dans Réglages.\n') format='GNOME detected: Engine uses MPV; on Wayland, enable the Engine extension in Settings.\n' ;;
+            'OK       HUD de bureau indépendant (GTK Layer Shell)\n') format='OK       Independent desktop HUD (GTK Layer Shell)\n' ;;
+            'OPTIONNEL HUD : installer gir1.2-gtklayershell-0.1 et python3-gi-cairo\n') format='OPTIONAL HUD: install gir1.2-gtklayershell-0.1 and python3-gi-cairo\n' ;;
+            'MANQUANT %s\n') format='MISSING %s\n' ;;
+            'OK       hyprctl (Hyprland)\n') format='OK       hyprctl (Hyprland)\n' ;;
+            'MANQUANT hyprctl (requis sous Hyprland pour détecter les écrans)\n') format='MISSING hyprctl (required on Hyprland to detect displays)\n' ;;
+            'OPTIONNEL hyprctl absent (requis uniquement sous Hyprland)\n') format='OPTIONAL hyprctl not found (required only on Hyprland)\n' ;;
+            'MANQUANT mpvpaper (requis pour les fonds d’écran sous Hyprland)\n') format='MISSING mpvpaper (required for wallpapers on Hyprland)\n' ;;
+            'MANQUANT mpv (requis pour les fonds d’écran Engine sous GNOME)\n') format='MISSING mpv (required for Engine wallpapers on GNOME)\n' ;;
+            'ATTENTION aucun backend vidéo détecté (mpvpaper, mpv ou qdbus6)\n') format='WARNING no video backend detected (mpvpaper, mpv, or qdbus6)\n' ;;
+            'OK       deno (défis JavaScript YouTube)\n') format='OK       deno (YouTube JavaScript challenges)\n' ;;
+            'RECOMMANDÉ deno (la méthode yt-dlp classique reste disponible)\n') format='RECOMMENDED deno (standard yt-dlp remains available)\n' ;;
+            'OK       steamcmd (import forcé Steam Workshop)\n') format='OK       steamcmd (forced Steam Workshop import)\n' ;;
+            'OPTIONNEL steamcmd (sinon API Steam, contenu local ou aperçu)\n') format='OPTIONAL steamcmd (otherwise Steam API, local content, or preview)\n' ;;
+            'OK       GTK4 et Libadwaita\n') format='OK       GTK4 and Libadwaita\n' ;;
+            'MANQUANT python3-gi, gir1.2-gtk-4.0 ou gir1.2-adw-1\n') format='MISSING python3-gi, gir1.2-gtk-4.0, or gir1.2-adw-1\n' ;;
+            'OK       WebKitGTK 6.0 (navigateur intégré)\n') format='OK       WebKitGTK 6.0 (built-in browser)\n' ;;
+            'OPTIONNEL WebKitGTK 6.0 absent; le navigateur intégré sera désactivé\n') format='OPTIONAL WebKitGTK 6.0 not found; the built-in browser will be disabled\n' ;;
+            'Commande requise : sudo apt-get install -y %s\n') format='Required command: sudo apt-get install -y %s\n' ;;
+            'Commande recommandée : sudo apt-get install -y %s\n') format='Recommended command: sudo apt-get install -y %s\n' ;;
+            'À installer manuellement pour Hyprland : %s\n') format='Install manually for Hyprland: %s\n' ;;
+            'il manque des dependance veiller choisir oui\n') format='Dependencies are missing; choose yes to install them.\n' ;;
+            '\nDes dépendances manquent (%d requises, %d recommandées).\n') format='\nDependencies are missing (%d required, %d recommended).\n' ;;
+            'Les téléchargements de fonds (y compris depuis le navigateur intégré) sont enregistrés dans : %s\n') format='Wallpaper downloads (including from the built-in browser) are saved to: %s\n' ;;
+            'Voulez-vous installer les dépendances [1] manquantes, [2] recommandées, [3/oui] tout, ou [non] ? ') format='Install [1] missing dependencies, [2] recommended, [3/yes] all, or [no]? ' ;;
+            'Exécution : sudo apt-get update && sudo apt-get install -y %s\n') format='Running: sudo apt-get update && sudo apt-get install -y %s\n' ;;
+            'Updater absent : restauration sûre indisponible.\n') format='Updater not found: safe restore is unavailable.\n' ;;
+            'MPVpaper Engine retiré ; fichiers personnalisés non suivis conservés.\n') format='MPVpaper Engine removed; untracked custom files were kept.\n' ;;
+            'Usage : %s [check|install|restore]\n') format='Usage: %s [check|install|restore]\n' ;;
+            'Installation interrompue : les commandes requises pour Hyprland sont absentes.\n') format='Installation stopped: required Hyprland commands are missing.\n' ;;
+            'Configuration de l’environnement yt-dlp privé…\n') format='Configuring private yt-dlp environment…\n' ;;
+            'OK       environnement yt-dlp privé\n') format='OK       private yt-dlp environment\n' ;;
+            'AVERTISSEMENT environnement privé indisponible; yt-dlp utilisateur utilisé.\n') format='WARNING private environment unavailable; using user yt-dlp.\n' ;;
+            'MPVpaper Engine installé. Sauvegarde : %s\n') format='MPVpaper Engine installed. Backup: %s\n' ;;
+            'Téléchargements (navigateur et URLs) enregistrés dans : %s\n') format='Downloads (browser and URLs) are saved to: %s\n' ;;
+            'Lancez-le avec : %s\n') format='Launch it with: %s\n' ;;
+            *) ;;
+        esac
+    fi
+    builtin printf "$format" "${@:2}"
+}
+
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source_dir="$repo_dir/apps/system-apps/mpvpaper-engine"
 install_dir="$HOME/.local/lib/mpvpaper-engine"

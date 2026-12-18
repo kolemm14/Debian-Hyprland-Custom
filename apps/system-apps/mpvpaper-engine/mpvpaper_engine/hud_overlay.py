@@ -30,6 +30,26 @@ def wayland_environment(environment=None):
     return result
 
 
+def desktop_hud_environment(environment=None):
+    """Select the GTK backend that matches the active desktop session."""
+    result = dict(os.environ if environment is None else environment)
+    session = result.get("XDG_SESSION_TYPE", "").casefold()
+    if session == "x11":
+        if not result.get("DISPLAY"):
+            return None
+        result["GDK_BACKEND"] = "x11"
+        return result
+
+    result = wayland_environment(result)
+    if result.get("WAYLAND_DISPLAY"):
+        result["GDK_BACKEND"] = "wayland"
+        return result
+    if result.get("DISPLAY"):
+        result["GDK_BACKEND"] = "x11"
+        return result
+    return None
+
+
 class DesktopHud:
     def __init__(self, paths, popen=None):
         self.paths = paths
@@ -57,11 +77,12 @@ class DesktopHud:
             temporary.replace(self.state_file)
             if self.process is not None and self.process.poll() is None:
                 return True
+            environment = desktop_hud_environment()
+            if environment is None:
+                return False
             if time.monotonic() < self._retry_after:
                 return False
             self._retry_after = time.monotonic() + 10
-            environment = wayland_environment()
-            environment["GDK_BACKEND"] = "wayland"
             environment["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
             self.process = self._popen(
                 [sys.executable, "-B", "-m", "mpvpaper_engine.hud_window",

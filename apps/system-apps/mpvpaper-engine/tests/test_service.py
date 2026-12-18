@@ -244,6 +244,12 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(self.paths.engine_socket.exists())
         self.assertEqual(read_state(self.paths).service_status, "stopped")
 
+    def test_shutdown_closes_task_manager(self):
+        self.service.start()
+        with mock.patch.object(self.service.task_manager, "shutdown", wraps=self.service.task_manager.shutdown) as shutdown:
+            self.service.shutdown()
+        shutdown.assert_called_once_with()
+
     def test_playback_pause_and_seek_are_dispatched(self):
         self.service.playback.pause = mock.Mock()
         self.service.playback.seek = mock.Mock()

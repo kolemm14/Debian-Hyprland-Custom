@@ -2,6 +2,25 @@
 
 set -u
 
+font_locale="${LANGUAGE:-${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}}"
+case "${font_locale,,}" in fr*|fr_*|fr-*) FONT_LANGUAGE=fr ;; *) FONT_LANGUAGE=en ;; esac
+printf() {
+    local format="${1-}"
+    if [ "$FONT_LANGUAGE" = en ]; then
+        case "$format" in
+            'OK       polices HUD Rain Clock (Mond, Summit et Meenimal)\n') format='OK       Rain Clock HUD fonts (Mond, Summit, and Meenimal)\n' ;;
+            'MANQUANT polices HUD Rain Clock; relancer l’installation\n') format='MISSING Rain Clock HUD fonts; run the installer again\n' ;;
+            'OK       polices HUD Rain Clock déjà installées\n') format='OK       Rain Clock HUD fonts already installed\n' ;;
+            'AVERTISSEMENT installation des polices Rain Clock ignorée\n') format='WARNING Rain Clock font installation skipped\n' ;;
+            'AVERTISSEMENT téléchargement des polices Rain Clock impossible\n') format='WARNING could not download Rain Clock fonts\n' ;;
+            'AVERTISSEMENT version Rain Clock %s indisponible\n') format='WARNING Rain Clock revision %s is unavailable\n' ;;
+            'AVERTISSEMENT police Rain Clock absente : %s\n') format='WARNING Rain Clock font is missing: %s\n' ;;
+            'OK       polices HUD Rain Clock installées depuis %s\n') format='OK       Rain Clock HUD fonts installed from %s\n' ;;
+        esac
+    fi
+    builtin printf "$format" "${@:2}"
+}
+
 rain_clock_url="https://github.com/hugo-sants/rain-clock-gnome.git"
 rain_clock_ref="${RAIN_CLOCK_REF:-886da8923b08a4653443dab138b2db6ed3c11935}"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/mpvpaper-engine/rain-clock-gnome"

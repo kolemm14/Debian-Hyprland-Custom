@@ -1,4 +1,6 @@
-# Audit de stabilité local — MPVpaper Engine 2 + Hub
+# Audit de stabilité historique — MPVpaper Engine 2 + Hub
+
+> **Note de statut (2026-12-18, version 1.2.0)** : le corps détaillé ci-dessous décrit un audit antérieur et n’est pas un inventaire vérifié de l’état actuel. Depuis cet audit, plusieurs composants ont changé. Sur le code de la release 1.2.0, `python3 -m unittest discover -s tests -v` a réussi (595 tests), ainsi que `compileall`, les contrôles ciblés i18n/service/KDE et le test du catalogue racine. Cette vérification automatisée ne garantit pas l’absence de bugs; l’interface n’a pas été visuellement validée sur chaque bureau, distribution, GPU et écran. Réexaminer chaque constat historique avant de le traiter comme un défaut encore présent.
 
 > **Portée** : Audit en lecture seule de `apps/system-apps/mpvpaper-engine/` exécuté sur l'état local réel du dépôt (`feature/mpvpaper-wallpaper-site`, commit `b541fec9`).
 > **Aucune modification de code ni d'installation effectuée. Aucun moteur réel ni `systemctl --user` réel lancé.**

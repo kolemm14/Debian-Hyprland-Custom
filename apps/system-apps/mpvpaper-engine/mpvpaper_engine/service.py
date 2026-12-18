@@ -866,8 +866,6 @@ class EngineService:
                 LOGGER.warning("Unable to reconstruct %s playback state: %s", output, error)
 
     def shutdown(self) -> None:
-        if not self._started:
-            return
         self._stop_event.set()
         if self._monitor_thread is not None:
             self._monitor_thread.join(timeout=6)
@@ -875,12 +873,14 @@ class EngineService:
         if self._hud_thread is not None:
             self._hud_thread.join(timeout=5)
         self._hud_thread = None
+        self.task_manager.shutdown()
         self.playback.stop_hud()
-        try:
-            self.server.shutdown()
-        finally:
-            self.state.set_service_status("stopped", self.config.load_error)
-            self._started = False
+        if self._started:
+            try:
+                self.server.shutdown()
+            finally:
+                self.state.set_service_status("stopped", self.config.load_error)
+                self._started = False
 
     def run_forever(self) -> None:
         self.start()

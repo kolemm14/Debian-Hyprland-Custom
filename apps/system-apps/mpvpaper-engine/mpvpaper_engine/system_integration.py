@@ -622,36 +622,62 @@ class KdeAdapter(BaseSystemAdapter):
             },
         }
 
+    @staticmethod
+    def _wallpaper_commands(bin_name: str, wallpaper_path: str) -> list[list[str]]:
+        """Build Plasma's lock-screen image settings (same keys as Plasma 6)."""
+        resolved = str(Path(wallpaper_path).resolve())
+        group = ["--file", "kscreenlockerrc"]
+        return [
+            [bin_name, *group, "--group", "Greeter", "--key", "WallpaperPlugin", "org.kde.image"],
+            [bin_name, *group, "--group", "Greeter", "--group", "Wallpaper", "--group", "org.kde.image", "--group", "General", "--key", "Image", resolved],
+            [bin_name, *group, "--group", "Greeter", "--group", "Wallpaper", "--group", "org.kde.image", "--group", "General", "--key", "PreviewImage", resolved],
+        ]
+
+    def _apply_wallpaper_commands(self, commands: list[list[str]]) -> None:
+        for cmd in commands:
+            res = self.runner(cmd, capture_output=True, text=True, check=False)
+            if res.returncode != 0:
+                raise SystemIntegrationError(f"Échec configuration KDE lockscreen : {res.stderr.strip()}")
+
     def apply_lockscreen(self, wallpaper_path: str, preview_only: bool = False) -> dict[str, Any]:
         target = Path(wallpaper_path)
         if not target.exists():
             raise FileNotFoundError(f"Fichier de fond introuvable : {wallpaper_path}")
 
         bin_name = "kwriteconfig6" if shutil.which("kwriteconfig6") else "kwriteconfig5"
-        cmd = [bin_name, "--file", "kscreenlockerrc", "--group", "Greeter", "--group", "Wallpaper", "--group", "org.kde.image", "--group", "General", "--key", "Image", str(target.resolve())]
+        commands = self._wallpaper_commands(bin_name, str(target))
 
         if preview_only:
-            return {"ok": True, "preview_only": True, "adapter": "KDE Plasma", "command": cmd}
+            return {"ok": True, "preview_only": True, "adapter": "KDE Plasma", "commands": commands}
 
-        res = self.runner(cmd, capture_output=True, text=True, check=False)
-        if res.returncode != 0:
-            raise SystemIntegrationError(f"Échec configuration KDE lockscreen : {res.stderr.strip()}")
+        self._apply_wallpaper_commands(commands)
 
         return {"ok": True, "preview_only": False, "adapter": "KDE Plasma", "path": str(target.resolve())}
 
     def apply_screensaver(self, wallpaper_path: str | None, idle_delay_seconds: int = 300, preview_only: bool = False) -> dict[str, Any]:
         minutes = max(1, idle_delay_seconds // 60)
         bin_name = "kwriteconfig6" if shutil.which("kwriteconfig6") else "kwriteconfig5"
-        cmd = [bin_name, "--file", "kscreenlockerrc", "--group", "Daemon", "--key", "Timeout", str(minutes)]
+        commands = [
+            [bin_name, "--file", "kscreenlockerrc", "--group", "Daemon", "--key", "Timeout", str(minutes)],
+            [bin_name, "--file", "kscreenlockerrc", "--group", "Daemon", "--key", "Autolock", "true"],
+        ]
+        if wallpaper_path:
+            target = Path(wallpaper_path)
+            if not target.exists():
+                raise FileNotFoundError(f"Fichier de fond introuvable : {wallpaper_path}")
+            commands.extend(self._wallpaper_commands(bin_name, str(target)))
 
         if preview_only:
-            return {"ok": True, "preview_only": True, "adapter": "KDE Plasma", "command": cmd, "minutes": minutes}
+            return {"ok": True, "preview_only": True, "adapter": "KDE Plasma", "commands": commands, "minutes": minutes}
 
-        res = self.runner(cmd, capture_output=True, text=True, check=False)
-        if res.returncode != 0:
-            raise SystemIntegrationError(f"Échec configuration KDE screensaver : {res.stderr.strip()}")
+        for cmd in commands[:2]:
+            res = self.runner(cmd, capture_output=True, text=True, check=False)
+            if res.returncode != 0:
+                raise SystemIntegrationError(f"Échec configuration KDE screensaver : {res.stderr.strip()}")
+        if wallpaper_path:
+            self._apply_wallpaper_commands(commands[2:])
 
-        return {"ok": True, "preview_only": False, "adapter": "KDE Plasma", "minutes": minutes}
+        return {"ok": True, "preview_only": False, "adapter": "KDE Plasma", "minutes": minutes, "wallpaper": str(Path(wallpaper_path).resolve()) if wallpaper_path else None}
 
     def apply_desktop(self, wallpaper_path: str, preview_only: bool = False) -> dict[str, Any]:
         target = Path(wallpaper_path)

@@ -1,3 +1,5 @@
+# Documentation : [Français](CONNEXION_ENGINE.md) · [English](CONNEXION_ENGINE.en.md)
+
 # Connexion de MPVpaper Hub à Engine
 
 MPVpaper Hub est une application web séparée. MPVpaper Engine ne contient plus le Hub intégré : sa page **Découvrir** propose un navigateur WebKit et des recommandations locales **Pour vous**. Le Hub reste accessible depuis son site web.

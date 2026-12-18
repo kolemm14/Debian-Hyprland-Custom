@@ -1,10 +1,12 @@
 # MPVpaper Engine
 
+[Français](README.md) · [English](README.en.md)
+
 MPVpaper Engine est une application de bureau Linux (GTK4 + Libadwaita) pour gérer une bibliothèque locale de fonds vidéo et images, les appliquer par écran via `mpvpaper`/MPV et contrôler la lecture de manière fiable.
 
 ## Version et compatibilité
 
-Cette release est `1.1.2`. Elle synchronise la version annoncée par le service et corrige le diagnostic d’installation GNOME, tout en conservant les correctifs d’interface et de lecture de `1.1.1`. Hyprland Wayland reste l'environnement de référence avec validation manuelle d'images et vidéos ([rapport runtime](./docs/runtime_validation.json), [validation Hyprland](./docs/steam_workshop_validation.md)). GNOME Wayland/X11, Plasma et X11 générique disposent de chemins de lecture dédiés; les tests automatisés et les essais sur la machine de développement ne remplacent pas une validation visuelle sur chaque version de bureau, GPU et écran.
+Cette release est `1.2.0`, la première version stable avec choix de langue français/anglais et préférence mémorisée. Elle corrige aussi l’application de fond Plasma X11 sur l’écran de verrouillage/veille, le HUD X11 et l’arrêt propre des tâches du service. La suite automatisée passe sur la machine de développement; les essais manuels restent limités aux sessions et matériels disponibles. Hyprland Wayland reste l'environnement de référence avec validation manuelle d'images et vidéos ([rapport runtime](./docs/runtime_validation.json), [validation Hyprland](./docs/steam_workshop_validation.md)).
 
 **GNOME Wayland utilise le lecteur MPV natif d’Engine et son extension Shell dédiée.** MPV applique les profils Engine de décodage matériel et de performance. L’extension place la fenêtre MPV Engine derrière les fenêtres GNOME, par écran. Elle doit être installée et activée depuis Réglages → Intégration GNOME Wayland d’Engine. Engine demande confirmation avant l’installation, copie dans l’espace utilisateur sans remplacer une extension existante, puis utilise `gnome-extensions` pour l’activer. Cette intégration utilise des API internes GNOME Shell et peut nécessiter une reconnexion après une mise à jour majeure de GNOME. GNOME X11 utilise également le lecteur MPV dédié. Plasma utilise le plugin Engine lorsqu'il est présent; sinon WalPE lorsqu'il est installé, et MPV sur Plasma X11 comme repli. WalPE ne permet pas l'arrêt individuel d'une sortie via sa CLI, donc l'arrêt d'un seul écran est refusé pour ce runtime afin de préserver les autres. Sway/Niri et les autres Wayland ne sont pas déclarés compatibles sans moteur WalPE présent et sorties confirmées.
 

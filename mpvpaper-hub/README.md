@@ -1,6 +1,10 @@
 # MPVpaper Hub
 
+[Français](README.md) · [English](README.en.md)
+
 Catalogue de fonds d’écran pour Linux, construit pour Kolemm14. Les crédits et la provenance sont conservés. Les fichiers ne sont pas réhébergés.
+
+L’interface est disponible en français et en anglais : elle suit la langue du navigateur par défaut et mémorise le choix manuel sur l’appareil courant.
 
 ## Ce qui fonctionne
 
@@ -25,6 +29,27 @@ Catalogue de fonds d’écran pour Linux, construit pour Kolemm14. Les crédits 
 3. Importer le fichier MP4 ou l’image dans MPVpaper Engine.
 4. Choisir l’écran et appliquer le fond dans le client Linux.
 5. Se connecter pour enregistrer un favori ou attribuer une note.
+
+## Installer pour le développement local
+
+Prérequis : Node.js 22.13 ou plus récent et pnpm 11.25.0. Depuis le dépôt :
+
+```bash
+cd mpvpaper-hub
+npm install --global pnpm@11.25.0
+pnpm install
+pnpm dev
+```
+
+Ouvrir l’adresse locale affichée par le serveur de développement. Vérifier les changements avec :
+
+```bash
+pnpm test
+pnpm exec tsc --noEmit
+pnpm build
+```
+
+La base locale de développement est séparée de la base D1 publiée. L’identité de développement est destinée aux essais locaux, pas à l’authentification d’un serveur public. Une publication nécessite aussi la configuration Cloudflare Workers/D1 et l’intégration d’identité de la plateforme ; ces commandes de développement ne publient pas le site.
 
 ## Limites de cette première version
 

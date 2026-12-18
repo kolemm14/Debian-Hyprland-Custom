@@ -28,6 +28,7 @@ import {
   type LocalCollection,
 } from "@/lib/local-collections";
 import { EngineConnection } from "@/components/engine-connection";
+import { translateHub, type HubLanguage } from "@/lib/i18n";
 import { mixRecommendations, recommendationSummary, type EngineProfile } from "@/lib/recommendations";
 import {
   type LocalMediaItem, type Playlist, type HistoryEntry, type WebProject,
@@ -68,9 +69,10 @@ const SOURCE_COLORS: Record<string, string> = {
 const CATEGORIES = ["Tous", "Anime", "Jeux", "Nature", "Ville", "Espace"];
 
 function Choice({
-  label, value, set, options
+  label, value, set, options, translate = (message) => message
 }: {
-  label: string; value: string; set: (v: string) => void; options: [string, string][]
+  label: string; value: string; set: (v: string) => void; options: [string, string][];
+  translate?: (message: string) => string;
 }) {
   return (
     <Select value={value} onValueChange={set}>
@@ -79,7 +81,7 @@ function Choice({
       </SelectTrigger>
       <SelectContent>
         {options.map(([v, t]) => (
-          <SelectItem key={v} value={v}>{t}</SelectItem>
+          <SelectItem key={v} value={v}>{translate(t)}</SelectItem>
         ))}
       </SelectContent>
     </Select>
@@ -106,6 +108,21 @@ function Thumb({ item, className = "" }: { item: { thumbnail?: string; title: st
 }
 
 export default function Hub() {
+  const [language, setLanguage] = useState<HubLanguage>("fr");
+  const t = useCallback((message: string) => translateHub(message, language), [language]);
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = window.localStorage.getItem("mpvpaper-hub-language"); } catch { /* private mode */ }
+    const detected = saved === "en" || saved === "fr"
+      ? saved
+      : navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en";
+    setLanguage(detected);
+  }, []);
+  useEffect(() => {
+    document.documentElement.lang = language;
+    try { window.localStorage.setItem("mpvpaper-hub-language", language); } catch { /* preference remains active for this page */ }
+  }, [language]);
+
   // Navigation: The 9 unified functional areas
   const [mainTab, setMainTab] = useState<
     "explore" | "suggestions" | "personal" | "web" | "library" | "optimize" | "lockscreen" | "screensaver" | "monitors" | "sources"
@@ -252,12 +269,12 @@ export default function Hub() {
       const data = (await res.json()) as any;
       if (res.ok && data?.ok) {
         setEngineEstimate(data.result.estimate);
-        toast.success("Estimation Engine calculée avec succès.");
+        toast.success(t("Estimation Engine calculée avec succès."));
       } else {
-        toast.info(data?.error?.message || "Engine hors ligne : utilisation de l'estimateur local.");
+        toast.info(t(data?.error?.message || "Engine hors ligne : utilisation de l'estimateur local."));
       }
     } catch {
-      toast.info("Engine hors ligne : utilisation du calcul local.");
+      toast.info(t("Engine hors ligne : utilisation du calcul local."));
     } finally {
       setEngineEstimateLoading(false);
     }
@@ -281,13 +298,13 @@ export default function Hub() {
       const data = (await res.json()) as any;
       if (res.ok && data?.ok) {
         setActiveTask({ id: data.result.task_id, state: "queued", progress: 0.0 });
-        toast.success(`Tâche d'optimisation démarrée (ID : ${data.result.task_id})`);
+        toast.success(t(`Tâche d'optimisation démarrée (ID : ${data.result.task_id})`));
         setOptConfirmLossyOpen(false);
       } else {
-        toast.error(data?.error?.message || "Impossible de démarrer la tâche");
+        toast.error(t(data?.error?.message || "Impossible de démarrer la tâche"));
       }
     } catch (e: any) {
-      toast.error(e.message || "Erreur de connexion avec Engine");
+      toast.error(t(e.message || "Erreur de connexion avec Engine"));
     }
   }
 
@@ -310,9 +327,9 @@ export default function Hub() {
         if (res.ok && data?.ok) {
           setActiveTask(data.result);
           if (data.result.state === "completed") {
-            toast.success("Optimisation terminée avec succès !");
+            toast.success(t("Optimisation terminée avec succès !"));
           } else if (data.result.state === "failed") {
-            toast.error(`Échec optimisation : ${data.result.error?.message || "Erreur inconnue"}`);
+            toast.error(t(`Échec optimisation : ${data.result.error?.message || "Erreur inconnue"}`));
           }
         }
       } catch {
@@ -336,10 +353,10 @@ export default function Hub() {
       const data = (await res.json()) as any;
       if (res.ok && data?.ok) {
         setActiveTask(data.result);
-        toast.info("Tâche d'optimisation annulée.");
+        toast.info(t("Tâche d'optimisation annulée."));
       }
     } catch {
-      toast.error("Impossible d'annuler la tâche.");
+      toast.error(t("Impossible d'annuler la tâche."));
     }
   }
 
@@ -381,7 +398,7 @@ export default function Hub() {
       setItems(data.items);
       setSignedIn(data.signedIn);
       setStats(data.statsAvailable);
-      setError("");
+      setError(t(""));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Impossible de charger le catalogue.");
     } finally {
@@ -474,7 +491,7 @@ export default function Hub() {
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : "Le stockage local n’est pas disponible.";
       setCollectionsStorageAvailable(false);
-      toast.error(message);
+      toast.error(t(message));
     }
   }, [collectionsReady, collectionsStorageAvailable, localCollections]);
 
@@ -500,11 +517,11 @@ export default function Hub() {
 
   async function interact(w: Item, action: "favorite" | "rating", value: boolean | number) {
     if (w.external) {
-      toast.info("Les favoris et notes du Hub sont disponibles pour les fiches de son catalogue vérifié.");
+      toast.info(t("Les favoris et notes du Hub sont disponibles pour les fiches de son catalogue vérifié."));
       return;
     }
     if (!signedIn) {
-      toast.info("Connecte-toi pour retrouver tes favoris et noter les fonds.", {
+      toast.info(t("Connecte-toi pour retrouver tes favoris et noter les fonds."), {
         action: {
           label: "Connexion",
           onClick: () => {
@@ -525,14 +542,14 @@ export default function Hub() {
       if (!r.ok) throw new Error(d.error);
       await load();
       toast.success(
-        action === "favorite"
+        t(action === "favorite"
           ? value
             ? "Ajouté à tes favoris"
             : "Retiré des favoris"
-          : "Ta note est enregistrée"
+          : "Ta note est enregistrée")
       );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Enregistrement impossible.");
+      toast.error(t(e instanceof Error ? e.message : "Enregistrement impossible."));
     } finally {
       setBusy(false);
     }
@@ -613,7 +630,7 @@ export default function Hub() {
     };
     setPlaylists([...playlists, newP]);
     setNewPlaylistName("");
-    toast.success(`Playlist « ${newP.name} » créée.`);
+    toast.success(t(`Playlist « ${newP.name} » créée.`));
   }
 
   function handleCreateCollection() {
@@ -622,15 +639,15 @@ export default function Hub() {
       setLocalCollections(next);
       setTargetCollectionId(next[next.length - 1].id);
       setNewCollectionName("");
-      toast.success("Collection enregistrée sur cet appareil.");
+      toast.success(t("Collection enregistrée sur cet appareil."));
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "Impossible de créer la collection.");
+      toast.error(t(reason instanceof Error ? reason.message : "Impossible de créer la collection."));
     }
   }
 
   function handleSaveToCollection(item: Item, collectionId: string) {
     if (!collectionId) {
-      toast.info("Choisis d’abord une collection dans Hub personnel.");
+      toast.info(t("Choisis d’abord une collection dans Hub personnel."));
       return;
     }
     try {
@@ -646,13 +663,13 @@ export default function Hub() {
         type: item.type,
       });
       if (next === localCollections) {
-        toast.info("Ce fond figure déjà dans cette collection.");
+        toast.info(t("Ce fond figure déjà dans cette collection."));
         return;
       }
       setLocalCollections(next);
-      toast.success(`Ajouté à « ${next.find((collection) => collection.id === collectionId)?.name} ».`);
+      toast.success(t(`Ajouté à « ${next.find((collection) => collection.id === collectionId)?.name} ».`));
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "Impossible d’ajouter ce fond.");
+      toast.error(t(reason instanceof Error ? reason.message : "Impossible d’ajouter ce fond."));
     }
   }
 
@@ -675,11 +692,11 @@ export default function Hub() {
       timestamp: "À l'instant",
       output: monitorName
     }, ...history]);
-    toast.success(`Fond appliqué sur ${monitorName} : ${wallpaperTitle}`);
+    toast.success(t(`Fond appliqué sur ${monitorName} : ${wallpaperTitle}`));
   }
 
   function handleExecuteOptimization() {
-    toast.success("Optimisation préparée avec succès ! L'original reste intact.");
+    toast.success(t("Optimisation préparée avec succès ! L'original reste intact."));
     setOptConfirmLossyOpen(false);
   }
 
@@ -719,10 +736,10 @@ export default function Hub() {
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
       void load();
-      toast.success("Téléchargement terminé.");
+      toast.success(t("Téléchargement terminé."));
     } catch (error: any) {
-      if (controller.signal.aborted) toast.info("Téléchargement annulé; les données reçues ont été supprimées.");
-      else toast.error(error?.message || "Le téléchargement a échoué.");
+      if (controller.signal.aborted) toast.info(t("Téléchargement annulé; les données reçues ont été supprimées."));
+      else toast.error(t(error?.message || "Le téléchargement a échoué."));
     } finally {
       if (downloadAbortRef.current === controller) downloadAbortRef.current = null;
       setDownloadState(null);
@@ -759,37 +776,36 @@ export default function Hub() {
           </button>
         </div>
       )}
-      <a className="skip-link" href="#main-content">Aller au contenu principal</a>
+      <a className="skip-link" href="#main-content">{t("Aller au contenu principal")}</a>
 
       {/* Top Header */}
       <header className="topbar">
-        <a className="brand" href="/" aria-label="MPVpaper Hub, accueil">
-          <img className="brand-symbol brand-logo" src="/mpvpaper-engine.png" width={37} height={37} alt="" />
-          <span>mpvpaper<span className="brand-hub">hub</span></span>
+        <a className="brand" href="/" aria-label={t("MPVpaper Hub, accueil")}>
+          <img className="brand-symbol brand-logo" src="/mpvpaper-engine.png" width={37} height={37} alt={t("")} />
+          <span>{t("mpvpaper")}<span className="brand-hub">{t("hub")}</span></span>
         </a>
         <div className="header-right">
           {engineConnected === true ? (
             <span className="linux-label" style={{ color: "#67e8a9" }} title={`Connecté au démon MPVpaper Engine (PID ${engineInfo?.pid})`}>
-              <CheckCircle2 size={15} /> Engine actif (PID {engineInfo?.pid})
-            </span>
+              <CheckCircle2 size={15} /> {t("Engine actif")} (PID {engineInfo?.pid})</span>
           ) : engineConnected === false ? (
-            <span className="linux-label" style={{ color: "#8ea2b6" }} title="MPVpaper Engine n'est pas actif localement">
-              <Monitor size={15} /> Engine hors ligne
-            </span>
+            <span className="linux-label" style={{ color: "#8ea2b6" }} title={t("MPVpaper Engine n'est pas actif localement")}>
+              <Monitor size={15} /> {t("Engine hors ligne")}</span>
           ) : (
             <span className="linux-label">
-              <Monitor size={15} /> Hub Linux & Affichage Hyprland
-            </span>
+              <Monitor size={15} /> {t("Hub Linux & Affichage Hyprland")}</span>
           )}
           {signedIn ? (
             <span className="account">
-              <span className="avatar">M</span> Mon espace
-            </span>
+              <span className="avatar">{t("M")}</span> {t("Mon espace")}</span>
           ) : (
             <a className="login" href="/signin-with-chatgpt?return_to=%2F" target="_top">
-              Se connecter
-            </a>
+              {t("Se connecter")}</a>
           )}
+          <div className="language-switch" aria-label={t("Changer de langue")}>
+            <button type="button" aria-pressed={language === "fr"} onClick={() => setLanguage("fr")}>{t("FR")}</button>
+            <button type="button" aria-pressed={language === "en"} onClick={() => setLanguage("en")}>{t("EN")}</button>
+          </div>
         </div>
       </header>
 
@@ -801,62 +817,52 @@ export default function Hub() {
             className={`hub-tab-btn ${mainTab === "explore" ? "active" : ""}`}
             onClick={() => setMainTab("explore")}
           >
-            <Compass size={16} /> 1. Découverte
-          </button>
+            <Compass size={16} /> {t("1. Découverte")}</button>
           <button
             className={`hub-tab-btn ${mainTab === "suggestions" ? "active" : ""}`}
             onClick={() => setMainTab("suggestions")}
           >
-            <Sparkles size={16} /> 2. Pour vous
-          </button>
+            <Sparkles size={16} /> {t("2. Pour vous")}</button>
           <button
             className={`hub-tab-btn ${mainTab === "personal" ? "active" : ""}`}
             onClick={() => setMainTab("personal")}
           >
-            <Heart size={16} /> 3. Hub personnel
-          </button>
+            <Heart size={16} /> {t("3. Hub personnel")}</button>
           <button
             className={`hub-tab-btn ${mainTab === "web" ? "active" : ""}`}
             onClick={() => setMainTab("web")}
           >
-            <Globe size={16} /> 4. Projets Web
-          </button>
+            <Globe size={16} /> {t("4. Projets Web")}</button>
           <button
             className={`hub-tab-btn ${mainTab === "library" ? "active" : ""}`}
             onClick={() => setMainTab("library")}
           >
-            <Layers size={16} /> 5. Bibliothèque
-          </button>
+            <Layers size={16} /> {t("5. Bibliothèque")}</button>
           <button
             className={`hub-tab-btn ${mainTab === "optimize" ? "active" : ""}`}
             onClick={() => setMainTab("optimize")}
           >
-            <Sliders size={16} /> 6. Optimisation
-          </button>
+            <Sliders size={16} /> {t("6. Optimisation")}</button>
           <button
             className={`hub-tab-btn ${mainTab === "lockscreen" ? "active" : ""}`}
             onClick={() => setMainTab("lockscreen")}
           >
-            <Lock size={16} /> 7. Verrouillage
-          </button>
+            <Lock size={16} /> {t("7. Verrouillage")}</button>
           <button
             className={`hub-tab-btn ${mainTab === "screensaver" ? "active" : ""}`}
             onClick={() => setMainTab("screensaver")}
           >
-            <Moon size={16} /> 8. Veille
-          </button>
+            <Moon size={16} /> {t("8. Veille")}</button>
           <button
             className={`hub-tab-btn ${mainTab === "monitors" ? "active" : ""}`}
             onClick={() => setMainTab("monitors")}
           >
-            <Monitor size={16} /> 9. Gestion des écrans
-          </button>
+            <Monitor size={16} /> {t("9. Gestion des écrans")}</button>
           <button
             className={`hub-tab-btn ${mainTab === "sources" ? "active" : ""}`}
             onClick={() => setMainTab("sources")}
           >
-            <Info size={16} /> Sources
-          </button>
+            <Info size={16} /> {t("Sources")}</button>
         </div>
 
         {/* SECTION 1: DÉCOUVERTE (Catalog, Search, Filters, Sources) */}
@@ -864,18 +870,18 @@ export default function Hub() {
           <section>
             <div className="catalog-heading">
               <div>
-                <div className="eyebrow">DÉCOUVERTE & CATALOGUE VÉRIFIÉ</div>
-                <h1>Trouve ton <span>ambiance.</span></h1>
-                <p className="intro">Des fonds animés. Plusieurs sources. Une seule interface locale.</p>
+                <div className="eyebrow">{t("DÉCOUVERTE & CATALOGUE VÉRIFIÉ")}</div>
+                <h1>{t("Trouve ton")} <span>{t("ambiance.")}</span></h1>
+                <p className="intro">{t("Des fonds animés. Plusieurs sources. Une seule interface locale.")}</p>
               </div>
               <div className="catalog-summary">
                 <strong>{items.length || "—"}</strong>
-                <span>fonds référencés</span>
-                <div>{directCount} téléchargements directs disponibles</div>
+                <span>{t("fonds référencés")}</span>
+                <div>{directCount} {t("téléchargements directs disponibles")}</div>
               </div>
             </div>
 
-            <EngineConnection profile={engineProfile} onProfile={receiveProfile} />
+            <EngineConnection profile={engineProfile} onProfile={receiveProfile} language={language} />
 
             <div className="search-row">
               <label className="searchbox">
@@ -883,11 +889,11 @@ export default function Hub() {
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Rechercher une ambiance, un personnage, un univers…"
-                  aria-label="Rechercher un fond"
+                  placeholder={t("Rechercher une ambiance, un personnage, un univers…")}
+                  aria-label={t("Rechercher un fond")}
                 />
                 {query && (
-                  <button aria-label="Effacer la recherche" onClick={() => setQuery("")}>
+                  <button aria-label={t("Effacer la recherche")} onClick={() => setQuery("")}>
                     <X size={17} />
                   </button>
                 )}
@@ -895,11 +901,11 @@ export default function Hub() {
             </div>
             {query.trim().length >= 2 && (
               <div className="search-source-status" role="status" aria-live="polite">
-                {remoteLoading && <span className="searching-label"><LoaderCircle size={14} /> Recherche sur plusieurs sources…</span>}
+                {remoteLoading && <span className="searching-label"><LoaderCircle size={14} /> {t("Recherche sur plusieurs sources…")}</span>}
                 {!remoteLoading && searchSources.map((entry) => (
                   <span className={`source-health ${entry.status}`} key={entry.id}>
                     {entry.status === "available" ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
-                    {entry.name}: {entry.status === "available" ? `${entry.count} résultat${entry.count === 1 ? "" : "s"}` : entry.status === "rate_limited" ? "limite temporaire" : entry.status === "invalid_response" ? "réponse invalide" : "indisponible"}
+                    {entry.name}{t(":")} {entry.status === "available" ? `${entry.count} résultat${entry.count === 1 ? "" : "s"}` : entry.status === "rate_limited" ? "limite temporaire" : entry.status === "invalid_response" ? "réponse invalide" : "indisponible"}
                   </span>
                 ))}
               </div>
@@ -912,7 +918,7 @@ export default function Hub() {
                   className={category === c ? "category active" : "category"}
                   onClick={() => setCategory(c)}
                 >
-                  {c}
+                  {t(c)}
                 </button>
               ))}
             </div>
@@ -924,7 +930,7 @@ export default function Hub() {
                   label="Source"
                   value={source}
                   set={setSource}
-                  options={[
+                  translate={t} options={[
                     ["all", "Toutes les sources"],
                     ...Array.from(new Set([...items, ...remoteItems].map((w) => w.source))).map((s) => [s, s] as [string, string]),
                   ]}
@@ -933,7 +939,7 @@ export default function Hub() {
                   label="Résolution"
                   value={resolution}
                   set={setResolution}
-                  options={[
+                  translate={t} options={[
                     ["all", "Toutes les résolutions"],
                     ["4k", "4K"],
                     ["1080", "1080p"],
@@ -944,7 +950,7 @@ export default function Hub() {
                   label="Téléchargement"
                   value={mode}
                   set={setMode}
-                  options={[
+                  translate={t} options={[
                     ["all", "Tous les fonds"],
                     ["direct", "Téléchargement direct"],
                   ]}
@@ -954,7 +960,7 @@ export default function Hub() {
                 label="Classement"
                 value={sort}
                 set={setSort}
-                options={[
+                translate={t} options={[
                   ["curated", engineProfile ? "Mes goûts + découverte" : "Sélection du Hub"],
                   ["score", "Score MPVpaper"],
                   ["trending", "Tendance · 7 jours"],
@@ -972,8 +978,7 @@ export default function Hub() {
                 {query ? "pour « " + query + " »" : ""}
               </span>
               <span className="results-note">
-                <Check size={15} /> Provenance conservée · données selon les sources
-              </span>
+                <Check size={15} /> {t("Provenance conservée · données selon les sources")}</span>
             </div>
 
             {engineProfile && sort === "curated" && !loading && filtered.length > 0 && (
@@ -989,15 +994,14 @@ export default function Hub() {
 
             {!stats && !loading && (
               <div role="status" className="notice">
-                Les statistiques sont momentanément indisponibles. Les fiches et téléchargements restent accessibles.
-              </div>
+                {t("Les statistiques sont momentanément indisponibles. Les fiches et téléchargements restent accessibles.")}</div>
             )}
 
             {error && (
               <Empty>
-                <EmptyTitle>Le catalogue est indisponible</EmptyTitle>
+                <EmptyTitle>{t("Le catalogue est indisponible")}</EmptyTitle>
                 <EmptyDescription>{error}</EmptyDescription>
-                <button className="primary-button" onClick={() => void load()}>Réessayer</button>
+                <button className="primary-button" onClick={() => void load()}>{t("Réessayer")}</button>
               </Empty>
             )}
 
@@ -1009,9 +1013,9 @@ export default function Hub() {
               </div>
             ) : !error && filtered.length === 0 ? (
               <Empty>
-                <EmptyTitle>Aucun fond ne correspond</EmptyTitle>
-                <EmptyDescription>Essaie une autre recherche ou enlève un filtre.</EmptyDescription>
-                <button className="secondary-button" onClick={resetFilters}>Réinitialiser les filtres</button>
+                <EmptyTitle>{t("Aucun fond ne correspond")}</EmptyTitle>
+                <EmptyDescription>{t("Essaie une autre recherche ou enlève un filtre.")}</EmptyDescription>
+                <button className="secondary-button" onClick={resetFilters}>{t("Réinitialiser les filtres")}</button>
               </Empty>
             ) : (
               <div className="wall-grid">
@@ -1047,9 +1051,9 @@ export default function Hub() {
                         <span style={{ color: SOURCE_COLORS[w.source] || "#a8b8cb" }}>{w.source}</span>
                         <span>
                           {w.downloadMode === "direct" ? (
-                            <><Download size={13} /> Direct</>
+                            <><Download size={13} /> {t("Direct")}</>
                           ) : (
-                            <><ExternalLink size={13} /> Source</>
+                            <><ExternalLink size={13} /> {t("Source")}</>
                           )}
                         </span>
                       </div>
@@ -1059,12 +1063,12 @@ export default function Hub() {
                       <div className="wall-meta">
                         <span>{w.category}</span>
                         <span>{w.type === "image" ? "Image" : "Vidéo"}</span>
-                        {w.duration && <span>{w.duration} s</span>}
-                        {w.sizeMB && <span>{w.sizeMB} Mo</span>}
+                        {w.duration && <span>{w.duration} {t("s")}</span>}
+                        {w.sizeMB && <span>{w.sizeMB} {t("Mo")}</span>}
                       </div>
                       <div className="wall-stats">
                         {w.external ? (
-                          <span><Info size={14} /> Statistiques MPVpaper indisponibles</span>
+                          <span><Info size={14} /> {t("Statistiques MPVpaper indisponibles")}</span>
                         ) : (
                           <>
                             <span><Star size={15} />{w.average ? Number(w.average).toFixed(1) : "Nouveau"}</span>
@@ -1082,19 +1086,19 @@ export default function Hub() {
             )}
             </div>
             {selectedItem && !compactDetails && (
-              <aside className="wallpaper-details" aria-label="Détails du fond sélectionné">
-                <button className="details-close" aria-label="Fermer les détails" onClick={() => { setSelected(null); setPlaying(false); }}>
+              <aside className="wallpaper-details" aria-label={t("Détails du fond sélectionné")}>
+                <button className="details-close" aria-label={t("Fermer les détails")} onClick={() => { setSelected(null); setPlaying(false); }}>
                   <X size={17} />
                 </button>
                 <div className="wallpaper-detail-preview">
                   {playing && selectedItem.previewEmbedUrl ? (
                     <iframe src={selectedItem.previewEmbedUrl} title={`Aperçu YouTube : ${selectedItem.title}`} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
                   ) : playing && selectedItem.previewUrl ? (
-                    <video src={selectedItem.previewUrl} poster={selectedItem.thumbnail} controls autoPlay muted loop playsInline onError={() => { setPlaying(false); toast.error("Aperçu indisponible. Consulte la fiche source."); }} />
+                    <video src={selectedItem.previewUrl} poster={selectedItem.thumbnail} controls autoPlay muted loop playsInline onError={() => { setPlaying(false); toast.error(t("Aperçu indisponible. Consulte la fiche source.")); }} />
                   ) : (
                     <>
                       <Thumb item={selectedItem} />
-                      {(selectedItem.previewUrl || selectedItem.previewEmbedUrl) && <button onClick={() => setPlaying(true)}><Play size={18} fill="currentColor" /> Aperçu</button>}
+                      {(selectedItem.previewUrl || selectedItem.previewEmbedUrl) && <button onClick={() => setPlaying(true)}><Play size={18} fill="currentColor" /> {t("Aperçu")}</button>}
                     </>
                   )}
                 </div>
@@ -1103,12 +1107,12 @@ export default function Hub() {
                   <h2>{selectedItem.title}</h2>
                   <div className="detail-tags"><span>{selectedItem.category}</span><span>{selectedItem.type === "image" ? "Image" : "Vidéo"}</span></div>
                   <div className="wallpaper-detail-specs">
-                    <div><span>Résolution</span><strong>{selectedItem.resolution || "Indisponible"}</strong></div>
-                    <div><span>Taille</span><strong>{selectedItem.sizeMB ? `${selectedItem.sizeMB} Mo` : "Indisponible"}</strong></div>
-                    <div><span>Auteur</span><strong>{selectedItem.author || "Indisponible"}</strong></div>
+                    <div><span>{t("Résolution")}</span><strong>{selectedItem.resolution || "Indisponible"}</strong></div>
+                    <div><span>{t("Taille")}</span><strong>{selectedItem.sizeMB ? `${selectedItem.sizeMB} Mo` : "Indisponible"}</strong></div>
+                    <div><span>{t("Auteur")}</span><strong>{selectedItem.author || "Indisponible"}</strong></div>
                   </div>
                   <div className="detail-tags">
-                    {selectedItem.tags.slice(0, 8).map((tag) => <span key={tag}>#{tag}</span>)}
+                    {selectedItem.tags.slice(0, 8).map((tag) => <span key={tag}>{t("#")}{tag}</span>)}
                   </div>
                   <div className="wallpaper-detail-actions">
                     {selectedItem.downloadMode === "direct" ? (
@@ -1116,23 +1120,22 @@ export default function Hub() {
                       <Download size={16} /> {downloadState?.id === selectedItem.id ? "Téléchargement…" : "Télécharger"}
                     </button>
                     ) : (
-                      <a className="primary-button" href={selectedItem.sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /> Voir sur la source</a>
+                      <a className="primary-button" href={selectedItem.sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /> {t("Voir sur la source")}</a>
                     )}
                     <button className="secondary-button" disabled={busy || !!selectedItem.external} onClick={() => void interact(selectedItem, "favorite", !selectedItem.favorite)} title={selectedItem.external ? "Favoris indisponibles pour cette source externe" : undefined}>
                       <Heart size={16} fill={selectedItem.favorite ? "currentColor" : "none"} /> {selectedItem.favorite ? "Favori" : "Enregistrer"}
                     </button>
                   </div>
                   <div className="collection-save-row">
-                    <select aria-label="Choisir une collection locale" value={targetCollectionId} onChange={(event) => setTargetCollectionId(event.target.value)} disabled={!collectionsStorageAvailable}>
-                      <option value="">Mes collections…</option>
+                    <select aria-label={t("Choisir une collection locale")} value={targetCollectionId} onChange={(event) => setTargetCollectionId(event.target.value)} disabled={!collectionsStorageAvailable}>
+                      <option value="">{t("Mes collections…")}</option>
                       {localCollections.map((collection) => <option key={collection.id} value={collection.id}>{collection.name}</option>)}
                     </select>
                     <button className="secondary-button" disabled={!targetCollectionId || !collectionsStorageAvailable} onClick={() => handleSaveToCollection(selectedItem, targetCollectionId)}>
-                      <Layers size={15} /> Ajouter
-                    </button>
+                      <Layers size={15} /> {t("Ajouter")}</button>
                   </div>
                   <p className="wallpaper-detail-note">{selectedItem.external ? "Résultat externe : le Hub affiche un aperçu et renvoie vers la publication d’origine. Les notes et favoris MPVpaper ne sont pas disponibles pour cette fiche." : selectedItem.sourcePolicy}</p>
-                  <a className="detail-origin-link" href={selectedItem.sourceUrl} target="_blank" rel="noopener noreferrer"><Globe size={15} /> Ouvrir la publication d’origine <ExternalLink size={14} /></a>
+                  <a className="detail-origin-link" href={selectedItem.sourceUrl} target="_blank" rel="noopener noreferrer"><Globe size={15} /> {t("Ouvrir la publication d’origine")} <ExternalLink size={14} /></a>
                 </div>
               </aside>
             )}
@@ -1144,8 +1147,8 @@ export default function Hub() {
         {mainTab === "suggestions" && (
           <section>
             <div className="module-header">
-              <h2>Pour vous · recommandations locales</h2>
-              <p>Classement déterministe basé sur les thèmes réellement fournis par MPVpaper Engine. Aucun profil simulé ni score d’affinité inventé.</p>
+              <h2>{t("Pour vous · recommandations locales")}</h2>
+              <p>{t("Classement déterministe basé sur les thèmes réellement fournis par MPVpaper Engine. Aucun profil simulé ni score d’affinité inventé.")}</p>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "20px", marginBottom: "24px" }}>
               <div style={{ background: "#131b25", border: "1px solid #283647", borderRadius: "10px", padding: "20px" }}>
@@ -1160,24 +1163,22 @@ export default function Hub() {
                 <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "12px" }}>
                   {(engineProfile?.preferences?.map(p => p.tag) || []).map(tag => (
                     <span key={tag} style={{ background: "#22161c", border: "1px solid #542b36", padding: "4px 10px", borderRadius: "6px", fontSize: "12px", color: "#ffadbb" }}>
-                      #{tag}
+                      {t("#")}{tag}
                     </span>
                   ))}
                 </div>
               </div>
               <div style={{ background: "#131b25", border: "1px solid #283647", borderRadius: "10px", padding: "20px" }}>
                 <h3 style={{ fontSize: "16px", color: "#67d8c8", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <RotateCw size={18} /> Répartition calculée
-                </h3>
+                  <RotateCw size={18} /> {t("Répartition calculée")}</h3>
                 <p style={{ fontSize: "13px", color: "#9cb0c5", marginTop: "8px" }}>
-                  L’algorithme réserve jusqu’à la moitié des places aux fonds qui correspondent aux thèmes connectés. Les places sans correspondance restent des découvertes.
-                </p>
+                  {t("L’algorithme réserve jusqu’à la moitié des places aux fonds qui correspondent aux thèmes connectés. Les places sans correspondance restent des découvertes.")}</p>
                 <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "14px" }}>
                   <div style={{ flex: 1, height: "8px", background: "#212f40", borderRadius: "4px", overflow: "hidden", display: "flex" }}>
                     <div style={{ width: `${personalSuggestions.items.length ? personalSuggestions.personalCount / personalSuggestions.items.length * 100 : 0}%`, background: "#ff5364" }} />
                     <div style={{ flex: 1, background: "#5cdbcb" }} />
                   </div>
-                  <span style={{ fontSize: "12px", color: "#cbd8e6" }}>{personalSuggestions.personalCount} pour toi · {personalSuggestions.items.length - personalSuggestions.personalCount} découvertes</span>
+                  <span style={{ fontSize: "12px", color: "#cbd8e6" }}>{personalSuggestions.personalCount} {t("pour toi ·")} {personalSuggestions.items.length - personalSuggestions.personalCount} {t("découvertes")}</span>
                 </div>
               </div>
             </div>
@@ -1212,30 +1213,27 @@ export default function Hub() {
         {mainTab === "personal" && (
           <section>
             <div className="module-header">
-              <h2>Hub personnel · Playlists, Historique & Préférences</h2>
-              <p>Gérez vos listes de lecture cycliques, vos favoris et l'historique des fonds appliqués sur votre bureau.</p>
+              <h2>{t("Hub personnel · Playlists, Historique & Préférences")}</h2>
+              <p>{t("Gérez vos listes de lecture cycliques, vos favoris et l'historique des fonds appliqués sur votre bureau.")}</p>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px" }}>
               {/* Playlists */}
               <div style={{ background: "#131b25", border: "1px solid #283647", borderRadius: "12px", padding: "24px" }}>
                 <h3 style={{ fontSize: "18px", display: "flex", alignItems: "center", gap: "10px", color: "#eef2f8" }}>
-                  <ListMusic size={20} color="#ff5364" /> Vos Playlists locales
-                </h3>
+                  <ListMusic size={20} color="#ff5364" /> {t("Vos Playlists locales")}</h3>
                 <p style={{ fontSize: "13px", color: "#9cb0c5", margin: "6px 0 16px" }}>
-                  Rotation automatique configurable entre plusieurs fonds vidéos ou images.
-                </p>
+                  {t("Rotation automatique configurable entre plusieurs fonds vidéos ou images.")}</p>
 
                 <div style={{ display: "flex", gap: "8px", marginBottom: "18px" }}>
                   <input
                     value={newPlaylistName}
                     onChange={(e) => setNewPlaylistName(e.target.value)}
-                    placeholder="Nom de la nouvelle playlist..."
+                    placeholder={t("Nom de la nouvelle playlist...")}
                     style={{ flex: 1, background: "#1b2533", border: "1px solid #344558", borderRadius: "7px", padding: "8px 12px", color: "#fff", fontSize: "14px" }}
                   />
                   <button className="primary-button" style={{ padding: "8px 14px" }} onClick={handleCreatePlaylist}>
-                    Ajouter
-                  </button>
+                    {t("Ajouter")}</button>
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
@@ -1244,12 +1242,11 @@ export default function Hub() {
                       <div>
                         <strong style={{ fontSize: "15px", color: "#f0f4f9" }}>{pl.name}</strong>
                         <div style={{ fontSize: "12px", color: "#8ea2b8", marginTop: "4px" }}>
-                          {pl.itemIds.length} fonds · Cycle toutes les {pl.intervalSeconds / 60} min · {pl.shuffle ? "Aléatoire" : "Séquentiel"}
+                          {pl.itemIds.length} {t("fonds · Cycle toutes les")} {pl.intervalSeconds / 60} {t("min ·")} {pl.shuffle ? "Aléatoire" : "Séquentiel"}
                         </div>
                       </div>
-                      <button className="secondary-button" style={{ padding: "6px 12px", fontSize: "12px" }} onClick={() => toast.success(`Lancement de la playlist « ${pl.name} »`)}>
-                        <Play size={14} /> Lancer
-                      </button>
+                      <button className="secondary-button" style={{ padding: "6px 12px", fontSize: "12px" }} onClick={() => toast.success(t(`Lancement de la playlist « ${pl.name} »`))}>
+                        <Play size={14} /> {t("Lancer")}</button>
                     </div>
                   ))}
                 </div>
@@ -1258,11 +1255,9 @@ export default function Hub() {
               {/* History */}
               <div style={{ background: "#131b25", border: "1px solid #283647", borderRadius: "12px", padding: "24px" }}>
                 <h3 style={{ fontSize: "18px", display: "flex", alignItems: "center", gap: "10px", color: "#eef2f8" }}>
-                  <History size={20} color="#5cdbcb" /> Historique d'application
-                </h3>
+                  <History size={20} color="#5cdbcb" /> {t("Historique d'application")}</h3>
                 <p style={{ fontSize: "13px", color: "#9cb0c5", margin: "6px 0 16px" }}>
-                  Derniers fonds projetés sur vos écrans par MPVpaper Engine.
-                </p>
+                  {t("Derniers fonds projetés sur vos écrans par MPVpaper Engine.")}</p>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                   {history.map((h) => (
@@ -1270,7 +1265,7 @@ export default function Hub() {
                       <div>
                         <div style={{ fontSize: "14px", fontWeight: 600, color: "#e2ecf5" }}>{h.title}</div>
                         <div style={{ fontSize: "12px", color: "#8da0b4" }}>
-                          Écran : <span style={{ color: "#ff8ea0" }}>{h.output}</span> · Source : {h.source}
+                          {t("Écran :")} <span style={{ color: "#ff8ea0" }}>{h.output}</span> {t("· Source :")} {h.source}
                         </div>
                       </div>
                       <span style={{ fontSize: "12px", color: "#74869c" }}>{h.timestamp}</span>
@@ -1281,37 +1276,36 @@ export default function Hub() {
             </div>
             <section className="collections-panel" aria-labelledby="collections-heading">
               <div>
-                <h3 id="collections-heading"><Layers size={19} /> Mes collections locales</h3>
-                <p>Les fiches sont conservées sur cet appareil ; aucun média n’est copié. Elles restent disponibles hors ligne.</p>
+                <h3 id="collections-heading"><Layers size={19} /> {t("Mes collections locales")}</h3>
+                <p>{t("Les fiches sont conservées sur cet appareil ; aucun média n’est copié. Elles restent disponibles hors ligne.")}</p>
               </div>
-              {!collectionsStorageAvailable && <p className="collection-storage-error" role="status">Le stockage local est indisponible ou a atteint sa limite.</p>}
+              {!collectionsStorageAvailable && <p className="collection-storage-error" role="status">{t("Le stockage local est indisponible ou a atteint sa limite.")}</p>}
               <form className="collection-create-form" onSubmit={(event) => { event.preventDefault(); handleCreateCollection(); }}>
-                <input value={newCollectionName} onChange={(event) => setNewCollectionName(event.target.value)} maxLength={60} placeholder="Nom de la collection" aria-label="Nom de la nouvelle collection" />
+                <input value={newCollectionName} onChange={(event) => setNewCollectionName(event.target.value)} maxLength={60} placeholder={t("Nom de la collection")} aria-label={t("Nom de la nouvelle collection")} />
                 <button className="primary-button" type="submit" disabled={!collectionsReady || !collectionsStorageAvailable || !newCollectionName.trim()}>
-                  <Layers size={15} /> Créer
-                </button>
+                  <Layers size={15} /> {t("Créer")}</button>
               </form>
               {collectionsReady && localCollections.length === 0 ? (
-                <p className="collections-empty">Aucune collection. Crée-en une, puis ajoute des fiches depuis le panneau de détails.</p>
+                <p className="collections-empty">{t("Aucune collection. Crée-en une, puis ajoute des fiches depuis le panneau de détails.")}</p>
               ) : (
                 <div className="local-collections-list">
                   {localCollections.map((collection) => (
                     <article className="local-collection-card" key={collection.id}>
                       <div className="local-collection-heading">
-                        <div><h4>{collection.name}</h4><span>{collection.items.length} fiche{collection.items.length === 1 ? "" : "s"}</span></div>
+                        <div><h4>{collection.name}</h4><span>{collection.items.length} {t("fiche")}{collection.items.length === 1 ? "" : "s"}</span></div>
                         <button type="button" className="text-button" onClick={() => setCollectionToDelete(collection.id)} aria-label={`Supprimer la collection ${collection.name}`}><X size={16} /></button>
                       </div>
                       {collection.items.length > 0 ? (
                         <div className="local-collection-items">
                           {collection.items.map((item) => (
                             <div className="local-collection-item" key={item.id}>
-                              {item.thumbnail ? <img src={item.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <Film size={20} />}
+                              {item.thumbnail ? <img src={item.thumbnail} alt={t("")} loading="lazy" referrerPolicy="no-referrer" /> : <Film size={20} />}
                               <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer"><strong>{item.title}</strong><span>{item.source}</span></a>
                               <button className="text-button" onClick={() => handleRemoveCollectionItem(collection.id, item.id)} aria-label={`Retirer ${item.title} de ${collection.name}`}><X size={15} /></button>
                             </div>
                           ))}
                         </div>
-                      ) : <p className="collections-empty">Cette collection est vide.</p>}
+                      ) : <p className="collections-empty">{t("Cette collection est vide.")}</p>}
                     </article>
                   ))}
                 </div>
@@ -1324,17 +1318,16 @@ export default function Hub() {
         {mainTab === "web" && (
           <section>
             <div className="module-header">
-              <h2>Catalogue & Gestion des Projets Web (HTML5 / WebGL)</h2>
-              <p>Catalogue de fonds Web interactifs avec contrôle de sécurité et politique d'isolation CEF.</p>
+              <h2>{t("Catalogue & Gestion des Projets Web (HTML5 / WebGL)")}</h2>
+              <p>{t("Catalogue de fonds Web interactifs avec contrôle de sécurité et politique d'isolation CEF.")}</p>
             </div>
 
             <div className="notice" style={{ background: "#2b1a1c", borderColor: "#6b2c37", color: "#ffb4bd" }}>
               <ShieldAlert size={22} style={{ flexShrink: 0 }} />
               <div>
-                <strong>Politique d'isolation de sécurité Linux :</strong>
+                <strong>{t("Politique d'isolation de sécurité Linux :")}</strong>
                 <p style={{ fontSize: "13px", marginTop: "4px" }}>
-                  Conformément aux directives de sécurité MPVpaper Engine, les projets Web non vérifiés ou sans conteneurisation CEF isolée ne sont pas exécutés en arrière-plan sans validation préalable.
-                </p>
+                  {t("Conformément aux directives de sécurité MPVpaper Engine, les projets Web non vérifiés ou sans conteneurisation CEF isolée ne sont pas exécutés en arrière-plan sans validation préalable.")}</p>
               </div>
             </div>
 
@@ -1343,7 +1336,7 @@ export default function Hub() {
                 <article className="wall-card" key={p.id}>
                   <div className="wall-image">
                     <img src={p.previewUrl} alt={p.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                    <span className="resolution-pill">HTML5 Canvas</span>
+                    <span className="resolution-pill">{t("HTML5 Canvas")}</span>
                   </div>
                   <div className="wall-body">
                     <div style={{ marginBottom: "8px" }}>
@@ -1354,9 +1347,8 @@ export default function Hub() {
                       {p.description}
                     </p>
                     <div style={{ display: "flex", gap: "8px" }}>
-                      <button className="secondary-button" style={{ flex: 1, padding: "8px", fontSize: "12px" }} onClick={() => toast.info(`Aperçu isolé : ${p.title}`)}>
-                        <Eye size={14} /> Prévisualiser
-                      </button>
+                      <button className="secondary-button" style={{ flex: 1, padding: "8px", fontSize: "12px" }} onClick={() => toast.info(t(`Aperçu isolé : ${p.title}`))}>
+                        <Eye size={14} /> {t("Prévisualiser")}</button>
                     </div>
                   </div>
                 </article>
@@ -1369,8 +1361,8 @@ export default function Hub() {
         {mainTab === "library" && (
           <section>
             <div className="module-header">
-              <h2>Bibliothèque locale · Médias & Téléchargements</h2>
-              <p>Gérez vos fichiers vidéos, images, scènes interactives et médias importés localement.</p>
+              <h2>{t("Bibliothèque locale · Médias & Téléchargements")}</h2>
+              <p>{t("Gérez vos fichiers vidéos, images, scènes interactives et médias importés localement.")}</p>
             </div>
 
             <div style={{ display: "flex", gap: "10px", marginBottom: "20px" }}>
@@ -1397,7 +1389,7 @@ export default function Hub() {
                     <div className="wall-body">
                       <div className="wall-source">
                         <span>{m.type.toUpperCase()}</span>
-                        <span>{m.sizeMB} Mo</span>
+                        <span>{m.sizeMB} {t("Mo")}</span>
                       </div>
                       <div className="wall-title">{m.title}</div>
                       <div style={{ fontSize: "12px", color: "#798c9f", marginTop: "6px", fontFamily: "monospace" }}>
@@ -1409,8 +1401,7 @@ export default function Hub() {
                           style={{ flex: 1, padding: "8px 12px", fontSize: "12px" }}
                           onClick={() => handleApplyToMonitor("eDP-1", m.title, m.path)}
                         >
-                          <Play size={14} /> Appliquer
-                        </button>
+                          <Play size={14} /> {t("Appliquer")}</button>
                         <button
                           className="secondary-button"
                           style={{ padding: "8px 12px", fontSize: "12px" }}
@@ -1418,11 +1409,10 @@ export default function Hub() {
                             setOptSourceMedia(m);
                             setOptMediaType(m.type === "image" ? "image" : "video");
                             setMainTab("optimize");
-                            toast.info(`Média chargé dans l'Optimiseur : ${m.title}`);
+                            toast.info(t(`Média chargé dans l'Optimiseur : ${m.title}`));
                           }}
                         >
-                          <Sliders size={14} /> Optimiser
-                        </button>
+                          <Sliders size={14} /> {t("Optimiser")}</button>
                       </div>
                     </div>
                   </article>
@@ -1435,11 +1425,9 @@ export default function Hub() {
         {mainTab === "optimize" && (
           <section>
             <div className="module-header">
-              <h2>Préparation & Optimisation manuelle des contenus</h2>
+              <h2>{t("Préparation & Optimisation manuelle des contenus")}</h2>
               <p>
-                Règle stricte : <strong>aucune détection automatique du matériel</strong>. Vous contrôlez manuellement tous les paramètres.
-                Profil initial personnalisé : <strong>720p et 150 Mo max</strong>. Les originaux ne sont jamais écrasés.
-              </p>
+                {t("Règle stricte :")} <strong>{t("aucune détection automatique du matériel")}</strong>{t(". Vous contrôlez manuellement tous les paramètres. Profil initial personnalisé :")}<strong>{t("720p et 150 Mo max")}</strong>{t(". Les originaux ne sont jamais écrasés.")}</p>
             </div>
 
             <div className="optimizer-layout">
@@ -1447,33 +1435,30 @@ export default function Hub() {
               <div className="optimizer-form">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <div style={{ fontSize: "14px", color: "#9bb0c5" }}>
-                    Fichier source : <strong style={{ color: "#fff" }}>{optSourceMedia.title}</strong> ({optSourceMedia.sizeMB} Mo)
-                  </div>
+                    {t("Fichier source :")} <strong style={{ color: "#fff" }}>{optSourceMedia.title}</strong> {t("(")}{optSourceMedia.sizeMB} {t("Mo)")}</div>
                   <div style={{ display: "flex", gap: "8px" }}>
                     <button
                       className={`category ${optMediaType === "video" ? "active" : ""}`}
                       onClick={() => setOptMediaType("video")}
                     >
-                      Vidéo
-                    </button>
+                      {t("Vidéo")}</button>
                     <button
                       className={`category ${optMediaType === "image" ? "active" : ""}`}
                       onClick={() => setOptMediaType("image")}
                     >
-                      Image
-                    </button>
+                      {t("Image")}</button>
                   </div>
                 </div>
 
                 {optMediaType === "video" ? (
                   <>
                     <div className="optimizer-field">
-                      <label>Résolution cible</label>
+                      <label>{t("Résolution cible")}</label>
                       <Choice
                         label="Résolution"
                         value={videoOptParams.resolution}
                         set={(v) => setVideoOptParams({ ...videoOptParams, resolution: v as any })}
-                        options={[
+                        translate={t} options={[
                           ["original", "Résolution originale"],
                           ["4k", "4K (3840x2160)"],
                           ["1440p", "1440p (2560x1440)"],
@@ -1481,16 +1466,16 @@ export default function Hub() {
                           ["720p", "720p (1280x720) · Profil par défaut"],
                         ]}
                       />
-                      <span className="field-hint">La réduction de résolution réduit les dimensions en pixels indépendamment de la compression.</span>
+                      <span className="field-hint">{t("La réduction de résolution réduit les dimensions en pixels indépendamment de la compression.")}</span>
                     </div>
 
                     <div className="optimizer-field">
-                      <label>Cadence d'images (FPS)</label>
+                      <label>{t("Cadence d'images (FPS)")}</label>
                       <Choice
                         label="FPS"
                         value={videoOptParams.fps}
                         set={(v) => setVideoOptParams({ ...videoOptParams, fps: v as any })}
-                        options={[
+                        translate={t} options={[
                           ["original", "FPS original"],
                           ["60", "60 FPS"],
                           ["30", "30 FPS"],
@@ -1500,12 +1485,12 @@ export default function Hub() {
                     </div>
 
                     <div className="optimizer-field">
-                      <label>Codec vidéo</label>
+                      <label>{t("Codec vidéo")}</label>
                       <Choice
                         label="Codec"
                         value={videoOptParams.codec}
                         set={(v) => setVideoOptParams({ ...videoOptParams, codec: v as any })}
-                        options={[
+                        translate={t} options={[
                           ["h264", "H.264 (Compatibilité maximale)"],
                           ["hevc", "H.265 / HEVC (Haute efficacité si compatible)"],
                         ]}
@@ -1513,12 +1498,12 @@ export default function Hub() {
                     </div>
 
                     <div className="optimizer-field">
-                      <label>Niveau de compression (CRF)</label>
+                      <label>{t("Niveau de compression (CRF)")}</label>
                       <Choice
                         label="Compression"
                         value={videoOptParams.compression}
                         set={(v) => setVideoOptParams({ ...videoOptParams, compression: v as any })}
-                        options={[
+                        translate={t} options={[
                           ["weak", "Faible (Qualité maximale)"],
                           ["medium", "Moyenne (Équilibré)"],
                           ["strong", "Forte (Gain de poids maximal)"],
@@ -1527,7 +1512,7 @@ export default function Hub() {
                     </div>
 
                     <div className="optimizer-field">
-                      <label>Taille cible maximale (Mo)</label>
+                      <label>{t("Taille cible maximale (Mo)")}</label>
                       <input
                         type="number"
                         min="10"
@@ -1536,18 +1521,18 @@ export default function Hub() {
                         onChange={(e) => setVideoOptParams({ ...videoOptParams, targetMaxMB: Number(e.target.value) || 150 })}
                         style={{ background: "#1a2432", border: "1px solid #2e3d50", borderRadius: "8px", padding: "10px", color: "#fff" }}
                       />
-                      <span className="field-hint">Plafond fixé par le profil (défaut : 150 Mo).</span>
+                      <span className="field-hint">{t("Plafond fixé par le profil (défaut : 150 Mo).")}</span>
                     </div>
                   </>
                 ) : (
                   <>
                     <div className="optimizer-field">
-                      <label>Résolution de l'image</label>
+                      <label>{t("Résolution de l'image")}</label>
                       <Choice
                         label="Résolution"
                         value={imageOptParams.resolution}
                         set={(v) => setImageOptParams({ ...imageOptParams, resolution: v as any })}
-                        options={[
+                        translate={t} options={[
                           ["original", "Résolution originale"],
                           ["4k", "4K (3840x2160)"],
                           ["1440p", "1440p (2560x1440)"],
@@ -1558,12 +1543,12 @@ export default function Hub() {
                     </div>
 
                     <div className="optimizer-field">
-                      <label>Format de conversion</label>
+                      <label>{t("Format de conversion")}</label>
                       <Choice
                         label="Format"
                         value={imageOptParams.format}
                         set={(v) => setImageOptParams({ ...imageOptParams, format: v as any })}
-                        options={[
+                        translate={t} options={[
                           ["webp", "WebP (Recommandé · Haute compression)"],
                           ["avif", "AVIF (Très haute efficacité)"],
                           ["png", "PNG (Sans perte)"],
@@ -1573,12 +1558,12 @@ export default function Hub() {
                     </div>
 
                     <div className="optimizer-field">
-                      <label>Compression & Qualité</label>
+                      <label>{t("Compression & Qualité")}</label>
                       <Choice
                         label="Compression"
                         value={imageOptParams.compression}
                         set={(v) => setImageOptParams({ ...imageOptParams, compression: v as any })}
-                        options={[
+                        translate={t} options={[
                           ["weak", "Faible compression · 92% qualité"],
                           ["medium", "Moyenne · 80% qualité"],
                           ["strong", "Forte compression · 65% qualité"],
@@ -1587,7 +1572,7 @@ export default function Hub() {
                     </div>
 
                     <div className="optimizer-field">
-                      <label>Taille cible maximale (Mo)</label>
+                      <label>{t("Taille cible maximale (Mo)")}</label>
                       <input
                         type="number"
                         min="1"
@@ -1604,11 +1589,10 @@ export default function Hub() {
               {/* Estimate and Confirmation Card */}
               <div className="optimizer-estimate-box">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <h3 style={{ fontSize: "16px", color: "#ff8ea0" }}>Estimation du résultat</h3>
+                  <h3 style={{ fontSize: "16px", color: "#ff8ea0" }}>{t("Estimation du résultat")}</h3>
                   {engineEstimate && (
                     <span style={{ fontSize: "11px", background: "#1c322b", color: "#67e8a9", padding: "2px 6px", borderRadius: "4px" }}>
-                      Validé Engine
-                    </span>
+                      {t("Validé Engine")}</span>
                   )}
                 </div>
 
@@ -1619,38 +1603,35 @@ export default function Hub() {
                   disabled={engineEstimateLoading}
                 >
                   {engineEstimateLoading ? <LoaderCircle size={15} className="animate-spin" /> : <Sparkles size={15} />}
-                  Demander l'estimation Engine (IPC)
-                </button>
+                  {t("Demander l'estimation Engine (IPC)")}</button>
 
                 <div className="estimate-stat">
-                  <span>Résolution originale :</span>
+                  <span>{t("Résolution originale :")}</span>
                   <strong>{optMediaType === "video" ? currentVideoEstimate.originalResolution : currentImageEstimate.originalResolution}</strong>
                 </div>
                 <div className="estimate-stat">
-                  <span>Résolution calculée :</span>
+                  <span>{t("Résolution calculée :")}</span>
                   <strong style={{ color: "#67d8c8" }}>{optMediaType === "video" ? currentVideoEstimate.targetResolution : currentImageEstimate.targetResolution}</strong>
                 </div>
                 <div className="estimate-stat">
-                  <span>Poids original :</span>
-                  <span>{optMediaType === "video" ? currentVideoEstimate.originalSizeMB : currentImageEstimate.originalSizeMB} Mo</span>
+                  <span>{t("Poids original :")}</span>
+                  <span>{optMediaType === "video" ? currentVideoEstimate.originalSizeMB : currentImageEstimate.originalSizeMB} {t("Mo")}</span>
                 </div>
                 <div className="estimate-stat">
-                  <span>Poids estimé après encodage :</span>
+                  <span>{t("Poids estimé après encodage :")}</span>
                   <strong style={{ color: "#ff5364" }}>
-                    ~{engineEstimate?.estimated_size_mb || (optMediaType === "video" ? currentVideoEstimate.estimatedSizeMB : currentImageEstimate.estimatedSizeMB)} Mo
-                  </strong>
+                    {t("~")}{engineEstimate?.estimated_size_mb || (optMediaType === "video" ? currentVideoEstimate.estimatedSizeMB : currentImageEstimate.estimatedSizeMB)} {t("Mo")}</strong>
                 </div>
 
                 <div className="lossy-warning">
                   <AlertTriangle size={16} style={{ display: "inline", marginRight: "6px", verticalAlign: "text-top" }} />
-                  La règle de non-écrasement s'applique : le fichier optimisé sera créé sous un nom distinct et l'original restera préservé.
-                </div>
+                  {t("La règle de non-écrasement s'applique : le fichier optimisé sera créé sous un nom distinct et l'original restera préservé.")}</div>
 
                 {/* Real-time Task Progress Panel if a task is active */}
                 {activeTask && (
                   <div style={{ background: "#131b25", border: "1px solid #2d3d52", borderRadius: "8px", padding: "14px", marginTop: "10px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                      <span style={{ fontSize: "12px", color: "#9bb1c8", fontFamily: "monospace" }}>Tâche : {activeTask.id}</span>
+                      <span style={{ fontSize: "12px", color: "#9bb1c8", fontFamily: "monospace" }}>{t("Tâche :")} {activeTask.id}</span>
                       <span
                         style={{
                           fontSize: "11px",
@@ -1690,19 +1671,18 @@ export default function Hub() {
                       />
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", color: "#8ea2b8" }}>
-                      <span>Progression réelle FFmpeg</span>
-                      <strong style={{ color: "#fff" }}>{Math.round(activeTask.progress * 100)}%</strong>
+                      <span>{t("Progression réelle FFmpeg")}</span>
+                      <strong style={{ color: "#fff" }}>{Math.round(activeTask.progress * 100)}{t("%")}</strong>
                     </div>
 
                     {activeTask.result && (
                       <div style={{ fontSize: "12px", color: "#67e8a9", marginTop: "8px", wordBreak: "break-all" }}>
-                        Fichier produit : <strong>{activeTask.result.output_path}</strong> ({activeTask.result.final_size_mb} Mo)
-                      </div>
+                        {t("Fichier produit :")} <strong>{activeTask.result.output_path}</strong> {t("(")}{activeTask.result.final_size_mb} {t("Mo)")}</div>
                     )}
 
                     {activeTask.error && (
                       <div style={{ fontSize: "12px", color: "#ff8ea0", marginTop: "8px" }}>
-                        Erreur : {activeTask.error.message}
+                        {t("Erreur :")} {activeTask.error.message}
                       </div>
                     )}
 
@@ -1712,8 +1692,7 @@ export default function Hub() {
                         style={{ width: "100%", marginTop: "10px", padding: "6px", fontSize: "12px" }}
                         onClick={cancelEngineTask}
                       >
-                        <X size={14} /> Annuler la tâche FFmpeg
-                      </button>
+                        <X size={14} /> {t("Annuler la tâche FFmpeg")}</button>
                     )}
                   </div>
                 )}
@@ -1724,31 +1703,27 @@ export default function Hub() {
                   onClick={() => setOptConfirmLossyOpen(true)}
                   disabled={activeTask?.state === "running" || activeTask?.state === "queued"}
                 >
-                  Valider les paramètres & Optimiser
-                </button>
+                  {t("Valider les paramètres & Optimiser")}</button>
               </div>
             </div>
 
             {/* Confirmation Dialog before lossy conversion */}
             <Dialog open={optConfirmLossyOpen} onOpenChange={setOptConfirmLossyOpen}>
               <DialogContent className="score-dialog">
-                <DialogTitle>Confirmation de la conversion</DialogTitle>
+                <DialogTitle>{t("Confirmation de la conversion")}</DialogTitle>
                 <DialogDescription>
-                  Vous avez demandé une optimisation manuelle. L'original restera préservé.
-                </DialogDescription>
+                  {t("Vous avez demandé une optimisation manuelle. L'original restera préservé.")}</DialogDescription>
                 <p style={{ marginTop: "12px", fontSize: "14px", color: "#cbd8e6" }}>
                   {optMediaType === "video" ? currentVideoEstimate.summary : currentImageEstimate.summary}
                 </p>
                 <div style={{ display: "flex", gap: "10px", marginTop: "24px", justifyContent: "flex-end" }}>
-                  <button className="secondary-button" onClick={() => setOptConfirmLossyOpen(false)}>Annuler</button>
+                  <button className="secondary-button" onClick={() => setOptConfirmLossyOpen(false)}>{t("Annuler")}</button>
                   {engineConnected ? (
                     <button className="primary-button" onClick={startEngineOptimization}>
-                      Lancer via MPVpaper Engine (Tâche de fond)
-                    </button>
+                      {t("Lancer via MPVpaper Engine (Tâche de fond)")}</button>
                   ) : (
                     <button className="primary-button" onClick={handleExecuteOptimization}>
-                      Confirmer l'optimisation locale
-                    </button>
+                      {t("Confirmer l'optimisation locale")}</button>
                   )}
                 </div>
               </DialogContent>
@@ -1760,36 +1735,35 @@ export default function Hub() {
         {mainTab === "lockscreen" && (
           <section>
             <div className="module-header">
-              <h2>Personnalisation de l'écran de verrouillage</h2>
-              <p>Adaptateurs modulaires pour Hyprland (hyprlock), GNOME et KDE Plasma avec fond distinct du bureau.</p>
+              <h2>{t("Personnalisation de l'écran de verrouillage")}</h2>
+              <p>{t("Adaptateurs modulaires pour Hyprland (hyprlock), GNOME et KDE Plasma avec fond distinct du bureau.")}</p>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px" }}>
               <div style={{ background: "#131b25", border: "1px solid #283647", borderRadius: "12px", padding: "24px", display: "flex", flexDirection: "column", gap: "16px" }}>
                 <div className="optimizer-field">
-                  <label>Environnement de session détecté</label>
+                  <label>{t("Environnement de session détecté")}</label>
                   <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#67d8c8", fontWeight: 600 }}>
-                    <ShieldCheck size={18} /> {lockConfig.adapter} ({lockConfig.toolName})
-                  </div>
+                    <ShieldCheck size={18} /> {lockConfig.adapter} {t("(")}{lockConfig.toolName}{t(")")}</div>
                 </div>
 
                 <div className="optimizer-field">
-                  <label>Fond sélectionné pour le verrouillage</label>
+                  <label>{t("Fond sélectionné pour le verrouillage")}</label>
                   <Choice
                     label="Fond d'écran"
                     value={lockConfig.wallpaperTitle}
                     set={(t) => setLockConfig({ ...lockConfig, wallpaperTitle: t })}
-                    options={localLibrary.map((m) => [m.title, m.title] as [string, string])}
+                    translate={t} options={localLibrary.map((m) => [m.title, m.title] as [string, string])}
                   />
                 </div>
 
                 <div className="optimizer-field">
-                  <label>Effet de flou (Passes : {lockConfig.blurPasses})</label>
+                  <label>{t("Effet de flou (Passes :")} {lockConfig.blurPasses}{t(")")}</label>
                   <Choice
                     label="Flou"
                     value={String(lockConfig.blurPasses)}
                     set={(v) => setLockConfig({ ...lockConfig, blurPasses: parseInt(v) })}
-                    options={[
+                    translate={t} options={[
                       ["0", "Aucun flou (Image nette)"],
                       ["1", "Flou léger (1 passe)"],
                       ["3", "Flou moyen (3 passes)"],
@@ -1809,10 +1783,9 @@ export default function Hub() {
                   <button
                     className="primary-button"
                     style={{ flex: 1 }}
-                    onClick={() => toast.success(`Configuration enregistrée pour ${lockConfig.toolName}`)}
+                    onClick={() => toast.success(t(`Configuration enregistrée pour ${lockConfig.toolName}`))}
                   >
-                    <Check size={16} /> Appliquer au verrou
-                  </button>
+                    <Check size={16} /> {t("Appliquer au verrou")}</button>
                 </div>
               </div>
 
@@ -1821,19 +1794,17 @@ export default function Hub() {
                 <div className={`lock-preview-canvas ${lockConfig.blurPasses > 0 ? "blurred" : ""}`}>
                   <img
                     src="https://images.unsplash.com/photo-1531366936337-7c912a4589a7?w=800&auto=format&fit=crop&q=80"
-                    alt="Aperçu écran de verrouillage"
+                    alt={t("Aperçu écran de verrouillage")}
                   />
                   <div className="lock-preview-clock">
-                    <div className="time">12:06</div>
-                    <div className="date">Samedi 14 Novembre 2026</div>
+                    <div className="time">{t("12:06")}</div>
+                    <div className="date">{t("Samedi 14 Novembre 2026")}</div>
                   </div>
                   <div className="lock-preview-input">
-                    Entrez votre mot de passe…
-                  </div>
+                    {t("Entrez votre mot de passe…")}</div>
                 </div>
                 <div style={{ fontSize: "12px", color: "#8395a8", marginTop: "8px", textAlign: "center" }}>
-                  Aperçu du rendu {lockConfig.toolName} avec fond distinct
-                </div>
+                  {t("Aperçu du rendu")} {lockConfig.toolName} {t("avec fond distinct")}</div>
               </div>
             </div>
           </section>
@@ -1843,19 +1814,19 @@ export default function Hub() {
         {mainTab === "screensaver" && (
           <section>
             <div className="module-header">
-              <h2>Gestion de l'écran de veille & Inactivité</h2>
-              <p>Paramètres de mise en veille, temporisation idle et compatibilité multi-environnements.</p>
+              <h2>{t("Gestion de l'écran de veille & Inactivité")}</h2>
+              <p>{t("Paramètres de mise en veille, temporisation idle et compatibilité multi-environnements.")}</p>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px" }}>
               <div style={{ background: "#131b25", border: "1px solid #283647", borderRadius: "12px", padding: "24px", display: "flex", flexDirection: "column", gap: "16px" }}>
                 <div className="optimizer-field">
-                  <label>Délai d'inactivité avant activation</label>
+                  <label>{t("Délai d'inactivité avant activation")}</label>
                   <Choice
                     label="Délai"
                     value={String(screensaverConfig.idleDelayMinutes)}
                     set={(v) => setScreensaverConfig({ ...screensaverConfig, idleDelayMinutes: parseInt(v) })}
-                    options={[
+                    translate={t} options={[
                       ["2", "2 minutes"],
                       ["5", "5 minutes (Recommandé)"],
                       ["10", "10 minutes"],
@@ -1866,12 +1837,12 @@ export default function Hub() {
                 </div>
 
                 <div className="optimizer-field">
-                  <label>Action lors de la mise en veille</label>
+                  <label>{t("Action lors de la mise en veille")}</label>
                   <Choice
                     label="Action"
                     value={screensaverConfig.dpmsOff ? "dpms" : "video_loop"}
                     set={(v) => setScreensaverConfig({ ...screensaverConfig, dpmsOff: v === "dpms" })}
-                    options={[
+                    translate={t} options={[
                       ["dpms", "Extinction de l'affichage (DPMS Off / Économie d'énergie)"],
                       ["video_loop", "Lecture continue du fond animé en boucle douce"],
                     ]}
@@ -1881,26 +1852,25 @@ export default function Hub() {
                 <button
                   className="primary-button"
                   style={{ marginTop: "14px" }}
-                  onClick={() => toast.success(`Configuration de veille hypridle (${screensaverConfig.idleDelayMinutes} min) enregistrée`)}
+                  onClick={() => toast.success(t(`Configuration de veille hypridle (${screensaverConfig.idleDelayMinutes} min) enregistrée`))}
                 >
-                  <Check size={16} /> Enregistrer les paramètres de veille
-                </button>
+                  <Check size={16} /> {t("Enregistrer les paramètres de veille")}</button>
               </div>
 
               <div style={{ background: "#131b25", border: "1px solid #283647", borderRadius: "12px", padding: "24px" }}>
-                <h3 style={{ fontSize: "16px", color: "#67d8c8", marginBottom: "12px" }}>État de l'intégration session</h3>
+                <h3 style={{ fontSize: "16px", color: "#67d8c8", marginBottom: "12px" }}>{t("État de l'intégration session")}</h3>
                 <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "14px", color: "#cbd7e6" }}>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Démon d'inactivité :</span>
-                    <strong style={{ color: "#67e8a9" }}>hypridle actif</strong>
+                    <span>{t("Démon d'inactivité :")}</span>
+                    <strong style={{ color: "#67e8a9" }}>{t("hypridle actif")}</strong>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Gestionnaire de session :</span>
-                    <strong>systemd / logind</strong>
+                    <span>{t("Gestionnaire de session :")}</span>
+                    <strong>{t("systemd / logind")}</strong>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Pause MPVpaper pendant la veille :</span>
-                    <strong style={{ color: "#67e8a9" }}>Automatique (Économie CPU/GPU)</strong>
+                    <span>{t("Pause MPVpaper pendant la veille :")}</span>
+                    <strong style={{ color: "#67e8a9" }}>{t("Automatique (Économie CPU/GPU)")}</strong>
                   </div>
                 </div>
               </div>
@@ -1912,8 +1882,8 @@ export default function Hub() {
         {mainTab === "monitors" && (
           <section>
             <div className="module-header">
-              <h2>Gestion des écrans · Paramètres par moniteur</h2>
-              <p>Affectation indépendante des fonds, contrôle du volume, limitation FPS et aperçu des agencements.</p>
+              <h2>{t("Gestion des écrans · Paramètres par moniteur")}</h2>
+              <p>{t("Affectation indépendante des fonds, contrôle du volume, limitation FPS et aperçu des agencements.")}</p>
             </div>
 
             <div className="monitors-grid">
@@ -1926,8 +1896,7 @@ export default function Hub() {
                     </div>
                     {mon.focused && (
                       <span style={{ fontSize: "11px", background: "#3d1b25", color: "#ff8ea0", padding: "3px 8px", borderRadius: "4px" }}>
-                        Écran Principal
-                      </span>
+                        {t("Écran Principal")}</span>
                     )}
                   </div>
 
@@ -1938,25 +1907,24 @@ export default function Hub() {
                         alt={mon.wallpaperTitle}
                       />
                     ) : (
-                      <div style={{ color: "#76879b", fontSize: "13px" }}>Aucun fond</div>
+                      <div style={{ color: "#76879b", fontSize: "13px" }}>{t("Aucun fond")}</div>
                     )}
                     <div className="monitor-screen-overlay">
-                      {mon.width}x{mon.height} @ {mon.refreshRate}Hz · Échelle {mon.scale}x
-                    </div>
+                      {mon.width}{t("x")}{mon.height} {t("@")} {mon.refreshRate}{t("Hz · Échelle")} {mon.scale}{t("x")}</div>
                   </div>
 
                   <div style={{ fontSize: "13px", color: "#cbd8e6" }}>
-                    Fond assigné : <strong>{mon.wallpaperTitle || "Aucun"}</strong>
+                    {t("Fond assigné :")} <strong>{mon.wallpaperTitle || "Aucun"}</strong>
                   </div>
 
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                     <div>
-                      <label style={{ fontSize: "12px", color: "#8fa2b8" }}>Mode d'ajustement</label>
+                      <label style={{ fontSize: "12px", color: "#8fa2b8" }}>{t("Mode d'ajustement")}</label>
                       <Choice
                         label="Fit"
                         value={mon.fitMode}
                         set={(f) => setMonitors(monitors.map(m => m.name === mon.name ? { ...m, fitMode: f as any } : m))}
-                        options={[
+                        translate={t} options={[
                           ["fill", "Remplir (Fill)"],
                           ["fit", "Ajuster (Fit)"],
                           ["stretch", "Étirer"],
@@ -1965,12 +1933,12 @@ export default function Hub() {
                       />
                     </div>
                     <div>
-                      <label style={{ fontSize: "12px", color: "#8fa2b8" }}>Limite FPS</label>
+                      <label style={{ fontSize: "12px", color: "#8fa2b8" }}>{t("Limite FPS")}</label>
                       <Choice
                         label="FPS"
                         value={String(mon.fpsLimit)}
                         set={(fps) => setMonitors(monitors.map(m => m.name === mon.name ? { ...m, fpsLimit: parseInt(fps) } : m))}
-                        options={[
+                        translate={t} options={[
                           ["30", "30 FPS"],
                           ["60", "60 FPS (Optimal)"],
                           ["120", "120 FPS"],
@@ -1985,11 +1953,10 @@ export default function Hub() {
                     style={{ padding: "8px 12px", fontSize: "13px", marginTop: "6px" }}
                     onClick={() => {
                       setSelectedMonitor(mon.name);
-                      toast.success(`Écran sélectionné : ${mon.name}`);
+                      toast.success(t(`Écran sélectionné : ${mon.name}`));
                     }}
                   >
-                    Sélectionner pour l'application
-                  </button>
+                    {t("Sélectionner pour l'application")}</button>
                 </div>
               ))}
             </div>
@@ -1999,9 +1966,9 @@ export default function Hub() {
         {/* SOURCES MODAL / PAGE */}
         {mainTab === "sources" && (
           <section className="sources-page">
-            <div className="eyebrow">UNE PROVENANCE TRANSPARENTE</div>
-            <h1>Les sources du Hub</h1>
-            <p className="intro">Chaque fond garde sa fiche d’origine, son auteur lorsqu’il est identifié et ses conditions d’utilisation.</p>
+            <div className="eyebrow">{t("UNE PROVENANCE TRANSPARENTE")}</div>
+            <h1>{t("Les sources du Hub")}</h1>
+            <p className="intro">{t("Chaque fond garde sa fiche d’origine, son auteur lorsqu’il est identifié et ses conditions d’utilisation.")}</p>
             <div className="source-grid">
               {Object.entries(SOURCE_COLORS).map(([name, color]) => {
                 const entries = items.filter((w) => w.source === name);
@@ -2054,7 +2021,7 @@ export default function Hub() {
             </div>
             <div className="notice">
               <Info size={20} />
-              <p>Le Hub référence les publications. Les fichiers restent servis par leurs sites d’origine. Un lien de téléchargement peut changer ; le lien de la fiche source reste disponible.</p>
+              <p>{t("Le Hub référence les publications. Les fichiers restent servis par leurs sites d’origine. Un lien de téléchargement peut changer ; le lien de la fiche source reste disponible.")}</p>
             </div>
           </section>
         )}
@@ -2062,16 +2029,16 @@ export default function Hub() {
 
       {/* Footer */}
       <footer>
-        <a className="brand small" href="/">mpvpaper<span className="brand-hub">hub</span></a>
-        <span>Les créations appartiennent à leurs auteurs.</span>
-        <span>Par Kolemm14 · Pour la communauté Linux</span>
+        <a className="brand small" href="/">{t("mpvpaper")}<span className="brand-hub">{t("hub")}</span></a>
+        <span>{t("Les créations appartiennent à leurs auteurs.")}</span>
+        <span>{t("Par Kolemm14 · Pour la communauté Linux")}</span>
       </footer>
 
       {/* Detail Sheet for Wallpapers */}
       <Sheet open={!!selectedItem && compactDetails} onOpenChange={(o) => { if (!o) { setSelected(null); setPlaying(false); } }}>
         <SheetContent className="detail-sheet" showCloseButton>
           <SheetTitle className="sr-only">{selectedItem?.title || "Fond d’écran"}</SheetTitle>
-          <SheetDescription className="sr-only">Aperçu, source d’origine et téléchargement du fond.</SheetDescription>
+          <SheetDescription className="sr-only">{t("Aperçu, source d’origine et téléchargement du fond.")}</SheetDescription>
           {selectedItem && (
             <div>
               <div className="detail-preview">
@@ -2089,7 +2056,7 @@ export default function Hub() {
                     playsInline
                     onError={() => {
                       setPlaying(false);
-                      toast.error("Cet aperçu n’est pas disponible. Consulte la fiche source.");
+                      toast.error(t("Cet aperçu n’est pas disponible. Consulte la fiche source."));
                     }}
                   />
                 ) : (
@@ -2097,8 +2064,7 @@ export default function Hub() {
                     <Thumb item={selectedItem} />
                     {(selectedItem.previewUrl || selectedItem.previewEmbedUrl) && (
                       <button className="preview-play" onClick={() => setPlaying(true)}>
-                        <Play size={22} fill="currentColor" />Lire l’aperçu
-                      </button>
+                        <Play size={22} fill="currentColor" />{t("Lire l’aperçu")}</button>
                     )}
                   </>
                 )}
@@ -2109,8 +2075,7 @@ export default function Hub() {
                 </div>
                 <h2>{selectedItem.title}</h2>
                 <p className="detail-compatibility">
-                  <Monitor size={16} /> {selectedItem.type === "image" ? "Image" : "Vidéo"} · Lisible avec MPVpaper
-                </p>
+                  <Monitor size={16} /> {selectedItem.type === "image" ? "Image" : "Vidéo"} {t("· Lisible avec MPVpaper")}</p>
                 <div className="detail-actions">
                   {selectedItem.downloadMode === "direct" ? (
                     <button className="primary-button" disabled={!!downloadState} onClick={() => void startCatalogDownload(selectedItem)}>
@@ -2118,8 +2083,7 @@ export default function Hub() {
                     </button>
                   ) : (
                     <a className="primary-button" href={selectedItem.sourceUrl} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink size={17} /> Télécharger sur la source
-                    </a>
+                      <ExternalLink size={17} /> {t("Télécharger sur la source")}</a>
                   )}
                   <button
                     className={"secondary-button " + (selectedItem.favorite ? "is-favorite" : "")}
@@ -2131,13 +2095,12 @@ export default function Hub() {
                   </button>
                 </div>
                 <div className="collection-save-row">
-                  <select aria-label="Choisir une collection locale" value={targetCollectionId} onChange={(event) => setTargetCollectionId(event.target.value)} disabled={!collectionsStorageAvailable}>
-                    <option value="">Mes collections…</option>
+                  <select aria-label={t("Choisir une collection locale")} value={targetCollectionId} onChange={(event) => setTargetCollectionId(event.target.value)} disabled={!collectionsStorageAvailable}>
+                    <option value="">{t("Mes collections…")}</option>
                     {localCollections.map((collection) => <option key={collection.id} value={collection.id}>{collection.name}</option>)}
                   </select>
                   <button className="secondary-button" disabled={!targetCollectionId || !collectionsStorageAvailable} onClick={() => handleSaveToCollection(selectedItem, targetCollectionId)}>
-                    <Layers size={15} /> Ajouter à la collection
-                  </button>
+                    <Layers size={15} /> {t("Ajouter à la collection")}</button>
                 </div>
                 <div className="detail-note">
                   {selectedItem.downloadMode === "direct"
@@ -2166,7 +2129,7 @@ export default function Hub() {
                 </div>
                 <a className="source-link" href={selectedItem.sourceUrl} target="_blank" rel="noopener noreferrer">
                   <Globe size={17} />
-                  <span>Fiche originale · {selectedItem.source}</span>
+                  <span>{t("Fiche originale ·")} {selectedItem.source}</span>
                   <ExternalLink size={16} />
                 </a>
                 <div className="taglist">
@@ -2183,26 +2146,26 @@ export default function Hub() {
                         setSelected(null);
                       }}
                     >
-                      #{tag}
+                      {t("#")}{tag}
                     </button>
                   ))}
                 </div>
                 <section className="rating-block">
                   <div>
-                    <h3>La communauté MPVpaper</h3>
+                    <h3>{t("La communauté MPVpaper")}</h3>
                     <button className="text-button" onClick={() => setScoreInfo(true)}>
                       <Info size={16} />
                     </button>
                   </div>
                   {selectedItem.external ? (
-                    <p>Les statistiques et notes MPVpaper ne sont pas suivies pour cette fiche externe.</p>
+                    <p>{t("Les statistiques et notes MPVpaper ne sont pas suivies pour cette fiche externe.")}</p>
                   ) : (
                     <>
                       <div className="rating-summary">
-                        <strong>{selectedItem.average ? Number(selectedItem.average).toFixed(1) : "—"}<small>/ 5</small></strong>
-                        <span>{selectedItem.votes} {selectedItem.votes > 1 ? "notes" : "note"} · {selectedItem.downloads} téléchargements</span>
+                        <strong>{selectedItem.average ? Number(selectedItem.average).toFixed(1) : "—"}<small>{t("/ 5")}</small></strong>
+                        <span>{selectedItem.votes} {selectedItem.votes > 1 ? "notes" : "note"} {t("·")} {selectedItem.downloads} {t("téléchargements")}</span>
                       </div>
-                      <p>Ta note</p>
+                      <p>{t("Ta note")}</p>
                     </>
                   )}
                   <div className="rating-stars">
@@ -2221,21 +2184,19 @@ export default function Hub() {
                 <section className="engine-block">
                   <Monitor size={22} />
                   <div>
-                    <h3>Pour MPVpaper Engine</h3>
-                    <p>Télécharge le fichier, puis importe-le dans ta bibliothèque. L’application garde le choix de l’écran et de l’application du fond.</p>
+                    <h3>{t("Pour MPVpaper Engine")}</h3>
+                    <p>{t("Télécharge le fichier, puis importe-le dans ta bibliothèque. L’application garde le choix de l’écran et de l’application du fond.")}</p>
                     {!selectedItem.external && (
                       <a className="text-button" href={"/api/manifest?id=" + encodeURIComponent(selectedItem.id)}>
-                        Exporter la fiche .mpvp.json
-                      </a>
+                        {t("Exporter la fiche .mpvp.json")}</a>
                     )}
                   </div>
                 </section>
                 <p className="policy-note">
                   {selectedItem.sourcePolicy}{" "}
                   <a href={selectedItem.sourcePolicyUrl} target="_blank" rel="noopener noreferrer">
-                    Conditions de la source
-                  </a>{" "}
-                  · {selectedItem.checkedAt ? `Lien vérifié le ${new Date(selectedItem.checkedAt).toLocaleDateString("fr-FR")}` : "Résultat fourni en direct par la source"}
+                    {t("Conditions de la source")}</a>{" "}
+                  {t("·")} {selectedItem.checkedAt ? `Lien vérifié le ${new Date(selectedItem.checkedAt).toLocaleDateString("fr-FR")}` : "Résultat fourni en direct par la source"}
                 </p>
               </div>
             </div>
@@ -2246,8 +2207,8 @@ export default function Hub() {
       {/* Score Explanation Dialog */}
       <Dialog open={scoreInfo} onOpenChange={setScoreInfo}>
         <DialogContent className="score-dialog">
-          <DialogTitle>Un classement commun et transparent</DialogTitle>
-          <DialogDescription>Les statistiques sont celles du Hub, quelle que soit la source du fond.</DialogDescription>
+          <DialogTitle>{t("Un classement commun et transparent")}</DialogTitle>
+          <DialogDescription>{t("Les statistiques sont celles du Hub, quelle que soit la source du fond.")}</DialogDescription>
           <div className="score-breakdown">
             {[
               ["50 %", "Notes de la communauté"],
@@ -2261,22 +2222,21 @@ export default function Hub() {
               </div>
             ))}
           </div>
-          <p>Les notes sont lissées avec une base de 10 votes à 3/5 pour qu’un seul vote ne domine pas. Les téléchargements et favoris sont normalisés sur une échelle logarithmique.</p>
-          <p>Un téléchargement compte comme un lancement, pas comme un fichier reçu. Les vues et lancements sont dédupliqués par visiteur, fond et jour.</p>
+          <p>{t("Les notes sont lissées avec une base de 10 votes à 3/5 pour qu’un seul vote ne domine pas. Les téléchargements et favoris sont normalisés sur une échelle logarithmique.")}</p>
+          <p>{t("Un téléchargement compte comme un lancement, pas comme un fichier reçu. Les vues et lancements sont dédupliqués par visiteur, fond et jour.")}</p>
         </DialogContent>
       </Dialog>
       <Dialog open={collectionToDelete !== null} onOpenChange={(open) => { if (!open) setCollectionToDelete(null); }}>
         <DialogContent className="score-dialog">
-          <DialogTitle>Supprimer cette collection ?</DialogTitle>
+          <DialogTitle>{t("Supprimer cette collection ?")}</DialogTitle>
           <DialogDescription>
-            {localCollections.find((collection) => collection.id === collectionToDelete)?.name || "Cette collection"} et ses fiches enregistrées seront supprimées de cet appareil.
-          </DialogDescription>
+            {localCollections.find((collection) => collection.id === collectionToDelete)?.name || "Cette collection"} {t("et ses fiches enregistrées seront supprimées de cet appareil.")}</DialogDescription>
           <div className="dialog-actions">
-            <button className="secondary-button" onClick={() => setCollectionToDelete(null)}>Annuler</button>
+            <button className="secondary-button" onClick={() => setCollectionToDelete(null)}>{t("Annuler")}</button>
             <button className="primary-button" onClick={() => {
               if (collectionToDelete) handleDeleteCollection(collectionToDelete);
               setCollectionToDelete(null);
-            }}>Supprimer la collection</button>
+            }}>{t("Supprimer la collection")}</button>
           </div>
         </DialogContent>
       </Dialog>

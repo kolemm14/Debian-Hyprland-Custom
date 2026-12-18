@@ -6,7 +6,7 @@ import json
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from mpvpaper_engine.hud_overlay import DesktopHud, wayland_environment
+from mpvpaper_engine.hud_overlay import DesktopHud, desktop_hud_environment, wayland_environment
 from mpvpaper_engine.paths import EnginePaths
 from mpvpaper_engine.config import normalize_v2_config
 from mpvpaper_engine.playback import PlaybackController
@@ -41,6 +41,39 @@ class HudOverlayTests(unittest.TestCase):
                 mock.patch.object(Path, "is_socket", return_value=True):
             environment = wayland_environment({"XDG_RUNTIME_DIR": str(runtime)})
         self.assertEqual(environment["WAYLAND_DISPLAY"], "wayland-1")
+
+    def test_x11_session_selects_x11_even_with_stale_wayland_display(self):
+        environment = desktop_hud_environment({
+            "XDG_SESSION_TYPE": "x11",
+            "DISPLAY": ":0",
+            "WAYLAND_DISPLAY": "wayland-stale",
+        })
+        self.assertEqual(environment["GDK_BACKEND"], "x11")
+
+    def test_wayland_session_recovers_socket_and_selects_wayland(self):
+        runtime = self.paths.runtime_home
+        socket_path = runtime / "wayland-1"
+        with mock.patch.object(Path, "glob", return_value=[socket_path]), \
+                mock.patch.object(Path, "is_socket", return_value=True):
+            environment = desktop_hud_environment({
+                "XDG_SESSION_TYPE": "wayland",
+                "XDG_RUNTIME_DIR": str(runtime),
+                "DISPLAY": ":0",
+            })
+        self.assertEqual(environment["GDK_BACKEND"], "wayland")
+        self.assertEqual(environment["WAYLAND_DISPLAY"], "wayland-1")
+
+    def test_x11_hud_worker_uses_x11_backend(self):
+        with mock.patch.dict("os.environ", {
+            "XDG_SESSION_TYPE": "x11", "DISPLAY": ":0",
+        }, clear=True):
+            self.overlay.start({"enabled": True})
+        self.assertEqual(self.popen.call_args.kwargs["env"]["GDK_BACKEND"], "x11")
+
+    def test_worker_does_not_launch_without_graphical_display(self):
+        with mock.patch.dict("os.environ", {"XDG_SESSION_TYPE": "x11"}, clear=True):
+            self.assertFalse(self.overlay.start({"enabled": True}))
+        self.popen.assert_not_called()
 
     def test_existing_wayland_display_is_preserved(self):
         environment = wayland_environment({

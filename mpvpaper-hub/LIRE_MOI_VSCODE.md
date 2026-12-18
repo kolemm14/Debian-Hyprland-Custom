@@ -1,3 +1,5 @@
+# Documentation : [Français](LIRE_MOI_VSCODE.md) · [English](LIRE_MOI_VSCODE.en.md)
+
 # Ouvrir MPVpaper Hub dans VS Code
 
 1. Extraire `mpvpaper-hub-source-v2.zip`.

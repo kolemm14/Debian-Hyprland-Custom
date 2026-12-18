@@ -634,16 +634,22 @@ def run_gnome_wayland_player(
         return 1
 
     title = f"mpvpaper-engine-bg:{output}"
+    window_args = []
     if geometry is not None:
         x, y, width, height = geometry
         title += f"@{x},{y},{width}x{height}"
+        if width > 0 and height > 0:
+            # On Wayland, the compositor may size the top-level window from the
+            # media's native dimensions. Request the monitor-sized surface up
+            # front; the Shell extension then positions it in the background.
+            window_args.append(f"--geometry={width}x{height}")
     socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     socket_path.unlink(missing_ok=True)
     extra_args = [f"--{token}" if not token.startswith("--") else token
                   for token in shlex.split(mpv_options)]
     cmd = [
         mpv_bin, "--no-config", "--no-border", "--osc=no", "--force-window=yes",
-        f"--title={title}", f"--input-ipc-server={socket_path}",
+        *window_args, f"--title={title}", f"--input-ipc-server={socket_path}",
         *extra_args, str(media_path),
     ]
     try:

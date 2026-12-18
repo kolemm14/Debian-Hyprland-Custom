@@ -6,13 +6,17 @@ MPVpaper Engine est une application de bureau Linux (GTK4 + Libadwaita) pour gé
 
 ## Version et compatibilité
 
-La version stable `1.3.0` ajoute l’adaptation des profils de lecture aux ressources matérielles et aux médias détectés, l’analyse média mise en cache, et la conversion optionnelle en tâche de fond qui conserve l’original. Elle améliore aussi le scan de bibliothèque, le téléchargement en mode AUTO, l’affichage GNOME Wayland sans OSC MPV et l’icône d’application à coins transparents. Le rapport de performance décrit les limites des backends; la compatibilité vidéo dépend toujours du codec, du pilote et du bureau utilisé.
+La version stable `1.3.1` corrige le cadrage du fond sous GNOME Wayland en dimensionnant le lecteur sur la sortie détectée. Elle comprend aussi les améliorations de la version 1.3.0 : profils adaptés aux ressources matérielles et aux médias, analyse média mise en cache, conversion optionnelle en tâche de fond qui conserve l’original, scan de bibliothèque et téléchargement AUTO améliorés, lecture GNOME sans OSC MPV et icône aux coins transparents. Le rapport de performance décrit les limites des backends; la compatibilité vidéo dépend toujours du codec, du pilote et du bureau utilisé.
 
 **GNOME Wayland utilise le lecteur MPV natif d’Engine et son extension Shell dédiée.** Un seul acteur MPV est placé dans le groupe d’arrière-plan, sans clone concurrent. MPV applique les profils Engine de décodage matériel et de performance et désactive son OSC pour éviter les commandes de lecture visibles sur le fond. Installez et activez l’extension depuis Réglages → Intégration GNOME Wayland d’Engine. Cette intégration utilise des API internes GNOME Shell et peut nécessiter une reconnexion après une mise à jour majeure de GNOME. GNOME X11 utilise également le lecteur MPV dédié. Plasma utilise le plugin Engine lorsqu'il est présent; sinon WalPE lorsqu'il est installé, et MPV sur Plasma X11 comme repli. WalPE ne permet pas l'arrêt individuel d'une sortie via sa CLI, donc l'arrêt d'un seul écran est refusé pour ce runtime afin de préserver les autres. Sway/Niri et les autres Wayland ne sont pas déclarés compatibles sans moteur WalPE présent et sorties confirmées.
 
-Pour la lecture sur la cible Hyprland, `mpvpaper`, `hyprctl`, `systemd --user`/`systemd-run` et `ffmpeg` sont nécessaires. `ffmpegthumbnailer` améliore les miniatures mais reste facultatif. `./install-mpvpaper-engine.sh check` vérifie les dépendances communes et signale `mpvpaper`/`hyprctl` manquants lorsqu'une session Hyprland est détectée. GTK4 et Libadwaita sont requis pour l'interface; WebKitGTK et le HUD restent facultatifs.
+Pour la lecture sur la cible Hyprland, `mpvpaper`, `hyprctl`, `systemd --user`/`systemd-run` et `ffmpeg` sont nécessaires. `ffmpegthumbnailer` améliore les miniatures ; l'installateur le vérifie actuellement comme dépendance requise. `./install-mpvpaper-engine.sh check` vérifie les dépendances communes et signale `mpvpaper`/`hyprctl` manquants lorsqu'une session Hyprland est détectée. GTK4 et Libadwaita sont requis pour l'interface; WebKitGTK et le HUD restent facultatifs.
 
 Au lancement, l’application vérifie aussi les dépendances runtime manquantes et permet d’installer les requises ou toutes les options détectées. L’installation graphique passe par Polkit (`pkexec`) sur les distributions APT, DNF et Pacman reconnues; aucune installation n’est lancée sans votre choix et l’autorisation du système. Si Polkit n’est pas disponible, l’application affiche une commande à lancer manuellement. Le diagnostic peut être relancé depuis **Réglages → Dépendances système**.
+
+## Démonstration
+
+[![Voir la démonstration MPVpaper Engine sur YouTube](https://img.youtube.com/vi/2UVaLgqGK7k/maxresdefault.jpg)](https://youtu.be/2UVaLgqGK7k?si=VjY4wZeRyzTsoTa_)
 
 ## Télécharger et installer
 
@@ -72,7 +76,118 @@ Gardez le clone partiel pour les mises à jour et la restauration. Il contient `
 - HUD de bureau optionnel et intégration de thème.
 - Service local protégé par socket Unix (`0700`/`0600`).
 
-Les profils, la détection AUTO par matériel et média, le cache d’analyse, les différences de capacité entre moteurs, l’optimisation conservant l’original et ses limites sont décrits dans [Performances et consommation des ressources](./docs/performance.md).
+### Lecture et gestion de la bibliothèque
+
+La bibliothèque locale distingue vidéos, images, scènes et projets Web. Les
+affectations et commandes de lecture sont propres à chaque écran ; le choix
+« Tous les écrans » est une action explicite sur toutes les sorties détectées.
+Les réglages de lecture incluent pause/reprise, volume, muet, vitesse, boucle,
+cadrage, saturation et profil lorsque le backend concerné les prend en charge.
+Favoris, historique et playlists sont conservés dans la base locale.
+
+MPVpaper lit les médias image/vidéo. Les projets Scene locaux peuvent être
+exécutés avec le runtime optionnel `linux-wallpaperengine`; les commandes MPV ne
+s'appliquent pas à ces scènes. Les projets Web peuvent être recensés et inspectés,
+mais leur exécution est bloquée. Steam Workshop n'est pas une promesse de rendu
+universel : les imports vidéo/image, les scènes et les pages Web suivent des
+parcours et compatibilités différents.
+
+### Profils, analyse et conversion
+
+Les profils de lecture disponibles sont `AUTO`, `ECO`, `BALANCED`, `PERFORMANCE`,
+`ULTRA` et `QUALITY`. `AUTO` utilise les informations disponibles sur CPU,
+mémoire, alimentation, écrans et média ; il peut choisir un profil de rendu,
+mais ne prouve pas qu'un codec sera décodé matériellement sur le GPU. Les limites
+et différences par backend sont détaillées dans
+[Performances et consommation des ressources](./docs/performance.md).
+
+FFprobe enrichit l'analyse média lorsqu'il est disponible ; les résultats sont
+mis en cache et les données inconnues ne sont pas inventées en cas d'échec.
+L'optimisation vidéo est une action explicite en tâche de fond, limitée à une
+conversion à la fois. Elle produit une copie optimisée et conserve l'original.
+Le MP4/H.264 standard est avec perte ; les sources HDR ou avec transparence sont
+refusées par ce parcours plutôt que converties en prétendant préserver ces
+propriétés. La limite de hauteur d'un profil ajuste le rendu et ne réduit pas
+nécessairement le coût de décodage de la source.
+
+### Découvrir, téléchargements et Steam
+
+**Découvrir** utilise un navigateur WebKit intégré facultatif et des suggestions
+locales. Les recommandations tirent des signaux de bibliothèque locaux ; elles
+ne constituent pas un catalogue Hub intégré ni une recherche universelle.
+L'application Hub communautaire est un projet séparé dans
+[`mpvpaper-hub/`](../../../mpvpaper-hub/README.md). Le navigateur WebKit peut
+être indisponible si son paquet n'est installé.
+
+Les téléchargements HTTP directs autorisés sont annulables et peuvent reprendre
+si le serveur accepte les requêtes Range. YouTube sert à consulter des métadonnées
+publiques et ouvrir la vidéo ; le téléchargement direct YouTube est désactivé.
+Pour importer un média, utilisez un fichier local ou une URL directe HTTPS d'une
+source autorisée et confirmez vos droits d'utilisation. Les options de résolution
+ne peuvent pas créer une qualité absente de la source.
+
+Pour Steam Workshop, Engine vérifie d'abord les contenus locaux et les états de
+téléchargement Steam avant d'importer. Le parcours client Steam et ses conditions
+sont décrits dans [Import depuis le client Steam](./docs/steam_local.md). Le
+résolveur, les types Video/Image/Scene/Web et les limites des aperçus sont dans
+[Steam Workshop](./docs/steam_workshop.md). `steamcmd` est facultatif ; certains
+contenus nécessitent un compte Steam authentifié et un abonnement valide. Les
+aperçus miniatures ne sont pas traités comme des fonds complets.
+
+### Thèmes, HUD et commandes
+
+La synchronisation de thème peut être désactivée, exécutée à l'application d'un
+fond, ou maintenue en mode continu selon la configuration. Elle dépend des outils
+de thème présents sur le bureau et n'interrompt pas le fond lors d'un échec.
+Le HUD est une surface Wayland séparée et optionnelle, indépendante de l'image
+animée ; il nécessite GTK3 et GTK Layer Shell en plus de la GUI GTK4. Voir le
+[guide HUD](../../../docs/MPVPAPER-HUD.md).
+
+Quelques commandes du client :
+
+```bash
+mpvpaper-engine
+mpvpaper-enginectl status --json
+mpvpaper-enginectl current --output eDP-1 --json
+mpvpaper-enginectl outputs --json
+mpvpaper-enginectl list --json
+mpvpaper-enginectl pause --output eDP-1
+mpvpaper-enginectl resume --output eDP-1
+mpvpaper-enginectl profile --output eDP-1 --profile eco
+MPVPAPER_ENGINE_DEBUG=1 mpvpaper-engine
+```
+
+Les commandes Workshop dédiées et le contrat de profil externe sont documentés
+dans [Steam Workshop](./docs/steam_workshop.md) et
+[Hub et préférences](./docs/hub-preferences.md).
+
+### Dépannage et limites
+
+- Lancez `./install-mpvpaper-engine.sh check` depuis la racine du dépôt pour
+  vérifier les prérequis déclarés.
+- Pour les erreurs de lecture, comparez backend, sortie, codec et diagnostic
+  FFprobe. Une option de décodage matériel ne garantit pas la prise en charge
+  effective par le pilote.
+- Pour une erreur de service, consultez
+  `journalctl --user -u mpvpaper-engine.service` et les journaux tournants sous
+  `~/.cache/mpvpaper-engine/logs/`.
+- Pour un écran non détecté, vérifiez l'environnement de la session et les
+  commandes du compositeur (`hyprctl` sur Hyprland). La compatibilité est
+  spécifique au bureau et au backend ; les autres Wayland ne sont pas déclarés
+  compatibles par défaut.
+- Sans WebKitGTK, l'interface bibliothèque et la lecture restent utilisables,
+  mais Découvrir intégré n'est pas disponible. Sans GTK Layer Shell, le HUD
+  optionnel ne peut pas s'afficher.
+
+Les scènes Scene nécessitent leur runtime propre ; les projets Web ne sont pas
+exécutables. Les limitations précises d'analyse, de pause plein écran, de rendu
+et de conversion sont maintenues dans le [rapport de performances](./docs/performance.md)
+et le guide [runtimes locaux](./docs/local_runtimes.md).
+
+Pour les commandes de bibliothèque, d'import et de lecture détaillées, voir
+[Commandes et espaces de fichiers](./docs/controls-and-library.md). Les
+préférences et données utilisateur ne sont pas supprimées par une mise à jour ;
+le processus de sauvegarde et restauration est décrit plus haut.
 
 ## Tests et développement
 

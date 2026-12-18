@@ -109,13 +109,53 @@ class MultiDesktopEnvironmentTests(unittest.TestCase):
 
             self.assertEqual(result, 0)
             command = popen.call_args.args[0]
-            self.assertEqual(command[:6], [
+            self.assertEqual(command[:7], [
                 "/usr/bin/mpv", "--no-config", "--no-border", "--osc=no", "--force-window=yes",
+                "--geometry=1920x1080",
                 "--title=mpvpaper-engine-bg:eDP-1@0,0,1920x1080",
             ])
             self.assertIn(f"--input-ipc-server={socket_path}", command)
             self.assertIn("--hwdec=auto-safe", command)
             self.assertEqual(command[-1], str(media))
+
+    def test_gnome_wayland_uses_detected_non_full_hd_output_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            media = root / "wallpaper.mkv"
+            media.touch()
+            process = mock.Mock()
+            process.poll.return_value = 0
+            process.wait.return_value = 0
+            with mock.patch("mpvpaper_engine.desktop_player.shutil.which", return_value="/usr/bin/mpv"), \
+                 mock.patch("mpvpaper_engine.desktop_player.subprocess.Popen", return_value=process) as popen, \
+                 mock.patch("mpvpaper_engine.desktop_player.signal.signal"):
+                result = run_gnome_wayland_player(
+                    "DP-1", media, root / "wallpaper.sock", "", (1920, 0, 2560, 1440),
+                )
+
+            command = popen.call_args.args[0]
+            self.assertEqual(result, 0)
+            self.assertIn("--geometry=2560x1440", command)
+            self.assertIn("--title=mpvpaper-engine-bg:DP-1@1920,0,2560x1440", command)
+
+    def test_gnome_wayland_without_geometry_leaves_window_size_unset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            media = root / "wallpaper.mkv"
+            media.touch()
+            process = mock.Mock()
+            process.poll.return_value = 0
+            process.wait.return_value = 0
+            with mock.patch("mpvpaper_engine.desktop_player.shutil.which", return_value="/usr/bin/mpv"), \
+                 mock.patch("mpvpaper_engine.desktop_player.subprocess.Popen", return_value=process) as popen, \
+                 mock.patch("mpvpaper_engine.desktop_player.signal.signal"):
+                result = run_gnome_wayland_player(
+                    "eDP-1", media, root / "wallpaper.sock", "", None,
+                )
+
+            command = popen.call_args.args[0]
+            self.assertEqual(result, 0)
+            self.assertFalse(any(arg.startswith("--geometry=") for arg in command))
 
     def test_detect_wlroots_sway_and_niri(self):
         sway = detect_environment(

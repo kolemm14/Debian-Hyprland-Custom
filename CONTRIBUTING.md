@@ -12,4 +12,9 @@ Check `git status --short --branch` before starting. Do not overwrite or move un
 
 From the repository root, `./contribute.sh test` validates app manifests and runs the root and MPVpaper Engine Python suites. For the MirrorBridge pilot, also run `cargo test --locked --manifest-path apps/system-apps/mirrorbridge/Cargo.toml` and `./install-mirrorbridge.sh check`. Hardware/device/desktop-dependent flows must be reported as not run when their actual environment is unavailable.
 
+To inspect the local hardware report without running the test suite, use
+`./contribute.sh report`. It prints the report on this machine; the script does
+not upload it. The contribution entry point is also available as
+`./contribute.sh menu`.
+
 Run `git diff --check` and inspect `git status --short` before handing off changes. Keep each app’s installer and tests independently usable; the Custom Manager is optional.

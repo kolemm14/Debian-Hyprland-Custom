@@ -25,6 +25,16 @@ WAYBAR = load("mpvpaper_engine_waybar", "mpvpaper-engine-waybar.py")
 
 
 class IntegrationTests(unittest.TestCase):
+    def test_wayland_app_id_has_a_hidden_desktop_icon_entry(self):
+        app_id = "io.github.kebemouhamet08.MPVpaperEngine.V2"
+        desktop = MODULE_DIR / f"{app_id}.desktop"
+        contents = desktop.read_text(encoding="utf-8")
+        self.assertIn("NoDisplay=true", contents)
+        self.assertIn("Icon=mpvpaper-engine", contents)
+        self.assertIn(f"StartupWMClass={app_id}", contents)
+        gui = (MODULE_DIR / "mpvpaper_engine/gui.py").read_text(encoding="utf-8")
+        self.assertIn(f'APP_ID = "{app_id}"', gui)
+
     def test_library_list_json_has_stable_fields(self):
         wallpaper = mock.Mock(
             id=4, title="Night", path=Path("/wall/night.mp4"),

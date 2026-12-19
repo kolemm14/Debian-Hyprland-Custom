@@ -263,34 +263,24 @@ class GuiBackend:
                                 cancel_callback=None, source="discovery",
                                 source_url=None, creator=None, license=None,
                                 media_suffix_hint=None, destination_dir=None):
-        if source == "youtube":
-            try:
-                parsed_uri = urlsplit(uri)
-            except ValueError:
-                parsed_uri = None
-            suffix = (
-                Path(parsed_uri.path).suffix.casefold()
-                if parsed_uri is not None else ""
-            )
-            if (
-                parsed_uri is None
-                or parsed_uri.scheme != "https"
-                or not parsed_uri.hostname
-                or parsed_uri.username
-                or parsed_uri.password
-                or suffix not in VIDEO_EXTENSIONS
-                or media_suffix_hint != suffix
-            ):
-                return DownloadOutcome(
-                    None,
-                    "La source YouTube doit fournir un lien HTTPS direct vers un fichier vidéo.",
-                    "authorized-source-required",
-                )
-        elif is_youtube_url(uri):
+        try:
+            parsed_uri = urlsplit(uri)
+        except ValueError:
+            parsed_uri = None
+        if (
+            parsed_uri is None or parsed_uri.scheme.casefold() not in {"http", "https"}
+            or not parsed_uri.hostname or parsed_uri.username or parsed_uri.password
+        ):
+            return DownloadOutcome(None, "Collez une URL HTTP(S) valide.", "invalid-url")
+        if is_youtube_url(uri) and media_suffix_hint is not None:
+            return DownloadOutcome(None, "Une URL YouTube doit être traitée par yt-dlp.", "invalid-youtube-source")
+        if (
+            parsed_uri.scheme.casefold() != "https"
+            and Path(parsed_uri.path).suffix.casefold() in VIDEO_EXTENSIONS
+        ):
             return DownloadOutcome(
-                None,
-                "Téléchargement direct YouTube désactivé. Importez un fichier local.",
-                "youtube-disabled",
+                None, "Un lien direct vers un fichier vidéo doit utiliser HTTPS.",
+                "https-required",
             )
         options = {"firefox": firefox, "preferred_codecs": tuple(preferred_codecs)}
         hooks = {

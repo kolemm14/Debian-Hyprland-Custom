@@ -106,14 +106,12 @@ class BrowserChallengeTests(unittest.TestCase):
         self.window.browser_import_button.set_visible.assert_called_once_with(True)
         self.window.browser_firefox_retry.set_visible.assert_called_once_with(False)
         self.window.download_button.set_sensitive.assert_called_once_with(False)
-        self.assertIn(
-            "cookies ne sont pas partagés",
-            self.window.browser_status.set_text.call_args.args[0],
-        )
+        status = self.window.browser_status.set_text.call_args.args[0].casefold()
+        self.assertTrue("cookies ne sont pas partagés" in status or "cookies are not shared" in status)
 
-    def test_youtube_disables_download_but_explains_local_import(self):
+    def test_youtube_download_action_no_longer_requests_rights(self):
         webview = SimpleNamespace(
-            get_uri=lambda: "https://www.youtube.com/watch?v=example",
+            get_uri=lambda: "https://www.youtube.com/watch?v=jpjmIVt5KI4",
             get_title=lambda: "Wallpaper video",
         )
 
@@ -121,15 +119,29 @@ class BrowserChallengeTests(unittest.TestCase):
             webview, self.webkit.LoadEvent.FINISHED
         )
 
-        self.window.download_button.set_sensitive.assert_called_once_with(False)
-        self.window.browser_import_button.set_visible.assert_called_once_with(True)
+        self.window.download_button.set_sensitive.assert_called_once_with(True)
+        self.window.browser_import_button.set_visible.assert_called_once_with(False)
         status = self.window.browser_status.set_text.call_args.args[0]
-        self.assertIn("Téléchargement direct YouTube désactivé", status)
-        self.assertIn("Importer un fichier", status)
+        self.assertNotIn("droits", status.casefold())
+        self.assertNotIn("droits", status.casefold())
 
-    def test_youtube_tooltip_is_not_overwritten_by_generic_download_tooltip(self):
+    def test_youtube_challenge_does_not_offer_unconfirmed_browser_import(self):
+        webview = SimpleNamespace(
+            get_uri=lambda: "https://www.youtube.com/watch?v=jpjmIVt5KI4",
+            get_title=lambda: "Just a moment",
+        )
+        self.window._browser_load_changed(webview, self.webkit.LoadEvent.FINISHED)
+        self.window.browser_import_button.set_visible.assert_called_once_with(False)
+
+    def test_download_page_accepts_youtube_and_direct_https_urls(self):
+        from mpvpaper_engine.gui import EngineWindow
+        self.assertTrue(EngineWindow._valid_download_url("https://youtu.be/jpjmIVt5KI4"))
+        self.assertTrue(EngineWindow._valid_download_url("https://cdn.example/video.mp4"))
+        self.assertFalse(EngineWindow._valid_download_url("file:///tmp/video.mp4"))
+
+    def test_youtube_tooltip_uses_download_by_url_without_rights_confirmation(self):
         self.window.discover_web = SimpleNamespace(
-            get_uri=lambda: "https://www.youtube.com/watch?v=example"
+            get_uri=lambda: "https://www.youtube.com/watch?v=jpjmIVt5KI4"
         )
         self.window.discover_address = mock.Mock()
         self.window.discover_source_picker = mock.Mock()
@@ -139,9 +151,9 @@ class BrowserChallengeTests(unittest.TestCase):
 
         self.window._browser_uri_changed(self.window.discover_web, None)
 
-        self.window.download_button.set_sensitive.assert_called_once_with(False)
+        self.window.download_button.set_sensitive.assert_called_once_with(True)
         self.window.download_button.set_tooltip_text.assert_called_once_with(
-            "Téléchargement direct désactivé pour YouTube."
+            "Télécharger cette vidéo avec yt-dlp"
         )
 
 
@@ -281,7 +293,7 @@ class WallpaperFlowBatchTests(unittest.TestCase):
 
 
 class YouTubePageStateTests(unittest.TestCase):
-    def test_changing_url_clears_previous_metadata_and_permission(self):
+    def test_changing_url_clears_previous_metadata_without_license_prompts(self):
         try:
             from mpvpaper_engine.gui import EngineWindow
         except (ImportError, ValueError) as error:
@@ -290,18 +302,16 @@ class YouTubePageStateTests(unittest.TestCase):
         window = SimpleNamespace(
             _youtube_lookup_generation=4,
             youtube_info=SimpleNamespace(title="Old video"),
-            youtube_media_url=mock.Mock(),
-            youtube_license=mock.Mock(),
-            youtube_rights=mock.Mock(),
+            youtube_url=mock.Mock(),
             youtube_title=mock.Mock(),
             youtube_channel=mock.Mock(),
             youtube_duration=mock.Mock(),
             youtube_thumbnail=mock.Mock(),
-            youtube_open_button=mock.Mock(),
             youtube_add_button=mock.Mock(),
             download_in_progress=False,
         )
-        window.youtube_rights.get_active.return_value = False
+        window.youtube_url.get_text.return_value = ""
+        window._valid_download_url = EngineWindow._valid_download_url
         window._youtube_update_actions = MethodType(
             EngineWindow._youtube_update_actions, window
         )
@@ -310,11 +320,7 @@ class YouTubePageStateTests(unittest.TestCase):
 
         self.assertEqual(window._youtube_lookup_generation, 5)
         self.assertIsNone(window.youtube_info)
-        window.youtube_media_url.set_text.assert_called_once_with("")
-        window.youtube_license.set_text.assert_called_once_with("")
-        window.youtube_rights.set_active.assert_called_once_with(False)
         window.youtube_thumbnail.set_paintable.assert_called_once_with(None)
-        window.youtube_open_button.set_sensitive.assert_called_once_with(False)
         window.youtube_add_button.set_sensitive.assert_called_once_with(False)
 
 

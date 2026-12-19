@@ -28,6 +28,7 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"}
 MEDIA_EXTENSIONS = VIDEO_EXTENSIONS | IMAGE_EXTENSIONS
 ENGINE_DIR = Path(__file__).resolve().parent
 PRIVATE_PYTHON = ENGINE_DIR / ".venv" / "bin" / "python"
+# Kept as a compatibility constant for older diagnostic callers; never executed.
 LOCAL_YTDLP = Path.home() / ".local" / "bin" / "yt-dlp"
 LOCAL_DENO = Path.home() / ".local" / "bin" / "deno"
 QUALITY_CHOICES = (
@@ -144,19 +145,27 @@ def requested_height(selected_height, profile=None):
 
 
 def ytdlp_command_prefix():
-    """Prefer the engine-owned environment without breaking existing installs."""
+    """Use only the application-owned yt-dlp environment."""
     if PRIVATE_PYTHON.is_file():
         return [str(PRIVATE_PYTHON), "-m", "yt_dlp"]
-    if LOCAL_YTDLP.is_file():
-        return [str(LOCAL_YTDLP)]
-    executable = shutil.which("yt-dlp")
-    return [executable] if executable else []
+    return []
+
+
+def _private_package_version(package):
+    if not PRIVATE_PYTHON.is_file():
+        return ""
+    result = _command_text(
+        [str(PRIVATE_PYTHON), "-m", "pip", "show", package], timeout=8
+    )
+    match = re.search(r"(?m)^Version:\s*(\S+)", result)
+    return match.group(1) if match else ""
 
 
 def javascript_runtime():
-    """Return an explicitly configured yt-dlp JS runtime, preferring Deno."""
-    if LOCAL_DENO.is_file():
-        return "deno", str(LOCAL_DENO)
+    """Return a supported, executable JS runtime, preferring Deno."""
+    deno = str(LOCAL_DENO) if LOCAL_DENO.is_file() and os.access(LOCAL_DENO, os.X_OK) else shutil.which("deno")
+    if deno and _javascript_runtime_supported("deno", deno):
+        return "deno", deno
     node = shutil.which("node")
     if not node:
         versions = Path.home() / ".nvm" / "versions" / "node"
@@ -164,15 +173,31 @@ def javascript_runtime():
         def version_key(path):
             match = re.search(r"v?(\d+(?:\.\d+)+)", path.parents[1].name)
             return tuple(int(part) for part in match.group(1).split(".")) if match else ()
+        candidates = [path for path in candidates if os.access(path, os.X_OK)]
         node = str(max(candidates, key=version_key)) if candidates else None
-    return ("node", node) if node else (None, None)
+    return ("node", node) if node and _javascript_runtime_supported("node", node) else (None, None)
+
+
+def _javascript_runtime_supported(name, executable):
+    version = _command_text([executable, "--version"], timeout=5)
+    match = re.search(r"(\d+)\.(\d+)", version)
+    if not match:
+        return False
+    major, minor = map(int, match.groups())
+    minimum = (2, 3) if name == "deno" else (22, 0)
+    return (major, minor) >= minimum
 
 
 def youtube_download_command(uri, output_template, height, *, firefox=False,
                              preferred_codecs=()):
     prefix = ytdlp_command_prefix()
     if not prefix:
-        raise FileNotFoundError("yt-dlp est introuvable")
+        raise FileNotFoundError("L’environnement yt-dlp privé de MPVpaper Engine n’est pas installé.")
+    if not _private_package_version("yt-dlp-ejs"):
+        raise FileNotFoundError("Le composant yt-dlp-ejs manque dans l’environnement privé de MPVpaper Engine.")
+    runtime, runtime_path = javascript_runtime()
+    if not runtime:
+        raise FileNotFoundError("Installez Deno 2.3+ ou Node.js 22+ pour les défis JavaScript yt-dlp.")
     maximum_height = int(height)
     height_filter = f"[height<={maximum_height}]" if maximum_height > 0 else ""
     fallback_format = f"bv*{height_filter}+ba/b{height_filter}"
@@ -183,7 +208,7 @@ def youtube_download_command(uri, output_template, height, *, firefox=False,
     ]
     format_selector = "/".join([*preferred_formats, fallback_format])
     command = [
-        *prefix, "--no-playlist", "--continue",
+        *prefix, "--ignore-config", "--no-playlist", "--continue",
         "--concurrent-fragments", "4", "--buffer-size", "1M",
         "--retries", "10", "--fragment-retries", "10",
         "--newline",
@@ -196,9 +221,7 @@ def youtube_download_command(uri, output_template, height, *, firefox=False,
         "--merge-output-format", "mp4", "--remux-video", "mp4",
         "--print", "after_move:filepath", "-o", str(output_template),
     ]
-    runtime, runtime_path = javascript_runtime()
-    if runtime and runtime_path:
-        command.extend(["--js-runtimes", f"{runtime}:{runtime_path}"])
+    command.extend(["--js-runtimes", f"{runtime}:{runtime_path}"])
     if firefox:
         command.extend(["--cookies-from-browser", "firefox"])
     command.append(uri)
@@ -211,18 +234,22 @@ def downloader_diagnostics():
     runtime, runtime_path = javascript_runtime()
     runtime_version = _command_text([runtime_path, "--version"], timeout=5) \
         if runtime_path else ""
+    ejs_version = _private_package_version("yt-dlp-ejs")
     ffmpeg = shutil.which("ffmpeg")
     firefox_profiles = Path.home() / ".mozilla" / "firefox"
     return {
         "yt_dlp": bool(prefix and version),
         "yt_dlp_version": version.splitlines()[0] if version else "indisponible",
         "private_environment": bool(PRIVATE_PYTHON.is_file()),
+        "yt_dlp_ejs": bool(ejs_version),
+        "yt_dlp_ejs_version": ejs_version or "indisponible",
         "deno": runtime == "deno",
         "deno_version": runtime_version.splitlines()[0] if runtime == "deno" and runtime_version else "indisponible",
         "javascript_runtime": bool(runtime and runtime_version),
         "javascript_runtime_name": runtime or "indisponible",
         "javascript_runtime_version": runtime_version.splitlines()[0] if runtime_version else "indisponible",
         "ffmpeg": bool(ffmpeg),
+        "ffprobe": bool(shutil.which("ffprobe")),
         "firefox_session": firefox_profiles.is_dir(),
     }
 

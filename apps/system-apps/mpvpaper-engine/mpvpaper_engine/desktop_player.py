@@ -65,6 +65,14 @@ def parse_mpv_options_string(options_str: str) -> dict[str, Any]:
             parsed["muted"] = True
         elif token == "audio=yes":
             parsed["muted"] = False
+        elif token in {"aid=auto", "aid=yes"}:
+            pass
+        elif token == "aid=no":
+            parsed["muted"] = True
+        elif token in {"mute=yes", "mute=true"}:
+            parsed["muted"] = True
+        elif token in {"mute=no", "mute=false"}:
+            parsed["muted"] = False
         elif token.startswith("volume="):
             try:
                 parsed["volume"] = int(float(token.split("=", 1)[1]))

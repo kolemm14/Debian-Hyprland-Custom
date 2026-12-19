@@ -350,13 +350,19 @@ class PlasmaAndPlayerTests(unittest.TestCase):
     def test_desktop_player_ipc_shim_and_option_parsing(self):
         self.assertEqual(parse_geometry("1920,0,2560x1440"), (1920, 0, 2560, 1440))
         self.assertIsNone(parse_geometry("bad"))
-        opts = parse_mpv_options_string("speed=1.5 audio=yes volume=40 loop-file=no panscan=0.0 keepaspect=yes brightness=10")
+        opts = parse_mpv_options_string("speed=1.5 aid=auto volume=40 mute=no loop-file=no panscan=0.0 keepaspect=yes brightness=10")
         self.assertEqual(opts["speed"], 1.5)
         self.assertEqual(opts["volume"], 40)
         self.assertFalse(opts["muted"])
         self.assertFalse(opts["loop"])
         self.assertEqual(opts["fit_mode"], "contain")
         self.assertEqual(opts["brightness"], 10)
+
+        muted = parse_mpv_options_string("aid=auto volume=0 mute=yes")
+        self.assertTrue(muted["muted"])
+
+        unmuted = parse_mpv_options_string("aid=auto volume=45 mute=no")
+        self.assertFalse(unmuted["muted"])
 
         with tempfile.TemporaryDirectory() as tmp:
             sock = Path(tmp) / "ipc.sock"

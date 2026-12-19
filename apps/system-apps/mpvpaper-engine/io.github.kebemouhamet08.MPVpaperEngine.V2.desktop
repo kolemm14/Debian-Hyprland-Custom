@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=MPVpaper Engine
+Comment=Application ID compatibility entry for Wayland taskbars
+Exec=mpvpaper-engine
+Icon=mpvpaper-engine
+Terminal=false
+NoDisplay=true
+StartupWMClass=io.github.kebemouhamet08.MPVpaperEngine.V2

@@ -23,6 +23,33 @@ class FakeResponse(io.BytesIO):
 
 
 class DownloadPolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.prefix_patcher = mock.patch.object(
+            DOWNLOADS, "ytdlp_command_prefix",
+            return_value=["/app/.venv/bin/python", "-m", "yt_dlp"],
+        )
+        self.prefix_patcher.start()
+        self.addCleanup(self.prefix_patcher.stop)
+        self.ejs_patcher = mock.patch.object(
+            DOWNLOADS, "_private_package_version", return_value="1.0",
+        )
+        self.ejs_patcher.start()
+        self.addCleanup(self.ejs_patcher.stop)
+
+    def test_ytdlp_command_uses_only_private_python_environment(self):
+        self.prefix_patcher.stop()
+        with mock.patch.object(DOWNLOADS, "PRIVATE_PYTHON", Path("/missing")), \
+                mock.patch.object(DOWNLOADS, "LOCAL_YTDLP", Path("/bin/yt-dlp")):
+            self.assertEqual(DOWNLOADS.ytdlp_command_prefix(), [])
+
+    def test_download_refuses_when_private_ejs_component_is_missing(self):
+        with mock.patch.object(DOWNLOADS, "_private_package_version", return_value=""), \
+                mock.patch.object(DOWNLOADS, "javascript_runtime", return_value=("deno", "/app/bin/deno")):
+            with self.assertRaisesRegex(FileNotFoundError, "yt-dlp-ejs"):
+                DOWNLOADS.youtube_download_command(
+                    "https://www.youtube.com/watch?v=jpjmIVt5KI4", "/tmp/video.%(ext)s", 720
+                )
+
     def test_integrated_1080p_machine_stays_at_native_resolution(self):
         profile = DOWNLOADS.choose_hardware_profile(
             [1080, 1080], 16 * 1024 * 1024, "Intel UHD Graphics 620"
@@ -63,6 +90,8 @@ class DownloadPolicyTests(unittest.TestCase):
         self.assertEqual(command[command.index("--buffer-size") + 1], "1M")
         self.assertEqual(command[command.index("--retries") + 1], "10")
         self.assertEqual(command[command.index("--fragment-retries") + 1], "10")
+        self.assertIn("--no-playlist", command)
+        self.assertIn("--ignore-config", command)
         self.assertNotIn("--cookies-from-browser", command)
 
     def test_download_profile_prefers_codec_before_source_fallback(self):
@@ -77,6 +106,19 @@ class DownloadPolicyTests(unittest.TestCase):
         self.assertLess(selector.index("vcodec^=av01"), selector.index("vcodec^=hev1"))
         self.assertNotIn("not-allowed", selector)
         self.assertTrue(selector.endswith("b[height<=2160]"))
+
+    def test_8k_download_selector_never_exceeds_requested_height(self):
+        with mock.patch.object(DOWNLOADS, "PRIVATE_PYTHON", Path("/missing")), \
+                mock.patch.object(DOWNLOADS, "LOCAL_YTDLP", Path("/bin/yt-dlp")), \
+                mock.patch.object(DOWNLOADS, "LOCAL_DENO", Path("/missing-deno")):
+            command = DOWNLOADS.youtube_download_command(
+                "https://www.youtube.com/watch?v=jpjmIVt5KI4",
+                "/tmp/video.%(ext)s", 4320, preferred_codecs=("av01", "avc1"),
+            )
+        selector = command[command.index("-f") + 1]
+        self.assertIn("height<=4320", selector)
+        self.assertNotIn("height<=4321", selector)
+        self.assertTrue(selector.endswith("b[height<=4320]"))
 
     def test_auto_download_does_not_create_zero_height_cap(self):
         with mock.patch.object(DOWNLOADS, "PRIVATE_PYTHON", Path("/missing")), \
@@ -94,12 +136,26 @@ class DownloadPolicyTests(unittest.TestCase):
         with mock.patch.object(DOWNLOADS, "PRIVATE_PYTHON", Path("/missing")), \
                 mock.patch.object(DOWNLOADS, "LOCAL_YTDLP", Path("/bin/yt-dlp")), \
                 mock.patch.object(DOWNLOADS, "LOCAL_DENO", Path("/missing-deno")), \
-                mock.patch.object(DOWNLOADS.shutil, "which", return_value="/usr/bin/node"):
+                mock.patch.object(
+                    DOWNLOADS.shutil, "which",
+                    side_effect=lambda name: "/usr/bin/node" if name == "node" else None,
+                ), \
+                mock.patch.object(DOWNLOADS, "_javascript_runtime_supported", return_value=True):
             command = DOWNLOADS.youtube_download_command(
                 "https://youtube.test/watch?v=1", "/tmp/video.%(ext)s", 360
             )
         index = command.index("--js-runtimes")
         self.assertEqual(command[index + 1], "node:/usr/bin/node")
+
+    def test_javascript_runtime_rejects_unsupported_node_and_deno_versions(self):
+        with mock.patch.object(DOWNLOADS, "_command_text", side_effect=["deno 2.2.0", "v20.19.0"]), \
+                mock.patch.object(DOWNLOADS, "LOCAL_DENO", Path("/usr/bin/deno")), \
+                mock.patch.object(DOWNLOADS.os, "access", return_value=True), \
+                mock.patch.object(
+                    DOWNLOADS.shutil, "which",
+                    side_effect=lambda name: {"deno": None, "node": "/usr/bin/node"}.get(name),
+                ):
+            self.assertEqual(DOWNLOADS.javascript_runtime(), (None, None))
 
     def test_video_height_adaptation_replaces_source_only_after_verified_transcode(self):
         with tempfile.TemporaryDirectory() as directory:

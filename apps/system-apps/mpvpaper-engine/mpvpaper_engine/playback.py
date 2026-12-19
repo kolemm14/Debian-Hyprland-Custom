@@ -333,10 +333,14 @@ class PlaybackController:
                 options.append("hwdec=auto-copy")
             else:
                 options.append(option)
-        if profile.get("muted", True) or int(profile.get("volume", 0)) <= 0:
-            options.append("no-audio")
-        else:
-            options.extend(["audio=yes", f"volume={int(profile['volume'])}"])
+        # Keep the audio stream available even while muted. `no-audio` prevents
+        # mpv from initializing audio output, so changing mute/volume over IPC
+        # later cannot make a wallpaper audible until it is restarted.
+        options.extend([
+            "aid=auto",
+            f"volume={int(profile.get('volume', 0))}",
+            f"mute={'yes' if profile.get('muted', True) else 'no'}",
+        ])
         return " ".join(options)
 
     def _effective_performance(self, profile: dict[str, Any], wallpaper: Path | None = None):
@@ -693,7 +697,10 @@ class PlaybackController:
             self._plasma().update_settings(output, {"Volume": value})
             self._state_update(output, volume=value)
             return value
-        self._client(output).set_property("volume", value)
+        client = self._client(output)
+        if value > 0:
+            client.set_property("aid", "auto")
+        client.set_property("volume", value)
         self._state_update(output, volume=value)
         return value
 
@@ -704,7 +711,10 @@ class PlaybackController:
             self._plasma().update_settings(output, {"Muted": muted})
             self._state_update(output, muted=muted)
             return
-        self._client(output).set_property("mute", muted)
+        client = self._client(output)
+        if not muted:
+            client.set_property("aid", "auto")
+        client.set_property("mute", muted)
         self._state_update(output, muted=muted)
 
     def set_speed(self, output: str, speed: float) -> float:
@@ -792,6 +802,7 @@ class PlaybackController:
 
     def _apply_live_profile(self, client: MpvClient, profile: dict[str, Any]) -> None:
         client.set_property("speed", profile["speed"])
+        client.set_property("aid", "auto")
         client.set_property("volume", profile["volume"])
         client.set_property("mute", profile.get("muted", True))
         client.set_property("loop-file", "inf" if profile.get("loop", True) else "no")

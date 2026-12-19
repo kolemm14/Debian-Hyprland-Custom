@@ -145,6 +145,13 @@
     },
     {
       "component": "mpvpaper-engine",
+      "source": "apps/system-apps/mpvpaper-engine/io.github.kebemouhamet08.MPVpaperEngine.V2.desktop",
+      "destination": "home:.local/share/applications/{name}",
+      "policy": "managed",
+      "mode": "0644"
+    },
+    {
+      "component": "mpvpaper-engine",
       "source": "apps/system-apps/mpvpaper-engine/icons/*.png",
       "destination": "home:.local/share/icons/{name}",
       "policy": "managed",

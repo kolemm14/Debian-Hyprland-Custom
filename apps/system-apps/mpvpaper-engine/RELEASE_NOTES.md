@@ -1,22 +1,23 @@
-# MPVpaper Engine 1.3.1
+# MPVpaper Engine 1.3.2
 
-Version corrective : cadrage GNOME Wayland adapté à la géométrie détectée de chaque écran.
+Cette version ajoute une page **Télécharger par URL** basée sur l’environnement yt-dlp privé d’Engine.
 
 ## Modifications
 
-- MPV reçoit à son lancement la largeur et la hauteur de la sortie ciblée. Le fond couvre ainsi les écrans dont la résolution diffère de celle du média, y compris les écrans non Full HD.
-- Ajout d’une régression ciblée qui vérifie une sortie 2560×1440 et sa position sur un bureau multi-écrans.
-- Documentation de l’application réorganisée et précisions sur les dépendances déclarées par l’installateur.
+- Analyse les métadonnées disponibles (titre, créateur, miniature et durée) pour YouTube et les autres URL prises en charge par yt-dlp. Les liens HTTPS directs vers des fichiers vidéo sont également acceptés.
+- Télécharge une seule vidéo par défaut avec sélection de qualité, progression, vitesse/taille disponibles et annulation. Les téléchargements vérifient la résolution obtenue et nettoient les fichiers temporaires à l’annulation ou à l’échec.
+- Enregistre dans la bibliothèque l’URL d’origine, le fournisseur, le titre et le créateur lorsqu’ils sont disponibles.
+- L’environnement Python privé installe yt-dlp stable et yt-dlp-ejs. Les diagnostics contrôlent également la présence de Deno 2.3+ ou Node.js 22+; aucun yt-dlp Python système n’est requis.
+- Corrige la sélection de piste audio lors de la réactivation du son et ajoute une entrée desktop compatible avec la classe de fenêtre Waybar.
+- Les confirmations répétées de licence et le champ de licence du parcours de téléchargement ont été supprimés. Les anciennes données de licence restent préservées dans la bibliothèque.
 
 ## Compatibilité et limites
 
-- L’extension GNOME repositionne et redimensionne l’acteur lors des changements de moniteur. MPV reçoit la géométrie de sortie au lancement; après un changement de résolution, redémarrez la sortie si le lecteur ne prend pas immédiatement la nouvelle taille.
-- L’extension GNOME utilise des API Shell internes. Les contrôles automatisés ne remplacent pas une vérification visuelle selon les versions GNOME, les configurations multi-écrans et les pilotes graphiques.
+- yt-dlp ne contourne pas les contenus privés, payants, protégés par DRM ou nécessitant une authentification. Les restrictions du fournisseur peuvent aussi empêcher l’accès normal à une vidéo.
+- La compatibilité des fournisseurs dépend de yt-dlp et peut évoluer en amont.
+- Cette release fournit les sources du dépôt, pas de binaire autonome.
 
 ## Validation
 
-- Tests ciblés multi-bureau : 17 réussis.
-- Compilation Python et `git diff --check` : réussis.
-- La géométrie MPV active sur l’écran eDP-1 a été vérifiée par IPC à 1920×1080. Une capture visuelle GNOME n’était pas disponible pour cette validation.
-
-GitHub fournit les archives source ZIP et tar.gz; cette release ne fournit pas de binaire autonome.
+- La suite complète MPVpaper Engine est exécutée avant publication; les résultats sont consignés dans le bilan de release.
+- Installation et restauration testées depuis un checkout GitHub propre.

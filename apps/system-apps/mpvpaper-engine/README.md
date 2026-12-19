@@ -6,7 +6,7 @@ MPVpaper Engine est une application de bureau Linux (GTK4 + Libadwaita) pour gé
 
 ## Version et compatibilité
 
-La version stable `1.3.1` corrige le cadrage du fond sous GNOME Wayland en dimensionnant le lecteur sur la sortie détectée. Elle comprend aussi les améliorations de la version 1.3.0 : profils adaptés aux ressources matérielles et aux médias, analyse média mise en cache, conversion optionnelle en tâche de fond qui conserve l’original, scan de bibliothèque et téléchargement AUTO améliorés, lecture GNOME sans OSC MPV et icône aux coins transparents. Le rapport de performance décrit les limites des backends; la compatibilité vidéo dépend toujours du codec, du pilote et du bureau utilisé.
+La version `1.3.2` ajoute le téléchargement par URL avec yt-dlp : analyse des métadonnées, sélection de qualité, progression annulable et liens directs HTTPS vers un fichier vidéo. Elle inclut les correctifs de son et de reconnaissance de l’icône dans Waybar. La version `1.3.1` corrige aussi le cadrage sous GNOME Wayland; la version 1.3.0 apporte les profils adaptés au matériel et aux médias, l’analyse mise en cache, la conversion optionnelle qui conserve l’original et la lecture GNOME sans OSC MPV. Le rapport de performance décrit les limites des backends; la compatibilité vidéo dépend du codec, du pilote et du bureau utilisé.
 
 **GNOME Wayland utilise le lecteur MPV natif d’Engine et son extension Shell dédiée.** Un seul acteur MPV est placé dans le groupe d’arrière-plan, sans clone concurrent. MPV applique les profils Engine de décodage matériel et de performance et désactive son OSC pour éviter les commandes de lecture visibles sur le fond. Installez et activez l’extension depuis Réglages → Intégration GNOME Wayland d’Engine. Cette intégration utilise des API internes GNOME Shell et peut nécessiter une reconnexion après une mise à jour majeure de GNOME. GNOME X11 utilise également le lecteur MPV dédié. Plasma utilise le plugin Engine lorsqu'il est présent; sinon WalPE lorsqu'il est installé, et MPV sur Plasma X11 comme repli. WalPE ne permet pas l'arrêt individuel d'une sortie via sa CLI, donc l'arrêt d'un seul écran est refusé pour ce runtime afin de préserver les autres. Sway/Niri et les autres Wayland ne sont pas déclarés compatibles sans moteur WalPE présent et sorties confirmées.
 
@@ -24,15 +24,30 @@ La release autonome de MPVpaper Engine est déclenchée par un tag `mpvpaper-eng
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse \
-  https://github.com/kolemm14/Debian-Hyprland-Custom.git mpvpaper-engine
-cd mpvpaper-engine
-git sparse-checkout set install-mpvpaper-engine.sh update.sh core/update manifests \
+  --branch mpvpaper-engine-v1.3.2 \
+  https://github.com/kolemm14/Debian-Hyprland-Custom.git \
+  mpvpaper-engine-test
+cd mpvpaper-engine-test
+git sparse-checkout set \
+  core/update \
+  manifests \
   apps/system-apps/mpvpaper-engine
-./install-mpvpaper-engine.sh check
-./install-mpvpaper-engine.sh install
+test -f install-mpvpaper-engine.sh
+test -f installation-guidee.sh
+test -f update.sh
+test -f core/update/record.sh
+test -f core/update/main.py
+test -f manifests/update-files.json
+test -f apps/system-apps/mpvpaper-engine/install-hud-fonts.sh
+./installation-guidee.sh
+# Sélectionnez « 4) MPVpaper Engine » et confirmez l’installation.
 ```
 
-L’action `check` liste les dépendances système manquantes avant l’installation.
+Le parcours guidé contrôle les dépendances système avant l’installation.
+L’installateur crée un environnement Python privé avec les versions stables de
+`yt-dlp[default,curl-cffi]` et `yt-dlp-ejs`, puis détecte Deno 2.3+ ou Node.js
+22+ pour les défis JavaScript. Sans runtime compatible, le diagnostic signale
+que les téléchargements yt-dlp ne sont pas opérationnels.
 Après installation, lancez l’application avec :
 
 ```bash
@@ -69,7 +84,7 @@ Gardez le clone partiel pour les mises à jour et la restauration. Il contient `
 - Fonds vidéo et images appliqués par écran avec contrôles de lecture via l'IPC MPV et unités `systemd-run --user`.
 - Navigateur WebKit intégré et recommandations locales (`Pour vous`).
 - Téléchargements `yt-dlp` et HTTP directs suivis par progression et annulables, avec vérification de résolution, reprise et nettoyage des fichiers `.part` en cas d’interruption. `yt-dlp` est plafonné à quatre fragments simultanés pour limiter la concurrence avec la lecture vidéo; cette limite est fixe.
-- Source YouTube pour consulter titre, chaîne et miniature via oEmbed, ouvrir la vidéo et importer un fichier vidéo local ou un lien direct HTTPS fourni par une source autorisée. Le téléchargement direct depuis YouTube reste désactivé.
+- Page **Télécharger par URL** : analyse des métadonnées avec yt-dlp (oEmbed en repli pour YouTube), téléchargement d’une vidéo unique, liens directs HTTPS vers les fichiers vidéo, choix de qualité et dossier, progression et annulation. Les métadonnées disponibles (URL originale, fournisseur, titre et créateur) sont conservées dans la bibliothèque. Respectez les droits et conditions applicables.
 - Gestionnaire de tâches asynchrone avec journal persistant et arrêt propre des processus enfants.
 - Runtimes MPVpaper et Linux Wallpaper Engine (scènes), selon leur disponibilité locale.
 - Le navigateur intégré est facultatif : sans WebKitGTK 6.0, la bibliothèque et la lecture restent disponibles.
@@ -120,11 +135,13 @@ L'application Hub communautaire est un projet séparé dans
 être indisponible si son paquet n'est installé.
 
 Les téléchargements HTTP directs autorisés sont annulables et peuvent reprendre
-si le serveur accepte les requêtes Range. YouTube sert à consulter des métadonnées
-publiques et ouvrir la vidéo ; le téléchargement direct YouTube est désactivé.
-Pour importer un média, utilisez un fichier local ou une URL directe HTTPS d'une
-source autorisée et confirmez vos droits d'utilisation. Les options de résolution
-ne peuvent pas créer une qualité absente de la source.
+si le serveur accepte les requêtes Range. La page « Télécharger par URL » utilise
+l’environnement yt-dlp privé d’Engine, yt-dlp-ejs et Deno 2.3+ ou Node.js 22+.
+Elle ne contourne ni DRM, ni accès privé, ni contenus payants, ni authentification.
+La page accepte une URL vidéo prise en charge par yt-dlp ou une URL HTTPS directe
+vers un fichier vidéo ; elle ne demande pas de licence ni de confirmation à chaque
+téléchargement. Respectez les droits et conditions applicables. Les options de
+résolution ne peuvent pas créer une qualité absente de la source.
 
 Pour Steam Workshop, Engine vérifie d'abord les contenus locaux et les états de
 téléchargement Steam avant d'importer. Le parcours client Steam et ses conditions

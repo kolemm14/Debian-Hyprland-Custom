@@ -322,6 +322,111 @@ class DiscoveryDownloadTests(unittest.TestCase):
             self.assertEqual(result.source, "quality")
             self.assertFalse(video.exists())
 
+    def test_ytdlp_reports_actual_resolution_after_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "video.mp4"
+            video.write_bytes(b"video")
+            process = mock.Mock(
+                stdout=io.StringIO(f"{video}\n"),
+                poll=mock.Mock(return_value=0),
+                wait=mock.Mock(return_value=0),
+            )
+            downloader = DiscoveryDownloader(Path(directory))
+            with mock.patch("mpvpaper_engine.discovery_download.youtube_download_command",
+                            return_value=["yt-dlp"]), \
+                    mock.patch("mpvpaper_engine.discovery_download.subprocess.Popen",
+                               return_value=process), \
+                    mock.patch("mpvpaper_engine.discovery_download.media_dimensions",
+                               return_value=(1920, 1080)):
+                result = downloader._yt_dlp("https://youtu.be/example", "video", 1440)
+        self.assertEqual(result.path, video)
+        self.assertIn("1080p obtenus", result.message)
+        self.assertIn("plafond 1440p", result.message)
+
+    def test_ytdlp_reports_real_download_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "video.mp4"
+            video.write_bytes(b"video")
+            process = mock.Mock(
+                stdout=io.StringIO(
+                    f"__MPVPAPER_PROGRESS__512\t1024\n{video}\n"
+                ),
+                poll=mock.Mock(return_value=0),
+                wait=mock.Mock(return_value=0),
+            )
+            progress = []
+            downloader = DiscoveryDownloader(Path(directory))
+            with mock.patch("mpvpaper_engine.discovery_download.youtube_download_command",
+                            return_value=["yt-dlp"]), \
+                    mock.patch("mpvpaper_engine.discovery_download.subprocess.Popen",
+                               return_value=process), \
+                    mock.patch("mpvpaper_engine.discovery_download.media_dimensions",
+                               return_value=(1920, 1080)):
+                result = downloader._yt_dlp(
+                    "https://www.youtube.com/watch?v=jpjmIVt5KI4", "video", 1080,
+                    progress_callback=lambda downloaded, total: progress.append((downloaded, total)),
+                )
+        self.assertEqual(result.path, video)
+        self.assertEqual(progress, [(512, 1024)])
+
+    def test_ytdlp_classifies_missing_javascript_runtime(self):
+        process = mock.Mock(
+            stdout=io.StringIO("ERROR: No supported JavaScript runtime could be found\n"),
+            poll=mock.Mock(return_value=1),
+            wait=mock.Mock(return_value=1),
+        )
+        downloader = DiscoveryDownloader(Path("/tmp/mpvpaper-discovery-test"))
+        with mock.patch("mpvpaper_engine.discovery_download.youtube_download_command",
+                        return_value=["yt-dlp"]), \
+                mock.patch("mpvpaper_engine.discovery_download.subprocess.Popen",
+                           return_value=process):
+            result = downloader._yt_dlp("https://youtu.be/example", "video", 1080)
+        self.assertEqual(result.source, "javascript-runtime")
+        self.assertIn("composants EJS", result.message)
+
+    def test_ytdlp_classifies_http_403_without_treating_it_as_authentication(self):
+        process = mock.Mock(
+            stdout=io.StringIO("ERROR: HTTP Error 403: Forbidden\n"),
+            poll=mock.Mock(return_value=1),
+            wait=mock.Mock(return_value=1),
+        )
+        downloader = DiscoveryDownloader(Path("/tmp/mpvpaper-discovery-test"))
+        with mock.patch("mpvpaper_engine.discovery_download.youtube_download_command",
+                        return_value=["yt-dlp"]), \
+                mock.patch("mpvpaper_engine.discovery_download.subprocess.Popen",
+                           return_value=process):
+            result = downloader._yt_dlp("https://youtu.be/example", "video", 1080)
+        self.assertEqual(result.source, "http-403")
+        self.assertIn("réessayez plus tard", result.message)
+
+    def test_ytdlp_cancellation_removes_partial_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            partial = root / "video.f137.mp4.part"
+            partial.write_bytes(b"partial")
+            event = threading.Event()
+            process = mock.Mock(
+                stdout=io.StringIO(""),
+                poll=mock.Mock(return_value=0),
+                wait=mock.Mock(return_value=0),
+            )
+            downloader = DiscoveryDownloader(root)
+
+            def cancel(callback):
+                event.set()
+                callback()
+
+            with mock.patch("mpvpaper_engine.discovery_download.youtube_download_command",
+                            return_value=["yt-dlp"]), \
+                    mock.patch("mpvpaper_engine.discovery_download.subprocess.Popen",
+                               return_value=process):
+                result = downloader._yt_dlp(
+                    "https://youtu.be/example", "video", 1080,
+                    cancel_event=event, cancel_callback=cancel,
+                )
+        self.assertEqual(result.source, "cancelled")
+        self.assertFalse(partial.exists())
+
     def test_page_media_prefers_video_over_og_image_with_higher_resolution_token(self):
         html = (
             '<html><head>'
@@ -337,6 +442,26 @@ class DiscoveryDownloadTests(unittest.TestCase):
             with mock.patch("mpvpaper_engine.discovery_download.urlopen", return_value=response):
                 resolved = downloader._page_media("https://site.example/wall/1", 1080)
         self.assertEqual(resolved, "https://cdn.example/live.mp4")
+
+    def test_non_youtube_video_page_still_uses_ytdlp_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            downloader = DiscoveryDownloader(Path(directory))
+            with mock.patch.object(downloader, "profile", return_value=mock.Mock(target_height=1080)), \
+                    mock.patch.object(downloader, "_resolve_page",
+                                      return_value=("https://www.tiktok.com/@creator/video/123", None, None)), \
+                    mock.patch.object(
+                        downloader, "_yt_dlp",
+                        return_value=mock.Mock(path=None, message="simulated", source="yt-dlp"),
+                    ) as ytdlp:
+                result = downloader.download(
+                    "https://www.tiktok.com/@creator/video/123", "Creator clip", 1080
+                )
+        self.assertIsNone(result.path)
+        self.assertEqual(result.source, "yt-dlp")
+        ytdlp.assert_called_once()
+        self.assertEqual(
+            ytdlp.call_args.args[0], "https://www.tiktok.com/@creator/video/123"
+        )
 
 
 if __name__ == "__main__":

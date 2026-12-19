@@ -345,10 +345,12 @@ class GuiBackendTests(unittest.TestCase):
         self.assertEqual(saved["ui"]["hud"]["outputs"]["HDMI-A-1"], settings)
         self.client.configure_hud.assert_called_once()
 
-    def test_youtube_url_is_rejected_before_discovery_downloader(self):
+    def test_youtube_url_is_forwarded_to_ytdlp_without_rights_fields(self):
         from mpvpaper_download import DownloadOutcome
         downloader = mock.Mock()
-        downloader.download.return_value = mock.Mock(path=None)
+        video = self.root / "video.mp4"
+        video.write_bytes(b"video")
+        downloader.download.return_value = DownloadOutcome(video, "ok", "yt-dlp")
         backend = GuiBackend(
             self.paths, library=self.library, client=self.client,
             monitor_detector=lambda: [], library_roots=(self.root,),
@@ -356,12 +358,38 @@ class GuiBackendTests(unittest.TestCase):
         )
 
         result = backend.download_discovery_page(
-            "https://www.youtube.com/watch?v=example", "wallpaper", 1080
+            "https://www.youtube.com/watch?v=jpjmIVt5KI4", "wallpaper", 1080,
+            source="youtube", source_url="https://www.youtube.com/watch?v=jpjmIVt5KI4",
         )
 
         self.assertIsInstance(result, DownloadOutcome)
-        self.assertEqual(result.source, "youtube-disabled")
-        downloader.download.assert_not_called()
+        self.assertEqual(result.path, video)
+        downloader.download.assert_called_once()
+
+    def test_youtube_url_is_forwarded_to_yt_dlp_and_indexed(self):
+        from mpvpaper_download import DownloadOutcome
+        video = self.root / "youtube-wallpaper.mp4"
+        video.write_bytes(b"video")
+        self.backend.downloader = mock.Mock()
+        self.backend.downloader.download.return_value = DownloadOutcome(
+            video, "Vidéo téléchargée · 1080p obtenus · plafond 1440p", "yt-dlp"
+        )
+
+        result = self.backend.download_discovery_page(
+            "https://youtu.be/jpjmIVt5KI4", "Wallpaper", 1440,
+            source="youtube", source_url="https://www.youtube.com/watch?v=jpjmIVt5KI4",
+            creator="Creator", license="Permission écrite",
+        )
+
+        self.assertEqual(result.path, video)
+        self.backend.downloader.download.assert_called_once()
+        args, kwargs = self.backend.downloader.download.call_args
+        self.assertEqual(args[:3], ("https://youtu.be/jpjmIVt5KI4", "Wallpaper", 1440))
+        self.assertEqual(kwargs["preferred_codecs"], ())
+        item = self.library.get_by_path(video)
+        self.assertEqual(item.source, "youtube")
+        self.assertEqual(item.source_url, "https://www.youtube.com/watch?v=jpjmIVt5KI4")
+        self.assertEqual(item.license, "Permission écrite")
 
     def test_default_library_roots_include_managed_scenes_folder(self):
         backend = GuiBackend(
@@ -400,7 +428,7 @@ class GuiBackendTests(unittest.TestCase):
             "https://wallpapercave.com/categories/anime-manga",
         )
 
-    def test_authorized_direct_video_download_persists_youtube_attribution(self):
+    def test_direct_video_download_persists_provider_attribution(self):
         from mpvpaper_download import DownloadOutcome
 
         direct_url = "https://creator.example/download/wallpaper.mp4"
@@ -434,17 +462,50 @@ class GuiBackendTests(unittest.TestCase):
         self.assertEqual(item.license, "Creator permission")
         self.assertEqual(item.title, "Creator wallpaper")
 
-    def test_youtube_download_refuses_without_direct_creator_file(self):
+    def test_other_provider_metadata_is_saved_with_original_url(self):
+        from mpvpaper_download import DownloadOutcome
+        video = self.root / "provider-video.mp4"
+        video.write_bytes(b"video")
+        original_url = "https://www.tiktok.com/@creator/video/123"
         self.backend.downloader = mock.Mock()
+        self.backend.downloader.download.return_value = DownloadOutcome(video, "ok", "yt-dlp")
 
         result = self.backend.download_discovery_page(
-            "https://creator.example/download/wallpaper.mp4",
-            "Creator wallpaper",
-            source="youtube",
+            original_url, "Creator clip", 720, source="TikTok",
+            source_url=original_url, creator="Creator",
         )
 
-        self.assertEqual(result.source, "authorized-source-required")
+        self.assertEqual(result.path, video)
+        item = self.library.get_by_path(video)
+        self.assertEqual(item.source, "TikTok")
+        self.assertEqual(item.source_url, original_url)
+        self.assertEqual(item.title, "Creator clip")
+        self.assertEqual(item.creator, "Creator")
+
+    def test_direct_video_url_requires_https(self):
+        self.backend.downloader = mock.Mock()
+        result = self.backend.download_discovery_page(
+            "http://cdn.example/wallpaper.mp4", "Wallpaper", 1080,
+        )
+        self.assertEqual(result.source, "https-required")
         self.backend.downloader.download.assert_not_called()
+
+    def test_youtube_url_download_does_not_require_creator_file(self):
+        self.backend.downloader = mock.Mock()
+        video = self.root / "video.mp4"
+        video.write_bytes(b"video")
+        from mpvpaper_download import DownloadOutcome
+        self.backend.downloader.download.return_value = DownloadOutcome(video, "ok", "yt-dlp")
+
+        result = self.backend.download_discovery_page(
+            "https://www.youtube.com/watch?v=jpjmIVt5KI4",
+            "Creator wallpaper",
+            source="youtube",
+            source_url="https://www.youtube.com/watch?v=jpjmIVt5KI4",
+        )
+
+        self.assertEqual(result.path, video)
+        self.backend.downloader.download.assert_called_once()
 
     def test_youtube_local_import_preserves_source_and_attribution(self):
         downloads = Path(self.temp.name) / "Downloads"

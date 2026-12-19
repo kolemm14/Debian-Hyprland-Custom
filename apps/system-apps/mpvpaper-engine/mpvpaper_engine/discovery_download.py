@@ -316,10 +316,11 @@ class DiscoveryDownloader:
                         creator,
                         like_count,
                     )
-            return DownloadOutcome(
-                path, f"Média téléchargé · cible {height}p", "direct",
-                creator, like_count,
+            message = (
+                f"Vidéo téléchargée · {actual_height}p obtenus · plafond {height}p"
+                if suffix in VIDEO_EXTENSIONS else f"Média téléchargé · cible {height}p"
             )
+            return DownloadOutcome(path, message, "direct", creator, like_count)
         outcome = self._yt_dlp(
             media_uri, title, height, firefox=firefox,
             library_dir=library_dir, preferred_codecs=preferred_codecs,
@@ -657,10 +658,33 @@ class DiscoveryDownloader:
                     f"yt-dlp n’a pas respecté la limite de résolution {height}p; téléchargement refusé.",
                     "quality",
                 )
-            return DownloadOutcome(path, f"Vidéo téléchargée · cible {height}p", "yt-dlp")
+            return DownloadOutcome(
+                path,
+                f"Vidéo téléchargée · {actual_height}p obtenus · plafond {height}p",
+                "yt-dlp",
+            )
         message = "\n".join(recent_output) if recent_output else "aucun média détecté"
         lowered = message.casefold()
-        source = "authentication-required" if any(token in lowered for token in (
-            "sign in", "not a bot", "cookies", "http error 403", "page needs to be reloaded",
-        )) else "yt-dlp"
+        if any(token in lowered for token in (
+            "sign in", "not a bot", "private video", "members-only",
+            "page needs to be reloaded",
+        )):
+            source = "authentication-required"
+            message += "\nCette vidéo exige un accès privé ou une authentification; Engine ne tente pas de contourner ces restrictions."
+        elif "403" in lowered or "forbidden" in lowered:
+            source = "http-403"
+            message += "\nLe fournisseur a refusé cette requête HTTP; vérifiez sa disponibilité et réessayez plus tard."
+        elif any(token in lowered for token in ("sabr", "requested format is not available", "no formats found")):
+            source = "formats-unavailable"
+            message += "\nLes formats sont indisponibles pour cette requête; mettez à jour yt-dlp et vérifiez les formats accessibles."
+        elif any(token in lowered for token in (
+            "javascript runtime", "js challenge", "challenge solver", "yt-dlp-ejs",
+        )):
+            source = "javascript-runtime"
+            message += "\nLe moteur JavaScript ou les composants EJS requis sont absents, trop anciens ou indisponibles."
+        elif "ffmpeg" in lowered or "merg" in lowered:
+            source = "ffmpeg"
+            message += "\nFFmpeg est requis pour fusionner les flux vidéo et audio séparés."
+        else:
+            source = "yt-dlp"
         return DownloadOutcome(None, message, source)

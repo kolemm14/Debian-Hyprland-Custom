@@ -1,7 +1,7 @@
 {
   "id": "mpvpaper-engine",
   "name": "MPVpaper Engine",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "category": "system-app",
   "kind": "desktop-application",
   "description": "GTK4 wallpaper manager for Debian 13 with image/video playback, local recommendations, GNOME and Plasma adapters, and optional Hub integrations. Visual validation remains platform-specific.",
@@ -37,7 +37,7 @@
   },
   "packaging": {
     "type": "managed-user-files",
-    "desktop_entries": ["io.github.kebemouhamet08.MPVpaperEngine.desktop", "io.github.kebemouhamet08.MPVpaperEngine.Hub.desktop"],
+    "desktop_entries": ["io.github.kebemouhamet08.MPVpaperEngine.desktop", "io.github.kebemouhamet08.MPVpaperEngine.V2.desktop", "io.github.kebemouhamet08.MPVpaperEngine.Hub.desktop"],
     "icons": ["mpvpaper-engine.png", "io.github.kebemouhamet08.MPVpaperEngine.V2.png"],
     "user_services": ["mpvpaper-engine.service", "mpvpaper-engine-prefetch.service", "mpvpaper-engine-prefetch.timer"]
   },

@@ -20,8 +20,8 @@ printf() {
             'MANQUANT mpvpaper (requis pour les fonds d’écran sous Hyprland)\n') format='MISSING mpvpaper (required for wallpapers on Hyprland)\n' ;;
             'MANQUANT mpv (requis pour les fonds d’écran Engine sous GNOME)\n') format='MISSING mpv (required for Engine wallpapers on GNOME)\n' ;;
             'ATTENTION aucun backend vidéo détecté (mpvpaper, mpv ou qdbus6)\n') format='WARNING no video backend detected (mpvpaper, mpv, or qdbus6)\n' ;;
-            'OK       deno (défis JavaScript YouTube)\n') format='OK       deno (YouTube JavaScript challenges)\n' ;;
-            'RECOMMANDÉ deno (la méthode yt-dlp classique reste disponible)\n') format='RECOMMENDED deno (standard yt-dlp remains available)\n' ;;
+            'OK       Runtime JavaScript compatible : %s\n') format='OK       Compatible JavaScript runtime: %s\n' ;;
+            'RECOMMANDÉ Deno 2.3+ ou Node.js 22+ (requis pour les téléchargements yt-dlp)\n') format='RECOMMENDED Deno 2.3+ or Node.js 22+ (required for yt-dlp downloads)\n' ;;
             'OK       steamcmd (import forcé Steam Workshop)\n') format='OK       steamcmd (forced Steam Workshop import)\n' ;;
             'OPTIONNEL steamcmd (sinon API Steam, contenu local ou aperçu)\n') format='OPTIONAL steamcmd (otherwise Steam API, local content, or preview)\n' ;;
             'OK       GTK4 et Libadwaita\n') format='OK       GTK4 and Libadwaita\n' ;;
@@ -42,7 +42,7 @@ printf() {
             'Installation interrompue : les commandes requises pour Hyprland sont absentes.\n') format='Installation stopped: required Hyprland commands are missing.\n' ;;
             'Configuration de l’environnement yt-dlp privé…\n') format='Configuring private yt-dlp environment…\n' ;;
             'OK       environnement yt-dlp privé\n') format='OK       private yt-dlp environment\n' ;;
-            'AVERTISSEMENT environnement privé indisponible; yt-dlp utilisateur utilisé.\n') format='WARNING private environment unavailable; using user yt-dlp.\n' ;;
+            'AVERTISSEMENT environnement yt-dlp privé indisponible; les téléchargements yt-dlp sont désactivés jusqu’à réparation.\n') format='WARNING private yt-dlp environment unavailable; yt-dlp downloads are disabled until repaired.\n' ;;
             'MPVpaper Engine installé. Sauvegarde : %s\n') format='MPVpaper Engine installed. Backup: %s\n' ;;
             'Téléchargements (navigateur et URLs) enregistrés dans : %s\n') format='Downloads (browser and URLs) are saved to: %s\n' ;;
             'Lancez-le avec : %s\n') format='Launch it with: %s\n' ;;
@@ -155,10 +155,12 @@ check_dependencies() {
         printf 'ATTENTION aucun backend vidéo détecté (mpvpaper, mpv ou qdbus6)\n' >&2
         add_unique_pkg MISSING_RECOMMENDED_PKGS "mpv"
     fi
-    if command -v deno >/dev/null 2>&1 || [ -x "$HOME/.local/bin/deno" ] || [ -x "$HOME/.deno/bin/deno" ]; then
-        printf 'OK       deno (défis JavaScript YouTube)\n'
+    local engine_js_runtime
+    engine_js_runtime="$(PYTHONPATH="$source_dir" python3 -c 'from mpvpaper_download import javascript_runtime; name, path = javascript_runtime(); print(f"{name}:{path}" if name and path else "")' 2>/dev/null || true)"
+    if [ -n "$engine_js_runtime" ]; then
+        printf 'OK       Runtime JavaScript compatible : %s\n' "$engine_js_runtime"
     else
-        printf 'RECOMMANDÉ deno (la méthode yt-dlp classique reste disponible)\n'
+        printf 'RECOMMANDÉ Deno 2.3+ ou Node.js 22+ (requis pour les téléchargements yt-dlp)\n'
     fi
     if command -v steamcmd >/dev/null 2>&1; then
         printf 'OK       steamcmd (import forcé Steam Workshop)\n'
@@ -289,6 +291,7 @@ for path in "$install_dir" "$bin_dir/mpvpaper-engine" "$bin_dir/mpvpaper-enginec
     "$bin_dir/mpvpaper-engine-quick-menu" \
     "$bin_dir/mpvpaper-workshop" \
     "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.desktop" \
+    "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.V2.desktop" \
     "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.Hub.desktop" \
     "$systemd_dir/mpvpaper-engine-prefetch.service" \
     "$systemd_dir/mpvpaper-engine-prefetch.timer"; do
@@ -301,11 +304,11 @@ if [ "${MPVPAPER_ENGINE_SKIP_DOWNLOADER_SETUP:-0}" != 1 ]; then
     printf "Configuration de l'environnement yt-dlp privé…\n"
     if python3 -m venv "$install_dir/.venv" \
         && "$install_dir/.venv/bin/python" -m pip install -U pip \
-        && "$install_dir/.venv/bin/python" -m pip install -U --pre \
+        && "$install_dir/.venv/bin/python" -m pip install -U \
             'yt-dlp[default,curl-cffi]' yt-dlp-ejs; then
         printf 'OK       environnement yt-dlp privé\n'
     else
-        printf 'AVERTISSEMENT environnement privé indisponible; yt-dlp utilisateur utilisé.\n' >&2
+        printf 'AVERTISSEMENT environnement yt-dlp privé indisponible; les téléchargements yt-dlp sont désactivés jusqu’à réparation.\n' >&2
     fi
 fi
 
@@ -345,6 +348,8 @@ sed \
     "$source_dir/io.github.kebemouhamet08.MPVpaperEngine.desktop" \
     > "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.desktop"
 chmod 0644 "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.desktop"
+install -m 0644 "$source_dir/io.github.kebemouhamet08.MPVpaperEngine.V2.desktop" \
+    "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.V2.desktop"
 sed "s|^Exec=mpvpaper-enginectl |Exec=\"$bin_dir/mpvpaper-enginectl\" |" \
     "$source_dir/io.github.kebemouhamet08.MPVpaperEngine.Hub.desktop" \
     > "$desktop_dir/io.github.kebemouhamet08.MPVpaperEngine.Hub.desktop"

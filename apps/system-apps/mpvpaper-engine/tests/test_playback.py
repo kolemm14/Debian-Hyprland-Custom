@@ -204,6 +204,31 @@ class PlaybackTests(unittest.TestCase):
         options = self.controller._mpv_options("DP-1", self.controller._profile("DP-1"))
         self.assertIn("terminal=no", options)
 
+    def test_audio_stays_initialized_while_muted_for_live_volume_changes(self):
+        profile = self.controller._profile("DP-1")
+        profile.update(volume=0, muted=True)
+        muted_options = self.controller._mpv_options("DP-1", profile, self.wallpaper)
+        self.assertIn("aid=auto", muted_options)
+        self.assertIn("volume=0", muted_options)
+        self.assertIn("mute=yes", muted_options)
+        self.assertNotIn("no-audio", muted_options)
+
+        profile.update(volume=45, muted=False)
+        audible_options = self.controller._mpv_options("DP-1", profile, self.wallpaper)
+        self.assertIn("aid=auto", audible_options)
+        self.assertIn("volume=45", audible_options)
+        self.assertIn("mute=no", audible_options)
+        self.assertNotIn("no-audio", audible_options)
+
+    def test_unmuting_or_raising_volume_reselects_audio_track(self):
+        mpv = FakeMpv()
+        with mock.patch.object(self.controller, "_client", return_value=mpv):
+            self.controller.set_mute("DP-1", False)
+            self.controller.set_volume("DP-1", 45)
+        self.assertIn(("set_property", "aid", "auto"), mpv.commands)
+        self.assertIn(("set_property", "mute", False), mpv.commands)
+        self.assertIn(("set_property", "volume", 45), mpv.commands)
+
     def test_image_options_keep_image_open_without_embedding_hud(self):
         image = Path(self.temporary.name) / "wall.png"
         image.write_bytes(b"image")

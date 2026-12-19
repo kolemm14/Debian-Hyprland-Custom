@@ -33,9 +33,8 @@ from .hud_editor_geometry import (
 from .models import Wallpaper
 from .profiles import recommended_gui_workers
 from .recommendations import Recommendation
-from .youtube_provider import YouTubeProvider, is_youtube_url
+from .youtube_provider import YouTubeProvider, is_youtube_url, youtube_video_id
 from .i18n import LANGUAGES, set_language, tr
-from mpvpaper_download import VIDEO_EXTENSIONS
 
 
 WebKit = None
@@ -86,7 +85,7 @@ PAGES = (
     ("images", "Images", "image-x-generic-symbolic"),
     ("scenes", "Scènes · moteur externe", "applications-graphics-symbolic"),
     ("discover", "Découvrir", "system-search-symbolic"),
-    ("youtube", "YouTube", "media-playback-start-symbolic"),
+    ("youtube", "Télécharger par URL", "document-save-symbolic"),
     ("favorites", "Favoris", "emblem-favorite-symbolic"),
     ("playlists", "Playlists", "view-list-symbolic"),
     ("recent", "Récents", "document-open-recent-symbolic"),
@@ -188,7 +187,6 @@ def _attribution_details(item: Wallpaper) -> str:
     return (
         f"Créateur : {creator}\n"
         f"J’aime à l’import : {likes}\n"
-        f"Licence / autorisation : {item.license or 'Inconnue'}\n"
         f"Source : {source}\n"
         f"Ajouté : {added}"
     )
@@ -601,23 +599,25 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def _youtube_page(self):
         page = self._empty_page(
-            tr("YouTube"),
-            tr("Consultez les informations publiques, puis importez un fichier fourni "
-            "par le créateur ou par une source autorisée. Engine ne télécharge pas "
-            "les flux YouTube."),
+            tr("Télécharger par URL"),
+            tr("Analysez une vidéo accessible avec yt-dlp ou collez un lien direct HTTPS vers un fichier vidéo."),
         )
+        page.append(Gtk.Label(
+            label=tr("Respectez les droits et conditions applicables à la vidéo."),
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
         self.youtube_url = Gtk.Entry(
-            placeholder_text=tr("https://www.youtube.com/watch?v=…"),
+            placeholder_text=tr("Coller le lien de la vidéo"),
             hexpand=True,
         )
         self.youtube_url.connect("changed", self._youtube_url_changed)
         self.youtube_url.connect("activate", lambda *_args: self._youtube_lookup())
         lookup_row = Gtk.Box(spacing=8)
         lookup_row.append(self.youtube_url)
-        lookup = Gtk.Button(label=tr("Afficher les informations"))
+        lookup = Gtk.Button(label=tr("Analyser"))
         lookup.connect("clicked", lambda *_args: self._youtube_lookup())
         lookup_row.append(lookup)
-        page.append(self._settings_row(tr("URL YouTube"), lookup_row))
+        page.append(self._settings_row(tr("URL"), lookup_row))
 
         self.youtube_thumbnail = Gtk.Picture(
             content_fit=Gtk.ContentFit.CONTAIN,
@@ -631,50 +631,24 @@ class EngineWindow(Adw.ApplicationWindow):
             css_classes=["heading"],
         )
         self.youtube_channel = Gtk.Label(
-            label=tr("Chaîne : Inconnue"), xalign=0, wrap=True,
+            label=tr("Créateur : Inconnu"), xalign=0, wrap=True,
             css_classes=["dim-label"],
         )
         self.youtube_duration = Gtk.Label(
-            label=tr("Durée : indisponible via les métadonnées officielles"),
+            label=tr("Durée : inconnue"),
             xalign=0, wrap=True, css_classes=["dim-label"],
         )
         page.append(self.youtube_title)
         page.append(self.youtube_channel)
         page.append(self.youtube_duration)
 
-        source = Gtk.Box(spacing=8)
-        self.youtube_open_button = Gtk.Button(label=tr("Ouvrir sur YouTube"))
-        self.youtube_open_button.set_sensitive(False)
-        self.youtube_open_button.connect("clicked", self._youtube_open)
-        source.append(self.youtube_open_button)
-        page.append(source)
-
-        self.youtube_media_url = Gtk.Entry(
-            placeholder_text=tr("Lien HTTPS direct du fichier vidéo fourni par le créateur"),
-            hexpand=True,
+        self.youtube_quality = Gtk.DropDown.new_from_strings([
+            tr(label) for label, _height, _codecs in DOWNLOAD_PROFILES
+        ])
+        self.youtube_quality.set_tooltip_text(
+            tr("La résolution choisie est un plafond; si elle manque, yt-dlp prend une qualité inférieure.")
         )
-        self.youtube_media_url.connect(
-            "changed", lambda *_args: self._youtube_update_actions()
-        )
-        page.append(self._settings_row(
-            tr("Fichier autorisé (facultatif)"), self.youtube_media_url
-        ))
-        self.youtube_license = Gtk.Entry(
-            placeholder_text=tr("Licence ou autorisation (ex. accord du créateur)"),
-            hexpand=True,
-        )
-        self.youtube_license.connect(
-            "changed", lambda *_args: self._youtube_update_actions()
-        )
-        page.append(self._settings_row(tr("Licence / autorisation"), self.youtube_license))
-        self.youtube_rights = Gtk.CheckButton(
-            label=tr("Je confirme être autorisé à importer ce fichier et à l’utiliser.")
-        )
-        self.youtube_rights.connect(
-            "toggled", lambda *_args: self._youtube_update_actions()
-        )
-        page.append(self.youtube_rights)
-
+        page.append(self._settings_row(tr("Qualité maximale"), self.youtube_quality))
         destination = Gtk.Box(spacing=8)
         self.youtube_destination_label = Gtk.Label(
             label=tr(f"Dossier : {self.youtube_destination}"),
@@ -687,7 +661,7 @@ class EngineWindow(Adw.ApplicationWindow):
         page.append(destination)
 
         self.youtube_add_button = Gtk.Button(
-            label=tr("Télécharger / Importer"),
+            label=tr("Télécharger la vidéo"),
             css_classes=["suggested-action"],
         )
         self.youtube_add_button.set_sensitive(False)
@@ -699,7 +673,7 @@ class EngineWindow(Adw.ApplicationWindow):
         )
         page.append(self._download_progress_row(self.youtube_progress))
         self.youtube_status = Gtk.Label(
-            label=tr("Aucun téléchargement YouTube direct n’est proposé."),
+            label=tr("Collez le lien d’une vidéo puis sélectionnez Analyser."),
             xalign=0, wrap=True, css_classes=["dim-label"],
         )
         page.append(self.youtube_status)
@@ -718,27 +692,21 @@ class EngineWindow(Adw.ApplicationWindow):
         self._youtube_lookup_generation += 1
         self.youtube_info = None
         self._youtube_lookup_value = None
-        self.youtube_media_url.set_text("")
-        self.youtube_license.set_text("")
-        self.youtube_rights.set_active(False)
         self.youtube_title.set_text(tr("Titre : Inconnu"))
-        self.youtube_channel.set_text(tr("Chaîne : Inconnue"))
-        self.youtube_duration.set_text(
-            tr("Durée : indisponible via les métadonnées officielles")
-        )
+        self.youtube_channel.set_text(tr("Créateur : Inconnu"))
+        self.youtube_duration.set_text(tr("Durée : inconnue"))
         self.youtube_thumbnail.set_paintable(None)
-        self.youtube_open_button.set_sensitive(False)
         self._youtube_update_actions()
 
     def _youtube_lookup(self):
         uri = self.youtube_url.get_text().strip()
-        if not uri:
-            self.youtube_status.set_text(tr("Collez une URL YouTube."))
+        if not self._valid_download_url(uri):
+            self.youtube_status.set_text(tr("Collez une URL HTTP(S) valide."))
             return
         self._youtube_lookup_generation += 1
         generation = self._youtube_lookup_generation
         self._youtube_lookup_value = uri
-        self.youtube_status.set_text(tr("Lecture des métadonnées publiques YouTube…"))
+        self.youtube_status.set_text(tr("Analyse des métadonnées vidéo…"))
         self.tasks.run(
             lambda: self.youtube_provider.fetch(uri),
             lambda info: self._youtube_info_ready(generation, info),
@@ -753,12 +721,8 @@ class EngineWindow(Adw.ApplicationWindow):
             return False
         self.youtube_info = info
         self.youtube_title.set_text(tr(f"Titre : {info.title or 'Inconnu'}"))
-        self.youtube_channel.set_text(
-            tr(f"Chaîne : {info.channel or 'Inconnue'}")
-        )
-        self.youtube_duration.set_text(
-            tr("Durée : indisponible via les métadonnées officielles")
-        )
+        self.youtube_channel.set_text(tr(f"Créateur : {info.channel or 'Inconnu'}"))
+        self.youtube_duration.set_text(tr(f"Durée : {self._format_duration(info.duration_seconds)}"))
         if info.thumbnail_data:
             try:
                 self.youtube_thumbnail.set_paintable(
@@ -772,15 +736,13 @@ class EngineWindow(Adw.ApplicationWindow):
         else:
             self.youtube_thumbnail.set_paintable(None)
             info_error = info.thumbnail_error
-        self.youtube_open_button.set_sensitive(True)
         if info_error:
             self.youtube_status.set_text(
                 tr(f"Informations chargées. {info_error}")
             )
         else:
             self.youtube_status.set_text(
-                tr("Informations publiques chargées. La durée et la licence ne sont "
-                "pas fournies par oEmbed.")
+                tr(f"Analyse terminée · fournisseur : {info.provider}")
             )
         self._youtube_update_actions()
         return False
@@ -788,34 +750,35 @@ class EngineWindow(Adw.ApplicationWindow):
     def _youtube_info_failed(self, generation, error):
         if generation == self._youtube_lookup_generation:
             self.youtube_status.set_text(
-                tr(f"Informations YouTube indisponibles : {error}")
+                tr(f"Analyse indisponible : {error}")
             )
+            self._youtube_update_actions()
         return False
-
-    def _youtube_open(self, _button):
-        if self.youtube_info is None:
-            return
-        try:
-            opened = Gio.AppInfo.launch_default_for_uri(
-                self.youtube_info.url, None
-            )
-            if not opened:
-                raise RuntimeError("Aucun navigateur n’a accepté l’adresse.")
-        except (GLib.Error, RuntimeError) as error:
-            self.youtube_status.set_text(
-                tr(f"Impossible d’ouvrir YouTube : {error}")
-            )
 
     def _youtube_update_actions(self):
         if not hasattr(self, "youtube_add_button"):
             return
-        enabled = (
-            self.youtube_info is not None
-            and self.youtube_rights.get_active()
-            and bool(self.youtube_license.get_text().strip())
-            and not self.download_in_progress
-        )
+        uri = self.youtube_url.get_text().strip()
+        enabled = self._valid_download_url(uri) and not self.download_in_progress
         self.youtube_add_button.set_sensitive(enabled)
+
+    @staticmethod
+    def _valid_download_url(uri):
+        try:
+            parsed = urlsplit(uri.strip())
+        except (AttributeError, ValueError):
+            return False
+        return (parsed.scheme.casefold() in {"http", "https"} and bool(parsed.hostname)
+                and not parsed.username and not parsed.password)
+
+    @staticmethod
+    def _format_duration(seconds):
+        if seconds is None:
+            return tr("Inconnue")
+        seconds = max(0, int(seconds))
+        hours, remainder = divmod(seconds, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
 
     def _youtube_choose_destination(self, _button):
         chooser = Gtk.FileChooserNative(
@@ -848,127 +811,39 @@ class EngineWindow(Adw.ApplicationWindow):
         chooser.show()
 
     def _youtube_add(self, _button):
-        if self.youtube_info is None:
-            self.youtube_status.set_text(
-                tr("Affichez d’abord les informations de la vidéo YouTube.")
-            )
+        uri = self.youtube_url.get_text().strip()
+        if not self._valid_download_url(uri):
+            self.youtube_status.set_text(tr("Collez une URL HTTP(S) valide."))
             return
-        if not self.youtube_rights.get_active():
-            self.youtube_status.set_text(
-                tr("Confirmez votre autorisation avant d’importer un fichier.")
-            )
-            return
-        license_text = self.youtube_license.get_text().strip()
-        if not license_text:
-            self.youtube_status.set_text(
-                tr("Indiquez la licence ou l’autorisation du créateur.")
-            )
-            return
-        media_uri = self.youtube_media_url.get_text().strip()
-        if media_uri:
-            try:
-                parsed = urlsplit(media_uri)
-            except ValueError:
-                self.youtube_status.set_text(tr("Le lien du fichier vidéo est invalide."))
-                return
-            suffix = Path(parsed.path).suffix.casefold()
-            if (
-                parsed.scheme != "https"
-                or not parsed.hostname
-                or parsed.username
-                or parsed.password
-                or is_youtube_url(media_uri)
-                or suffix not in VIDEO_EXTENSIONS
-            ):
-                self.youtube_status.set_text(
-                    tr("Le lien doit être HTTPS, pointer directement vers un fichier "
-                    "vidéo fourni par le créateur et ne pas être une URL YouTube.")
-                )
-                return
-            self._youtube_start_download(media_uri, suffix, license_text)
-        else:
-            self._youtube_choose_file(license_text)
+        self._youtube_start_download(uri)
 
-    def _youtube_choose_file(self, license_text):
-        chooser = Gtk.FileChooserNative(
-            title=tr("Importer le fichier vidéo autorisé"),
-            transient_for=self,
-            action=Gtk.FileChooserAction.OPEN,
-            accept_label="Importer",
-            cancel_label="Annuler",
-        )
-        video_filter = Gtk.FileFilter()
-        video_filter.set_name("Fichiers vidéo pris en charge")
-        for suffix in sorted(VIDEO_EXTENSIONS):
-            video_filter.add_pattern(f"*{suffix}")
-            video_filter.add_pattern(f"*{suffix.upper()}")
-        chooser.add_filter(video_filter)
-
-        def selected(dialog, response):
-            try:
-                if response != Gtk.ResponseType.ACCEPT:
-                    return
-                file = dialog.get_file()
-                path = file.get_path() if file is not None else None
-                if not path:
-                    self.youtube_status.set_text(
-                        tr("Impossible d’accéder au fichier sélectionné localement.")
-                    )
-                    return
-                self.youtube_add_button.set_sensitive(False)
-                self.youtube_status.set_text(
-                    tr("Import du fichier vidéo autorisé dans la bibliothèque…")
-                )
-
-                def imported(item):
-                    self.youtube_status.set_text(
-                        tr(f"Importé : {item.path.name} · licence : "
-                        f"{item.license or 'Inconnue'}")
-                    )
-                    self.select(item)
-                    self._youtube_update_actions()
-                    return False
-
-                def failed(error):
-                    self.youtube_status.set_text(tr(f"Import impossible : {error}"))
-                    self._youtube_update_actions()
-                    return False
-
-                info = self.youtube_info
-                self.tasks.run(
-                    lambda: self.backend.import_discovery_file(
-                        path, source_url=info.url, source="youtube",
-                        title=info.title, creator=info.channel,
-                        license=license_text,
-                    ),
-                    imported,
-                    failed,
-                )
-            finally:
-                dialog.destroy()
-
-        chooser.connect("response", selected)
-        chooser.show()
-
-    def _youtube_start_download(self, uri, suffix, license_text):
+    def _youtube_start_download(self, uri):
         if self.download_in_progress:
             self.youtube_status.set_text(
                 tr("Un seul téléchargement à la fois ; attendez la tâche en cours.")
             )
             return
         info = self.youtube_info
+        if info is None or self._youtube_lookup_value != uri:
+            info = None
+        _label, height, codecs = DOWNLOAD_PROFILES[self.youtube_quality.get_selected()]
+        provider = info.provider if info is not None else urlsplit(uri).hostname.removeprefix("www.")
         self.download_in_progress = True
         self._begin_download_progress()
-        self.youtube_add_button.set_sensitive(False)
+        self._youtube_update_actions()
         self.youtube_status.set_text(
-            tr("Téléchargement du fichier direct fourni par le créateur…")
+            tr("Téléchargement avec yt-dlp…")
         )
 
         def operation():
             outcome = self.backend.download_discovery_page(
-                uri, info.title, 0, source="youtube",
-                source_url=info.url, creator=info.channel,
-                license=license_text, media_suffix_hint=suffix,
+                uri,
+                (info.title if info is not None else Path(urlsplit(uri).path).stem)
+                or provider,
+                height, preferred_codecs=codecs,
+                source=provider,
+                source_url=uri,
+                creator=info.channel if info is not None else None,
                 destination_dir=self.youtube_destination,
                 cancel_event=self._download_cancel_event,
                 progress_callback=lambda downloaded, total: GLib.idle_add(
@@ -1010,8 +885,7 @@ class EngineWindow(Adw.ApplicationWindow):
             )
         else:
             self.youtube_status.set_text(
-                tr(f"Importé : {item.path.name} · licence : "
-                f"{item.license or 'Inconnue'}")
+                tr(f"Importé : {item.path.name} · {outcome.message}")
             )
             self.select(item)
         self._youtube_update_actions()
@@ -1234,14 +1108,23 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def _browser_load_failed(self, webview, load_event, failing_uri, error):
         if self._is_cloudflare_challenge(webview, failing_uri):
-            self.browser_import_button.set_visible(True)
+            youtube_video = (
+                is_youtube_url(failing_uri)
+                and youtube_video_id(failing_uri) is not None
+            )
+            self.browser_import_button.set_visible(not youtube_video)
             self.browser_firefox_retry.set_visible(False)
-            self.download_button.set_sensitive(False)
+            # A WebKit challenge must not prevent yt-dlp from trying the
+            # original video URL. Other sites still use the browser-import path.
+            self.download_button.set_sensitive(youtube_video)
             self.download_button.set_tooltip_text(
-                tr("Télécharge le média dans Firefox, puis importe le fichier ici.")
+                tr("Télécharger cette vidéo avec yt-dlp" if youtube_video else
+                   "Télécharge le média dans Firefox, puis importe le fichier ici.")
             )
             self.browser_status.set_text(
-                tr("Cloudflare bloque le navigateur intégré. Termine la vérification dans Firefox, télécharge le média, puis importe-le ici ; les cookies ne sont pas partagés.")
+                tr("Le navigateur intégré est bloqué, mais vous pouvez essayer yt-dlp pour cette vidéo YouTube."
+                   if youtube_video else
+                   "Cloudflare bloque le navigateur intégré. Terminez la vérification dans Firefox, téléchargez le média, puis importez-le ici ; les cookies ne sont pas partagés.")
             )
         else:
             self.browser_status.set_text(tr(f"Le navigateur intégré n’a pas pu charger la page : {error.message}"))
@@ -1296,52 +1179,57 @@ class EngineWindow(Adw.ApplicationWindow):
             self._syncing_source_picker = True
             self.discover_source_picker.set_selected(source_index + 1)
             self._syncing_source_picker = False
-        youtube = self._is_youtube_uri(uri)
-        self.download_button.set_sensitive(not youtube)
+        self.download_button.set_sensitive(True)
         from mpvpaper_download import steam_workshop_id
         steam = bool(steam_workshop_id(webview.get_uri() or ""))
         self.steam_open_button.set_visible(steam)
-        self.browser_import_button.set_visible(youtube)
+        youtube_video = is_youtube_url(uri) and youtube_video_id(uri) is not None
         self.download_button.set_tooltip_text(
             "Importer le projet téléchargé par Steam" if steam else
-            "Téléchargement direct désactivé pour YouTube." if youtube else
+            "Télécharger cette vidéo avec yt-dlp" if youtube_video else
             "Télécharger dans la bibliothèque"
         )
 
     def _browser_load_changed(self, webview, event):
         if event == WebKit.LoadEvent.FINISHED:
             if self._is_cloudflare_challenge(webview, webview.get_uri() or ""):
-                self.browser_import_button.set_visible(True)
+                uri = webview.get_uri() or ""
+                youtube = (
+                    is_youtube_url(uri) and youtube_video_id(uri) is not None
+                )
+                self.browser_import_button.set_visible(
+                    not youtube
+                )
                 self.browser_firefox_retry.set_visible(False)
-                self.download_button.set_sensitive(False)
+                # yt-dlp runs outside WebKit and can still try the original
+                # YouTube URL even when the embedded page shows a challenge.
+                self.download_button.set_sensitive(youtube)
                 self.download_button.set_tooltip_text(
-                    tr("Télécharge le média dans Firefox, puis importe le fichier ici.")
+                    tr("Télécharger cette vidéo avec yt-dlp" if youtube else
+                    "Télécharge le média dans Firefox, puis importe le fichier ici.")
                 )
                 self.browser_status.set_text(
-                    tr("Cloudflare bloque le navigateur intégré. Termine la vérification dans Firefox, télécharge le média, puis importe-le ici ; les cookies ne sont pas partagés.")
+                    tr("Cloudflare bloque le navigateur intégré. Vous pouvez analyser cette URL avec yt-dlp si la source est prise en charge. Les cookies ne sont pas partagés.")
                 )
             else:
                 uri = webview.get_uri() or ""
-                youtube = self._is_youtube_uri(uri)
-                self.browser_import_button.set_visible(youtube)
-                self.download_button.set_sensitive(not youtube)
+                youtube = (
+                    is_youtube_url(uri) and youtube_video_id(uri) is not None
+                )
+                self.browser_import_button.set_visible(False)
+                self.download_button.set_sensitive(True)
                 self.download_button.set_tooltip_text(
-                    "Téléchargement direct désactivé pour YouTube."
+                    "Télécharger cette vidéo avec yt-dlp"
                     if youtube else None
                 )
                 self.browser_status.set_text(
-                    "Téléchargement direct YouTube désactivé. Importer un fichier local."
+                    "Télécharger cette vidéo avec yt-dlp."
                     if youtube else webview.get_title() or "Page chargée"
                 )
 
     @staticmethod
     def _is_youtube_uri(uri):
-        hostname = (urlsplit(uri).hostname or "").casefold()
-        return (
-            hostname == "youtube.com"
-            or hostname.endswith(".youtube.com")
-            or hostname == "youtu.be"
-        )
+        return is_youtube_url(uri)
 
     @staticmethod
     def _is_cloudflare_challenge(webview, uri):
@@ -1570,12 +1458,19 @@ class EngineWindow(Adw.ApplicationWindow):
         uri = self.discover_web.get_uri()
         if not uri:
             return
-        if self._is_cloudflare_challenge(self.discover_web, uri):
+        youtube_video = (
+            is_youtube_url(uri) and youtube_video_id(uri) is not None
+        )
+        # yt-dlp does not depend on the embedded page finishing its load, so
+        # allow YouTube URLs through even when WebKit reports a challenge.
+        if self._is_cloudflare_challenge(self.discover_web, uri) and not youtube_video:
             self.browser_status.set_text(
                 tr("Cloudflare bloque cette page. Télécharge le média dans Firefox, puis importe-le ici.")
             )
             return
-        title = self.discover_web.get_title() or "wallpaper"
+        title = self.discover_web.get_title() or (
+            f"YouTube {youtube_video_id(uri)}" if youtube_video else "wallpaper"
+        )
         self._start_download(uri, title)
 
     def _import_browser_file(self, _button):
@@ -1645,9 +1540,12 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def _download_discovery_operation(self, uri, title, height, *, firefox=False,
                                       preferred_codecs=()):
+        youtube = is_youtube_url(uri)
         return self.backend.download_discovery_page(
             uri, title, height, firefox=firefox,
             preferred_codecs=preferred_codecs,
+            source="youtube" if youtube else "discovery",
+            source_url=uri if youtube else None,
             cancel_event=self._download_cancel_event,
             progress_callback=lambda downloaded, total: GLib.idle_add(
                 self._set_download_bytes, downloaded, total
@@ -1672,7 +1570,10 @@ class EngineWindow(Adw.ApplicationWindow):
             callback()
         for button in self.download_cancel_buttons:
             button.set_sensitive(False)
-        for status in (self.browser_status, self.suggestion_status):
+        for status in (
+            self.browser_status, self.suggestion_status,
+            getattr(self, "youtube_status", None),
+        ):
             if status:
                 status.set_text(tr("Annulation du téléchargement…"))
         for progress in self.download_progress_bars:
@@ -1809,7 +1710,9 @@ class EngineWindow(Adw.ApplicationWindow):
         self.pending_download = (uri, title, height, codecs, "browser")
         self.browser_firefox_retry.set_visible(False)
         self._button_busy(self.download_button, "Téléchargement…")
-        self.browser_status.set_text(tr(f"Téléchargement en cours · qualité {target}…"))
+        self.browser_status.set_text(
+            tr(f"Téléchargement en cours · qualité {target}…")
+        )
         self.download_tasks.run(
             lambda: self._download_discovery_operation(
                 uri, title, height, preferred_codecs=codecs
@@ -2147,12 +2050,6 @@ class EngineWindow(Adw.ApplicationWindow):
         self.tasks.run(update, ready, failed)
 
     def _download_recommendation(self, item, button):
-        hostname = (urlsplit(item.uri).hostname or "").casefold()
-        if hostname == "youtube.com" or hostname.endswith(".youtube.com") or hostname == "youtu.be":
-            self.suggestion_status.set_text(
-                tr("Le téléchargement YouTube est désactivé ; utilisez les options officielles de la plateforme.")
-            )
-            return
         if self.download_in_progress:
             self.suggestion_status.set_text(tr("Un seul téléchargement à la fois ; attends la fin de la tâche en cours."))
             return
@@ -2300,7 +2197,7 @@ class EngineWindow(Adw.ApplicationWindow):
         calculate.connect("clicked", self._cache_stats)
         box.append(calculate)
         box.append(Gtk.Separator(margin_top=8, margin_bottom=4))
-        box.append(Gtk.Label(label=tr("Téléchargeur YouTube"), xalign=0,
+        box.append(Gtk.Label(label=tr("Télécharger par URL"), xalign=0,
                              css_classes=["title-2"]))
         self.downloader_diagnostic = Gtk.Label(
             label=tr("Diagnostic à la demande"), xalign=0, selectable=True,
@@ -3576,10 +3473,10 @@ class EngineWindow(Adw.ApplicationWindow):
         self.downloader_diagnostic.set_text(
             tr(f"yt-dlp  {mark(data['yt_dlp'])}  {data['yt_dlp_version']}\n"
             f"Environnement privé  {mark(data['private_environment'])}\n"
+            f"yt-dlp-ejs  {mark(data['yt_dlp_ejs'])}  {data['yt_dlp_ejs_version']}\n"
             f"Runtime JavaScript  {mark(data['javascript_runtime'])}  "
             f"{data['javascript_runtime_name']} {data['javascript_runtime_version']}\n"
             f"FFmpeg  {mark(data['ffmpeg'])}\n"
-            f"Session Firefox  {mark(data['firefox_session'])}\n"
             f"Qualité automatique  {profile.target_height}p · {profile.reason}")
         )
         return False

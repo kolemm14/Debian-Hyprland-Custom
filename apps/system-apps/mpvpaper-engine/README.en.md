@@ -6,7 +6,7 @@ MPVpaper Engine is a GTK4 and Libadwaita Linux desktop application for managing 
 
 ## Version and compatibility
 
-Stable version `1.3.1` fixes GNOME Wayland wallpaper framing by sizing the player to the detected output. It also includes the 1.3.0 improvements: hardware- and media-aware playback profiles, cached media analysis, optional background conversion that preserves the original, improved library scanning and AUTO downloads, GNOME playback without the MPV OSC, and the rounded transparent application icon. The performance report describes backend limits; video compatibility still depends on the codec, driver, and desktop session.
+Version `1.3.2` adds URL downloads with yt-dlp: metadata lookup, quality selection, cancellable progress, and direct HTTPS video file links. It includes audio and Waybar icon recognition fixes. Version `1.3.1` also fixes GNOME Wayland wallpaper framing; version 1.3.0 added hardware- and media-aware playback profiles, cached media analysis, optional background conversion that preserves the original, and GNOME playback without the MPV OSC. The performance report describes backend limits; video compatibility still depends on the codec, driver, and desktop session.
 
 **GNOME Wayland uses Engine's native MPV player and dedicated Shell extension.** A single MPV actor is placed in GNOME's background group, without a competing clone; MPV's OSC is disabled to keep playback controls off the wallpaper. Install and enable the extension from Settings → Engine GNOME Wayland integration. Engine asks before installing, writes only to the user extension directory, preserves existing extensions, then asks `gnome-extensions` to enable it. It uses internal GNOME Shell APIs and may require signing in again after a major GNOME update. GNOME X11 also uses the dedicated MPV player. Plasma uses the Engine plugin when installed, otherwise WalPE when available, and MPV as the Plasma X11 fallback. WalPE cannot stop one output through its CLI, so Engine refuses to stop only one display when that runtime is active. Sway, Niri, and other Wayland compositors are not claimed as supported unless WalPE and compatible outputs are detected.
 
@@ -24,15 +24,30 @@ The standalone Engine release is triggered by a `mpvpaper-engine-v*` tag, indepe
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse \
-  https://github.com/kolemm14/Debian-Hyprland-Custom.git mpvpaper-engine
-cd mpvpaper-engine
-git sparse-checkout set install-mpvpaper-engine.sh update.sh core/update manifests \
+  --branch mpvpaper-engine-v1.3.2 \
+  https://github.com/kolemm14/Debian-Hyprland-Custom.git \
+  mpvpaper-engine-test
+cd mpvpaper-engine-test
+git sparse-checkout set \
+  core/update \
+  manifests \
   apps/system-apps/mpvpaper-engine
-./install-mpvpaper-engine.sh check
-./install-mpvpaper-engine.sh install
+test -f install-mpvpaper-engine.sh
+test -f installation-guidee.sh
+test -f update.sh
+test -f core/update/record.sh
+test -f core/update/main.py
+test -f manifests/update-files.json
+test -f apps/system-apps/mpvpaper-engine/install-hud-fonts.sh
+./installation-guidee.sh
+# Choose “4) MPVpaper Engine” and confirm the installation.
 ```
 
-The `check` action lists missing system dependencies before installation. Launch Engine with:
+The guided setup checks system dependencies before installation. It creates a
+private Python environment with stable `yt-dlp[default,curl-cffi]` and
+`yt-dlp-ejs`, then detects Deno 2.3+ or Node.js 22+ for JavaScript challenges.
+Without a compatible runtime, diagnostics report that yt-dlp downloads are not
+operational. Launch Engine with:
 
 ```bash
 mpvpaper-engine
@@ -68,12 +83,14 @@ Keep the sparse checkout for updates and restoration. It contains `update.sh` an
 - Per-display image and video wallpapers with playback controls over MPV IPC and `systemd-run --user` units.
 - Built-in WebKit browser and local recommendations (For you).
 - Cancellable `yt-dlp` and direct HTTP downloads with progress, resolution checks, resume support, and cleanup of partial files after cancellation. `yt-dlp` uses at most four concurrent fragments to limit interference with video playback.
-- YouTube metadata lookup through oEmbed, video opening, and import of a local file or authorized direct HTTPS file link. Direct YouTube downloading remains disabled.
+- **Download by URL** page: metadata lookup with yt-dlp (oEmbed fallback for YouTube), single-video downloads, direct HTTPS video file links, quality and destination selection, progress, and cancellation. Available metadata (original URL, provider, title, and creator) is saved in the library. Respect applicable rights and terms.
 - Asynchronous task manager with a persistent journal and clean child-process shutdown.
 - MPVpaper and Linux Wallpaper Engine runtimes for scenes, when available locally.
 - The built-in browser is optional. Without WebKitGTK 6.0, the library and playback remain available.
 - Optional desktop HUD and theme integration.
 - Local service protected by a Unix socket (`0700`/`0600`).
+
+The page uses Engine's private yt-dlp environment, yt-dlp-ejs, and Deno 2.3+ or Node.js 22+. It does not bypass DRM, private access, paid content, or authentication.
 
 See [Performance and resource usage](./docs/performance.md) for hardware and media aware AUTO behavior, metadata caching, backend differences, original preserving optimization, and known limits.
 
@@ -115,11 +132,11 @@ catalog or universal search. The community web application is a separate project
 under [`mpvpaper-hub/`](../../../mpvpaper-hub/README.md). Without WebKitGTK, the
 embedded browser may be unavailable.
 
-Allowed direct HTTP downloads can be cancelled and resumed when the server
-supports Range requests. YouTube is used to inspect public metadata and open the
-video; direct YouTube downloads are disabled. Import media from a local file or
-an authorized direct HTTPS URL and confirm that you have permission to use it.
-Resolution choices cannot create quality that the source does not provide.
+Direct HTTP downloads can be cancelled and resumed when the server supports
+Range requests. **Download by URL** uses Engine's private yt-dlp environment,
+yt-dlp-ejs, and Deno 2.3+ or Node.js 22+. It does not bypass DRM, private access,
+paid content, or authentication. Resolution choices cannot create quality that
+the source does not provide.
 
 For Steam Workshop, Engine checks local content and Steam download state before
 importing. See [Import from the Steam client](./docs/steam_local.md) for the

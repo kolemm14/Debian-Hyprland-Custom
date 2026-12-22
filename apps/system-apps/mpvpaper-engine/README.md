@@ -6,7 +6,9 @@ MPVpaper Engine est une application de bureau Linux (GTK4 + Libadwaita) pour gé
 
 ## Version et compatibilité
 
-La version `1.3.2` ajoute le téléchargement par URL avec yt-dlp : analyse des métadonnées, sélection de qualité, progression annulable et liens directs HTTPS vers un fichier vidéo. Elle inclut les correctifs de son et de reconnaissance de l’icône dans Waybar. La version `1.3.1` corrige aussi le cadrage sous GNOME Wayland; la version 1.3.0 apporte les profils adaptés au matériel et aux médias, l’analyse mise en cache, la conversion optionnelle qui conserve l’original et la lecture GNOME sans OSC MPV. Le rapport de performance décrit les limites des backends; la compatibilité vidéo dépend du codec, du pilote et du bureau utilisé.
+La version **1.3.3** regroupe les dernières améliorations de l’installation, de l’intégration aux bureaux, du navigateur intégré, des thèmes, de l’importation locale, des téléchargements et de l’optimisation vidéo. L’installateur détecte les systèmes APT, DNF/DNF5 et Pacman pris en charge et résout les noms de paquets propres à chaque distribution. WebKitGTK 6.0 fournit le moteur du navigateur intégré et est installé avec le profil normal ; l’option `--minimal` permet de l’omettre. L’application améliore également le suivi des téléchargements et des conversions FFmpeg, l’adaptation de l’interface et le tri persistant de la bibliothèque.
+
+La compatibilité dépend toujours du backend et de l’environnement de bureau. GNOME, Plasma, Hyprland et XFCE n’utilisent pas tous les mêmes mécanismes d’intégration des fonds d’écran ; consultez les précisions et limites ci-dessous.
 
 **GNOME Wayland utilise le lecteur MPV natif d’Engine et son extension Shell dédiée.** Un seul acteur MPV est placé dans le groupe d’arrière-plan, sans clone concurrent. MPV applique les profils Engine de décodage matériel et de performance et désactive son OSC pour éviter les commandes de lecture visibles sur le fond. Installez et activez l’extension depuis Réglages → Intégration GNOME Wayland d’Engine. Cette intégration utilise des API internes GNOME Shell et peut nécessiter une reconnexion après une mise à jour majeure de GNOME. GNOME X11 utilise également le lecteur MPV dédié. Plasma utilise le plugin Engine lorsqu'il est présent; sinon WalPE lorsqu'il est installé, et MPV sur Plasma X11 comme repli. WalPE ne permet pas l'arrêt individuel d'une sortie via sa CLI, donc l'arrêt d'un seul écran est refusé pour ce runtime afin de préserver les autres. Sway/Niri et les autres Wayland ne sont pas déclarés compatibles sans moteur WalPE présent et sorties confirmées.
 
@@ -16,7 +18,17 @@ Au lancement, l’application vérifie aussi les dépendances runtime manquantes
 
 ## Démonstration
 
-[![Voir la démonstration MPVpaper Engine sur YouTube](https://img.youtube.com/vi/2UVaLgqGK7k/maxresdefault.jpg)](https://youtu.be/2UVaLgqGK7k?si=VjY4wZeRyzTsoTa_)
+<p align="center">
+  <a href="https://youtu.be/eOYDskgvTQs">
+    <img
+      src="https://img.youtube.com/vi/eOYDskgvTQs/hqdefault.jpg"
+      alt="MPVpaper Engine — Démonstration vidéo"
+      width="720"
+    />
+  </a>
+  <br />
+  <strong><a href="https://youtu.be/eOYDskgvTQs">▶ Regarder MPVpaper Engine sur YouTube</a></strong>
+</p>
 
 ## Télécharger et installer
 
@@ -24,7 +36,7 @@ La release autonome de MPVpaper Engine est déclenchée par un tag `mpvpaper-eng
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse \
-  --branch mpvpaper-engine-v1.3.2 \
+  --branch mpvpaper-engine-v1.3.3 \
   https://github.com/kolemm14/Debian-Hyprland-Custom.git \
   mpvpaper-engine-test
 cd mpvpaper-engine-test
@@ -85,9 +97,11 @@ Gardez le clone partiel pour les mises à jour et la restauration. Il contient `
 - Navigateur WebKit intégré et recommandations locales (`Pour vous`).
 - Téléchargements `yt-dlp` et HTTP directs suivis par progression et annulables, avec vérification de résolution, reprise et nettoyage des fichiers `.part` en cas d’interruption. `yt-dlp` est plafonné à quatre fragments simultanés pour limiter la concurrence avec la lecture vidéo; cette limite est fixe.
 - Page **Télécharger par URL** : analyse des métadonnées avec yt-dlp (oEmbed en repli pour YouTube), téléchargement d’une vidéo unique, liens directs HTTPS vers les fichiers vidéo, choix de qualité et dossier, progression et annulation. Les métadonnées disponibles (URL originale, fournisseur, titre et créateur) sont conservées dans la bibliothèque. Respectez les droits et conditions applicables.
+- Importation de médias et de projets locaux, avec sélection directe d’images/vidéos et prise en charge des dossiers de projets compatibles.
+- Interface GTK4/Libadwaita responsive, commandes natives de fenêtre et tri de la bibliothèque par Récent, A–Z et Taille.
 - Gestionnaire de tâches asynchrone avec journal persistant et arrêt propre des processus enfants.
 - Runtimes MPVpaper et Linux Wallpaper Engine (scènes), selon leur disponibilité locale.
-- Le navigateur intégré est facultatif : sans WebKitGTK 6.0, la bibliothèque et la lecture restent disponibles.
+- Le navigateur intégré est inclus dans le profil d’installation normal. Il est omis avec le profil `--minimal` ; sans WebKitGTK 6.0, la bibliothèque et la lecture restent disponibles.
 - HUD de bureau optionnel et intégration de thème.
 - Service local protégé par socket Unix (`0700`/`0600`).
 

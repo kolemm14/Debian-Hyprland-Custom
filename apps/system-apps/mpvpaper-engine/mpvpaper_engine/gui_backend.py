@@ -71,8 +71,16 @@ class GuiBackend:
         self.layer_detector = layer_detector
         self.theme_sync = theme_sync or ThemeSync(self.paths)
         self.recommendations = recommendations or RecommendationEngine(self.paths)
-        roots = (*DEFAULT_LIBRARY_ROOTS, self.paths.scenes_dir) if library_roots is None else library_roots
-        self.library_roots = tuple(Path(root).expanduser() for root in roots)
+        roots = (
+            (*DEFAULT_LIBRARY_ROOTS, self.paths.scenes_dir)
+            if library_roots is None
+            else tuple(library_roots)
+        )
+        optimized_root = self.paths.cache_home / "media-optimized"
+        roots = (*roots, optimized_root)
+        self.library_roots = tuple(
+            dict.fromkeys(Path(root).expanduser() for root in roots)
+        )
         self.downloader = downloader or DiscoveryDownloader(self.library_roots[0])
         self.system_adapter = system_adapter
 

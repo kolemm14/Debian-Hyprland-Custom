@@ -57,6 +57,28 @@ class GuiBackendTests(unittest.TestCase):
         self.backend.set_favorite(self.wallpaper.id, True)
         self.assertEqual(self.backend.search(favorites=True)[0].id, self.wallpaper.id)
 
+    def test_delete_trashes_optimized_media_even_with_custom_library_roots(self):
+        import subprocess
+        optimized_root = self.paths.cache_home / "media-optimized"
+        optimized_root.mkdir(parents=True)
+        optimized_file = optimized_root / "wallpaper-1080p-H264-test.mp4"
+        optimized_file.write_bytes(b"optimized video")
+        wallpaper = self.library.import_file(
+            optimized_file, source="optimized", title="Wallpaper (1080p H264)"
+        )
+
+        self.client.get_state.return_value = {"outputs": {}}
+        self.library.trash_runner = mock.Mock(
+            return_value=subprocess.CompletedProcess([], 0, "", "")
+        )
+
+        self.backend.delete_wallpaper(wallpaper.id)
+
+        self.library.trash_runner.assert_called_once()
+        command = self.library.trash_runner.call_args.args[0]
+        self.assertEqual(command[:2], ["gio", "trash"])
+        self.assertEqual(command[2], str(optimized_file.resolve()))
+
     def test_delete_trashes_unassigned_wallpaper_and_hides_it(self):
         import subprocess
         self.client.get_state.return_value = {"outputs": {}}

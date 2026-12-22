@@ -296,6 +296,7 @@ class EngineService:
         return self.task_manager.list_tasks(limit=limit)
 
     def _default_library_roots(self) -> list[Path]:
+        optimized_root = self.paths.cache_home / "media-optimized"
         candidates = [
             Path.home() / "Pictures" / "Wallpapers",
             Path.home() / "Pictures" / "wallpapers",
@@ -303,8 +304,12 @@ class EngineService:
             Path.home() / "Videos" / "wallpapers",
             self.paths.data_home / "wallpapers",
             self.paths.scenes_dir,
+            optimized_root,
         ]
-        return [p for p in candidates if p.exists() or p == self.paths.scenes_dir] or [Path.home() / "Pictures" / "Wallpapers"]
+        return [
+            path for path in candidates
+            if path.exists() or path in {self.paths.scenes_dir, optimized_root}
+        ] or [Path.home() / "Pictures" / "Wallpapers"]
 
     @staticmethod
     def _wallpaper_to_dict(w: Any) -> dict[str, Any]:

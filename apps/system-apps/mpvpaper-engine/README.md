@@ -6,7 +6,7 @@ MPVpaper Engine est une application de bureau Linux (GTK4 + Libadwaita) pour gé
 
 ## Version et compatibilité
 
-La version **1.3.3** regroupe les dernières améliorations de l’installation, de l’intégration aux bureaux, du navigateur intégré, des thèmes, de l’importation locale, des téléchargements et de l’optimisation vidéo. L’installateur détecte les systèmes APT, DNF/DNF5 et Pacman pris en charge et résout les noms de paquets propres à chaque distribution. WebKitGTK 6.0 fournit le moteur du navigateur intégré et est installé avec le profil normal ; l’option `--minimal` permet de l’omettre. L’application améliore également le suivi des téléchargements et des conversions FFmpeg, l’adaptation de l’interface et le tri persistant de la bibliothèque.
+La version **1.3.4** conserve les dernières améliorations de l’installation, de l’intégration aux bureaux, du navigateur intégré, des thèmes, de l’importation locale, des téléchargements et de l’optimisation vidéo. L’installateur détecte les systèmes APT, DNF/DNF5 et Pacman pris en charge et résout les noms de paquets propres à chaque distribution. WebKitGTK 6.0 fournit le moteur du navigateur intégré et est installé avec le profil normal ; l’option `--minimal` permet de l’omettre. L’application améliore également le suivi des téléchargements et des conversions FFmpeg, l’adaptation de l’interface et le tri persistant de la bibliothèque. Cette version corrige également la mise à la corbeille des vidéos optimisées.
 
 La compatibilité dépend toujours du backend et de l’environnement de bureau. GNOME, Plasma, Hyprland et XFCE n’utilisent pas tous les mêmes mécanismes d’intégration des fonds d’écran ; consultez les précisions et limites ci-dessous.
 
@@ -36,7 +36,7 @@ La release autonome de MPVpaper Engine est déclenchée par un tag `mpvpaper-eng
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse \
-  --branch mpvpaper-engine-v1.3.3 \
+  --branch mpvpaper-engine-v1.3.4 \
   https://github.com/kolemm14/Debian-Hyprland-Custom.git \
   mpvpaper-engine-test
 cd mpvpaper-engine-test

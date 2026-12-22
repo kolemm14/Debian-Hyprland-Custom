@@ -6,7 +6,7 @@ MPVpaper Engine is a GTK4 and Libadwaita Linux desktop application for managing 
 
 ## Version and compatibility
 
-Version **1.3.3** consolidates the latest improvements to installation, desktop integration, the built-in browser, themes, local media importing, downloads, and video optimization. The installer detects supported APT, DNF/DNF5, and Pacman systems and resolves distribution-specific package names. WebKitGTK 6.0 powers the embedded browser and is installed by the normal profile; the `--minimal` option omits it. The application also adds improved download and FFmpeg conversion progress, a more responsive interface, and persistent library sorting.
+Version **1.3.4** retains the latest improvements to installation, desktop integration, the built-in browser, themes, local media importing, downloads, and video optimization. The installer detects supported APT, DNF/DNF5, and Pacman systems and resolves distribution-specific package names. WebKitGTK 6.0 powers the embedded browser and is installed by the normal profile; the `--minimal` option omits it. The application also adds improved download and FFmpeg conversion progress, a more responsive interface, and persistent library sorting. This release also fixes trashing optimized video files.
 
 Compatibility remains backend- and desktop-dependent. GNOME, Plasma, Hyprland, and XFCE do not share identical wallpaper integration mechanisms; see the integration notes and limitations below.
 
@@ -36,7 +36,7 @@ The standalone Engine release is triggered by a `mpvpaper-engine-v*` tag, indepe
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse \
-  --branch mpvpaper-engine-v1.3.3 \
+  --branch mpvpaper-engine-v1.3.4 \
   https://github.com/kolemm14/Debian-Hyprland-Custom.git \
   mpvpaper-engine-test
 cd mpvpaper-engine-test

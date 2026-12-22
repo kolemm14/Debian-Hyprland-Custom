@@ -67,6 +67,10 @@ class ServiceTests(unittest.TestCase):
         self.service.runtimes.monitor_detector = lambda: [MonitorInfo("eDP-1")]
         self.service._monitor_events = lambda: None
 
+    def test_default_library_roots_include_optimized_media_cache(self):
+        optimized_root = self.paths.cache_home / "media-optimized"
+        self.assertIn(optimized_root, self.service._default_library_roots())
+
     def test_save_playback_settings_preserves_wallpaper_and_updates_runtime_config(self):
         from mpvpaper_engine.config import load_config
         settings = {"speed": 1.5, "volume": 30, "muted": False,

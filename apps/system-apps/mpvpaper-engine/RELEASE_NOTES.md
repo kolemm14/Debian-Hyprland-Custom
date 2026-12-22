@@ -1,3 +1,16 @@
+# MPVpaper Engine 1.3.4
+
+Cette version apporte une correction ciblée à la gestion de la bibliothèque multimédia.
+
+## Correctifs
+
+- **Suppression des vidéos optimisées :** les fichiers du cache `media-optimized` peuvent désormais être envoyés à la corbeille depuis l'application.
+- **Racines personnalisées :** le cache des médias optimisés est pris en compte même lorsque des racines de bibliothèque personnalisées sont configurées.
+- **Protection des médias :** les protections existantes concernant les fonds d'écran actifs et configurés sont conservées.
+- **Tests de régression :** ajout de tests pour la suppression des médias optimisés et les chemins gérés par le service.
+
+---
+
 # MPVpaper Engine 1.3.3
 
 MPVpaper Engine est une application de bureau Linux permettant de gérer et de lire des fonds d’écran animés et vidéo dans les environnements de bureau pris en charge.

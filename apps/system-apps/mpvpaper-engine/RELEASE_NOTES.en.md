@@ -1,3 +1,16 @@
+# MPVpaper Engine 1.3.4
+
+This release delivers a targeted fix to media library management.
+
+## Fixes
+
+- **Optimized video deletion:** files in the `media-optimized` cache can now be moved to the trash from the application.
+- **Custom library roots:** optimized media cache paths are included even when custom library roots are configured.
+- **Media protection:** existing safeguards for active and configured wallpapers are preserved.
+- **Regression tests:** added coverage for optimized media deletion and service-managed library paths.
+
+---
+
 # MPVpaper Engine 1.3.3
 
 MPVpaper Engine is a Linux desktop application for managing and playing animated wallpapers and video backgrounds across supported desktop environments.

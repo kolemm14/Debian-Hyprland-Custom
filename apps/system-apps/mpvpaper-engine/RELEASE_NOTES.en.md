@@ -4,6 +4,8 @@
 
 Watch MPVpaper Engine in action across different Linux desktop environments, including GNOME, KDE Plasma, Hyprland, Fedora and XFCE.
 
+[![Watch the video](https://img.youtube.com/vi/eOYDskgvTQs/hqdefault.jpg)](https://youtu.be/eOYDskgvTQs)
+
 ▶ Watch the video: https://youtu.be/eOYDskgvTQs
 
 ## Changes

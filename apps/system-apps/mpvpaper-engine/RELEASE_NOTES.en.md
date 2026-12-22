@@ -20,6 +20,36 @@ Watch MPVpaper Engine in action across different Linux desktop environments, inc
 - **URL downloads**: metadata inspection, private `yt-dlp` environment, and quality selection.
 - **Bug fixes and additional tests**: reliable trash/restore feedback (including scene projects), GNOME extension signal-leak fix, and expanded automated test coverage.
 
+## Download & Installation
+
+### Clone from GitHub
+
+```bash
+git clone --branch mpvpaper-engine-v1.3.3 --depth 1 https://github.com/kolemm14/Debian-Hyprland-Custom.git
+cd Debian-Hyprland-Custom
+./install-mpvpaper-engine.sh install
+```
+
+### Download Release Archives
+
+```bash
+# TAR.GZ archive
+curl -LO https://github.com/kolemm14/Debian-Hyprland-Custom/archive/refs/tags/mpvpaper-engine-v1.3.3.tar.gz
+tar -xzf mpvpaper-engine-v1.3.3.tar.gz
+cd Debian-Hyprland-Custom-mpvpaper-engine-v1.3.3
+./install-mpvpaper-engine.sh install
+```
+
+```bash
+# ZIP archive
+curl -LO https://github.com/kolemm14/Debian-Hyprland-Custom/archive/refs/tags/mpvpaper-engine-v1.3.3.zip
+unzip mpvpaper-engine-v1.3.3.zip
+cd Debian-Hyprland-Custom-mpvpaper-engine-v1.3.3
+./install-mpvpaper-engine.sh install
+```
+
+*(Use `./install-mpvpaper-engine.sh install --minimal` for a minimal install without WebKitGTK 6.0.)*
+
 ## Compatibility and limits
 
 - `yt-dlp` does not bypass private, paid, DRM-protected, or authenticated content. Provider restrictions may also prevent normal access to a video.

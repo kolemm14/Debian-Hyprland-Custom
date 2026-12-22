@@ -250,3 +250,15 @@ class RuntimeSessionTests(unittest.TestCase):
         self.config.outputs={'*':{'wallpaper':str(self.video),'enabled':False},'eDP-1':{'wallpaper':str(self.image)}}
         self.assertEqual(self.manager.restore(),{})
         self.mpv.start.assert_not_called()
+
+    def test_import_project_accepts_media_folder_without_manifest(self):
+        folder = self.root / 'image_pack'
+        folder.mkdir()
+        pic = folder / 'sunset.png'
+        pic.write_bytes(b'png-data')
+        library = Library(self.paths)
+        library.initialize()
+        item = library.import_project(folder)
+        self.assertEqual(item.path, pic.resolve())
+        self.assertEqual(item.media_type.value, 'image')
+        self.assertTrue(any(w.path == pic.resolve() for w in library.search('')))

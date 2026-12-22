@@ -28,6 +28,7 @@ from mpvpaper_download import (
     adapt_video_to_height,
     media_dimensions,
     force_steam_workshop_download,
+    parse_ytdlp_progress,
     requested_height,
     steam_workshop_id,
     youtube_download_command,
@@ -239,6 +240,8 @@ class DiscoveryDownloader:
                  destination_dir: Path | None = None,
                  cancel_event: threading.Event | None = None,
                  progress_callback: Callable[[int, int], None] | None = None,
+                 detail_callback: Callable[[dict], None] | None = None,
+                 conversion_callback: Callable[[dict], None] | None = None,
                  phase_callback: Callable[[str], None] | None = None,
                  cancel_callback: Callable[[Callable[[], None]], None] | None = None) -> DownloadOutcome:
         if media_suffix_hint is not None:
@@ -270,7 +273,7 @@ class DiscoveryDownloader:
         if steam_workshop_id(uri):
             return force_steam_workshop_download(uri, library_dir, height)
         if phase_callback:
-            phase_callback("Préparation de la source…")
+            phase_callback("Préparation du téléchargement…")
         if media_suffix_hint:
             media_uri, creator, like_count = uri, None, None
         else:
@@ -288,22 +291,43 @@ class DiscoveryDownloader:
                                     resume_download=bool(media_suffix_hint))
             except DownloadCancelled as error:
                 return DownloadOutcome(None, str(error), "cancelled")
+            converted = False
             if suffix in IMAGE_EXTENSIONS:
                 if phase_callback:
                     phase_callback("Adaptation de la résolution de l’image…")
+                source_path = path
                 path = adapt_image_to_height(path, height)
+                converted = path != source_path
             elif suffix in VIDEO_EXTENSIONS:
-                if phase_callback:
-                    phase_callback("Adaptation de la qualité vidéo…")
+                source_path = path
+                conversion_ran = False
                 adapt_options = {}
                 if cancel_event is not None:
                     adapt_options["cancel_event"] = cancel_event
                 if cancel_callback is not None:
                     adapt_options["cancel_callback"] = cancel_callback
+
+                def _on_conv_phase(phase_text):
+                    nonlocal conversion_ran
+                    conversion_ran = True
+                    if phase_callback is not None:
+                        phase_callback(phase_text)
+
+                def _on_conv_progress(snapshot):
+                    nonlocal conversion_ran
+                    conversion_ran = True
+                    if conversion_callback is not None:
+                        conversion_callback(snapshot)
+
+                if phase_callback is not None:
+                    adapt_options["phase_callback"] = _on_conv_phase
+                if conversion_callback is not None:
+                    adapt_options["progress_callback"] = _on_conv_progress
                 path = adapt_video_to_height(path, height, **adapt_options)
+                converted = conversion_ran or (path != source_path)
             if suffix in IMAGE_EXTENSIONS | VIDEO_EXTENSIONS:
                 if phase_callback:
-                    phase_callback("Vérification de la qualité…")
+                    phase_callback("Finalisation du fichier…")
                 if cancel_event and cancel_event.is_set():
                     path.unlink(missing_ok=True)
                     return DownloadOutcome(None, "Téléchargement annulé", "cancelled")
@@ -316,19 +340,23 @@ class DiscoveryDownloader:
                         creator,
                         like_count,
                     )
-            message = (
-                f"Vidéo téléchargée · {actual_height}p obtenus · plafond {height}p"
-                if suffix in VIDEO_EXTENSIONS else f"Média téléchargé · cible {height}p"
-            )
-            return DownloadOutcome(path, message, "direct", creator, like_count)
+            if suffix in VIDEO_EXTENSIONS and converted:
+                message = f"Vidéo téléchargée et convertie · {actual_height}p obtenus · plafond {height}p"
+            elif suffix in VIDEO_EXTENSIONS:
+                message = f"Vidéo téléchargée · {actual_height}p obtenus · plafond {height}p"
+            else:
+                message = f"Média téléchargé · cible {height}p"
+            return DownloadOutcome(path, message, "direct", creator, like_count, converted=converted)
         outcome = self._yt_dlp(
             media_uri, title, height, firefox=firefox,
             library_dir=library_dir, preferred_codecs=preferred_codecs,
             cancel_event=cancel_event, progress_callback=progress_callback,
+            detail_callback=detail_callback,
             phase_callback=phase_callback, cancel_callback=cancel_callback,
         )
         return DownloadOutcome(
-            outcome.path, outcome.message, outcome.source, creator, like_count
+            outcome.path, outcome.message, outcome.source, creator, like_count,
+            converted=outcome.converted,
         )
 
     def _page_media(self, uri: str, target_height: int) -> str:
@@ -531,6 +559,7 @@ class DiscoveryDownloader:
                 preferred_codecs: tuple[str, ...] = (),
                 cancel_event: threading.Event | None = None,
                 progress_callback: Callable[[int, int], None] | None = None,
+                detail_callback: Callable[[dict], None] | None = None,
                 phase_callback: Callable[[str], None] | None = None,
                 cancel_callback: Callable[[Callable[[], None]], None] | None = None) -> DownloadOutcome:
         library_dir = Path(library_dir or self.library_dir)
@@ -559,9 +588,6 @@ class DiscoveryDownloader:
 
         if cancel_event and cancel_event.is_set():
             return DownloadOutcome(None, "Téléchargement annulé", "cancelled")
-        if phase_callback:
-            phase_callback("Téléchargement vidéo…")
-
         if phase_callback:
             phase_callback("Téléchargement de la vidéo…")
         try:
@@ -601,14 +627,13 @@ class DiscoveryDownloader:
                     continue
                 marker = line.find("__MPVPAPER_PROGRESS__")
                 if marker >= 0:
-                    values = line[marker + len("__MPVPAPER_PROGRESS__"):].split("\t", 1)
-                    try:
-                        downloaded = int(values[0])
-                        total = int(values[1]) if len(values) > 1 and values[1].isdigit() else 0
+                    payload = line[marker + len("__MPVPAPER_PROGRESS__"):]
+                    parsed = parse_ytdlp_progress(payload)
+                    if parsed is not None:
                         if progress_callback:
-                            progress_callback(downloaded, total)
-                    except (ValueError, IndexError):
-                        pass
+                            progress_callback(parsed["downloaded"], parsed["total"])
+                        if detail_callback:
+                            detail_callback(parsed)
                 elif line.startswith(str(library_dir)):
                     output_paths.append(Path(line))
                 else:

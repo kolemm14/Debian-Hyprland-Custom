@@ -679,6 +679,28 @@ class GuiBackendTests(unittest.TestCase):
         self.assertEqual(restored.path, image.resolve())
         self.assertEqual(self.backend.list_trash(), [])
 
+    def test_restore_scene_project_from_trash(self):
+        scene_dir = self.root / "restore-scene"
+        trash_dir = self.backend._trash_dir()
+        trashed_scene = trash_dir / "files" / "restore-scene"
+        trashed_scene.mkdir(parents=True, exist_ok=True)
+        (trashed_scene / "project.json").write_text(
+            '{"title":"Restored Scene","type":"scene","file":"scene.pkg"}',
+            encoding="utf-8",
+        )
+        (trashed_scene / "scene.pkg").write_bytes(b"pkg")
+        (trash_dir / "info").mkdir(parents=True, exist_ok=True)
+        (trash_dir / "info" / "restore-scene.trashinfo").write_text(
+            f"[Trash Info]\nPath={scene_dir}\nDeletionDate=2026-12-14T20:05:00\n",
+            encoding="utf-8",
+        )
+
+        restored = self.backend.restore_from_trash("restore-scene")
+        self.assertTrue(scene_dir.is_dir())
+        self.assertEqual(restored.path, scene_dir.resolve())
+        self.assertEqual(restored.media_type.value, "scene")
+        self.assertEqual(self.backend.list_trash(), [])
+
     def test_optimize_video_queues_task_and_preserves_original(self):
         queued = {"task_id": "task-123", "state": "queued"}
         self.client.media_optimize.return_value = queued

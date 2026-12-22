@@ -56,6 +56,7 @@ class DownloadOutcome:
     source: str
     creator: str | None = None
     like_count: int | None = None
+    converted: bool = False
 
 
 def _command_text(command, timeout=4):
@@ -213,7 +214,7 @@ def youtube_download_command(uri, output_template, height, *, firefox=False,
         "--retries", "10", "--fragment-retries", "10",
         "--newline",
         "--progress-template",
-        "download:__MPVPAPER_PROGRESS__%(progress.downloaded_bytes)s\t%(progress.total_bytes_estimate)s",
+        "download:__MPVPAPER_PROGRESS__%(progress.downloaded_bytes)s\t%(progress.total_bytes)s\t%(progress.total_bytes_estimate)s\t%(progress.speed)s\t%(progress.eta)s",
         "--file-access-retries", "5",
         "--retry-sleep", "http:exp=1:20",
         "--retry-sleep", "fragment:exp=1:20",
@@ -384,8 +385,105 @@ def adapt_image_to_height(path, target_height, runner=subprocess.run):
     return destination if result.returncode == 0 and destination.is_file() else path
 
 
+def _parse_optional_int(raw):
+    try:
+        value = int(float(str(raw).strip()))
+    except (TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
+
+
+def _parse_optional_float(raw):
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
+
+
+def parse_ytdlp_progress(raw):
+    """Parse enriched __MPVPAPER_PROGRESS__ payload without inventing metrics."""
+    parts = raw.split("\t")
+    downloaded = _parse_optional_int(parts[0]) if len(parts) > 0 else None
+    if downloaded is None:
+        return None
+    if len(parts) == 2:
+        # Backward compatibility with legacy 2-field progress lines.
+        total = _parse_optional_int(parts[1]) or 0
+        return {"downloaded": downloaded, "total": total, "speed": None, "eta": None}
+    total_exact = _parse_optional_int(parts[1]) if len(parts) > 1 else None
+    total_estimate = _parse_optional_int(parts[2]) if len(parts) > 2 else None
+    total = total_exact or total_estimate or 0
+    speed = _parse_optional_float(parts[3]) if len(parts) > 3 else None
+    eta = _parse_optional_float(parts[4]) if len(parts) > 4 else None
+    return {"downloaded": downloaded, "total": total, "speed": speed, "eta": eta}
+
+
+def media_duration(path, runner=subprocess.run):
+    """Return media duration in seconds via ffprobe, or 0.0 if unknown."""
+    try:
+        result = runner(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+        if result.returncode != 0:
+            return 0.0
+        value = float((result.stdout or "").strip())
+        return value if value > 0 else 0.0
+    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+        return 0.0
+
+
+def parse_ffmpeg_progress_line(line, state, duration_seconds=0.0):
+    """Update FFmpeg -progress state dict and return progress snapshot if complete."""
+    if "=" not in line:
+        return None
+    key, _, raw_value = line.strip().partition("=")
+    if not key:
+        return None
+    state[key] = raw_value.strip()
+    if key != "progress":
+        return None
+    out_seconds = None
+    if state.get("out_time_us", "").lstrip("-").isdigit():
+        out_seconds = max(0.0, int(state["out_time_us"]) / 1_000_000.0)
+    elif state.get("out_time_ms", "").lstrip("-").isdigit():
+        out_seconds = max(0.0, int(state["out_time_ms"]) / 1_000_000.0)
+    elif state.get("out_time"):
+        match = re.fullmatch(r"(\d+):(\d+):(\d+(?:\.\d+)?)", state["out_time"])
+        if match:
+            hours, minutes, seconds = match.groups()
+            out_seconds = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    speed_factor = None
+    speed_match = re.match(r"([0-9]+(?:\.[0-9]+)?)x", state.get("speed", ""))
+    if speed_match:
+        speed_factor = float(speed_match.group(1))
+    done = state.get("progress") == "end"
+    fraction = None
+    eta = None
+    if done:
+        fraction = 1.0
+        eta = 0.0
+    elif out_seconds is not None and duration_seconds > 0:
+        fraction = min(0.99, max(0.0, out_seconds / duration_seconds))
+        if speed_factor and speed_factor > 0:
+            eta = max(0.0, (duration_seconds - out_seconds) / speed_factor)
+    snapshot = {
+        "fraction": fraction,
+        "out_seconds": out_seconds,
+        "duration_seconds": duration_seconds if duration_seconds > 0 else None,
+        "speed_factor": speed_factor,
+        "eta": eta,
+        "done": done,
+    }
+    state.clear()
+    return snapshot
+
+
 def adapt_video_to_height(path, target_height, runner=subprocess.run,
-                         *, cancel_event=None, cancel_callback=None):
+                         *, cancel_event=None, cancel_callback=None,
+                         progress_callback=None, phase_callback=None):
     """Transcode an over-height download atomically, preserving it on failure."""
     path = Path(path)
     if path.suffix.casefold() not in VIDEO_EXTENSIONS or target_height <= 0:
@@ -397,6 +495,9 @@ def adapt_video_to_height(path, target_height, runner=subprocess.run,
     output = path if path.suffix.casefold() == ".mp4" else path.with_suffix(".mp4")
     temporary = None
     try:
+        if phase_callback is not None:
+            phase_callback(f"Conversion FFmpeg en {target_height}p…")
+        duration = media_duration(path, runner=runner) if progress_callback is not None else 0.0
         with tempfile.NamedTemporaryFile(
             dir=path.parent, prefix=f".{path.stem}-{target_height}p-",
             suffix=".mp4", delete=False,
@@ -406,14 +507,25 @@ def adapt_video_to_height(path, target_height, runner=subprocess.run,
             "ffmpeg", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0",
             "-map", "0:a:0?", "-vf", f"scale=-2:{target_height}",
             "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-crf", "20",
-            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(temporary),
+            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
         ]
+        use_popen = (
+            cancel_event is not None
+            or cancel_callback is not None
+            or progress_callback is not None
+        )
+        if progress_callback is not None:
+            command.extend(["-progress", "pipe:1", "-nostats"])
+        command.append(str(temporary))
         cancelled = False
-        if cancel_event is not None or cancel_callback is not None:
+        if use_popen:
             if cancel_event is not None and cancel_event.is_set():
                 return path
+            stdout_pipe = subprocess.PIPE if progress_callback is not None else subprocess.DEVNULL
             process = subprocess.Popen(
-                command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                command, stdout=stdout_pipe, stderr=subprocess.DEVNULL,
+                text=(progress_callback is not None),
+                bufsize=1 if progress_callback is not None else -1,
                 start_new_session=True,
             )
 
@@ -433,6 +545,21 @@ def adapt_video_to_height(path, target_height, runner=subprocess.run,
 
             if cancel_callback is not None:
                 cancel_callback(terminate)
+            reader = None
+            if progress_callback is not None and process.stdout is not None:
+                import threading
+
+                def read_ffmpeg():
+                    state = {}
+                    for raw_line in process.stdout:
+                        snapshot = parse_ffmpeg_progress_line(raw_line, state, duration)
+                        if snapshot is not None:
+                            progress_callback(snapshot)
+
+                reader = threading.Thread(
+                    target=read_ffmpeg, name="mpvpaper-ffmpeg-progress", daemon=True
+                )
+                reader.start()
             started = time.monotonic()
             while process.poll() is None:
                 if cancel_event is not None and cancel_event.is_set():
@@ -444,6 +571,10 @@ def adapt_video_to_height(path, target_height, runner=subprocess.run,
                     break
                 time.sleep(0.1)
             return_code = process.wait()
+            if reader is not None:
+                reader.join(timeout=2)
+                if process.stdout:
+                    process.stdout.close()
             cancelled = cancelled or bool(cancel_event and cancel_event.is_set())
         else:
             result = runner(command, capture_output=True, text=True, timeout=1800, check=False)

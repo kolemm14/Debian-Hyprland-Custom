@@ -7,6 +7,7 @@ import json
 import sys
 import threading
 import time
+import unicodedata
 from copy import deepcopy
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -95,54 +96,254 @@ PAGES = (
     ("hud-editor", "Desktop HUD Editor", "view-fullscreen-symbolic"),
 )
 
-STYLE = """
-window.engine-window { background: #101116; color: #f5f6f8; }
+THEME_MODES = ("auto", "light", "dark")
+
+THEME_PALETTES = {
+    "dark": {
+        "window_bg": "#101116",
+        "sidebar_bg": "#14161c",
+        "header_bg": "#17191f",
+        "view_bg": "#101116",
+        "surface_bg": "#1b1e25",
+        "surface_hover": "#242832",
+        "section_bg": "#1d2027",
+        "input_bg": "#252831",
+        "input_border": "#3a3f4d",
+        "border": "#30343e",
+        "sidebar_border": "#2b2f39",
+        "well_bg": "#090a0d",
+        "fg": "#f5f6f8",
+        "fg_dim": "#aeb3bf",
+        "accent": "#ff5277",
+        "accent_hover": "#ff6f8e",
+        "accent_fg": "#19080d",
+        "accent_soft": "#34232b",
+        "accent_soft_fg": "#ff7896",
+        "accent_icon": "#ff5b80",
+        "row_hover": "#20232b",
+        "badge_bg": "#20232b",
+        "success_bg": "#35c98a",
+        "success_fg": "#071c13",
+        "like_fg": "#240811",
+        "trough_bg": "#252831",
+        "popover_bg": "#1d2027",
+        "popover_fg": "#f5f6f8",
+        "dialog_bg": "#1b1e25",
+        "dialog_fg": "#f5f6f8",
+    },
+    "light": {
+        "window_bg": "#f6f6f9",
+        "sidebar_bg": "#ededf3",
+        "header_bg": "#ffffff",
+        "view_bg": "#f6f6f9",
+        "surface_bg": "#ffffff",
+        "surface_hover": "#f0f1f7",
+        "section_bg": "#f0f1f6",
+        "input_bg": "#ffffff",
+        "input_border": "#c5c9d4",
+        "border": "#d4d7e0",
+        "sidebar_border": "#d4d7e0",
+        "well_bg": "#e9ebf2",
+        "fg": "#181a22",
+        "fg_dim": "#4f5565",
+        "accent": "#c81e4b",
+        "accent_hover": "#a8173e",
+        "accent_fg": "#ffffff",
+        "accent_soft": "#fde7ed",
+        "accent_soft_fg": "#9f1239",
+        "accent_icon": "#c81e4b",
+        "row_hover": "#e3e5ee",
+        "badge_bg": "#e4e6ef",
+        "success_bg": "#15803d",
+        "success_fg": "#ffffff",
+        "like_fg": "#ffffff",
+        "trough_bg": "#e2e5ed",
+        "popover_bg": "#ffffff",
+        "popover_fg": "#181a22",
+        "dialog_bg": "#ffffff",
+        "dialog_fg": "#181a22",
+    },
+}
+
+
+def _hex_to_rgb(color: str) -> tuple[int, int, int] | None:
+    if not isinstance(color, str):
+        return None
+    raw = color.strip()
+    if len(raw) == 7 and raw.startswith("#"):
+        try:
+            return int(raw[1:3], 16), int(raw[3:5], 16), int(raw[5:7], 16)
+        except ValueError:
+            return None
+    return None
+
+
+def _relative_luminance(color: str) -> float:
+    rgb = _hex_to_rgb(color)
+    if rgb is None:
+        return 0.0
+    channels = []
+    for channel in rgb:
+        srgb = channel / 255.0
+        channels.append(srgb / 12.92 if srgb <= 0.03928 else ((srgb + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def contrast_ratio(fg: str, bg: str) -> float:
+    """Return WCAG 2.1 contrast ratio between two #RRGGBB colors."""
+    l1 = _relative_luminance(fg)
+    l2 = _relative_luminance(bg)
+    lighter, darker = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def resolve_color_scheme(preference: str, system_dark: bool) -> str:
+    """Resolve 'auto'/'light'/'dark' preference to 'light' or 'dark'."""
+    if preference == "light":
+        return "light"
+    if preference == "dark":
+        return "dark"
+    return "dark" if system_dark else "light"
+
+
+def safe_accent_for_mode(accent: str | None, mode: str) -> str:
+    """Return a validated accent color keeping legible contrast in the active mode."""
+    palette = THEME_PALETTES["light" if mode == "light" else "dark"]
+    if _hex_to_rgb(accent or "") is None:
+        return palette["accent"]
+    candidate = accent.strip().lower()
+    if contrast_ratio(candidate, palette["surface_bg"]) >= 3.0:
+        return candidate
+    return palette["accent"]
+
+
+def build_theme_css(mode: str = "dark", *, accent: str | None = None) -> str:
+    """Generate the single cohesive GTK4/Libadwaita stylesheet for one theme mode."""
+    resolved_mode = "light" if mode == "light" else "dark"
+    p = THEME_PALETTES[resolved_mode]
+    active_accent = safe_accent_for_mode(accent, resolved_mode)
+    accent_fg = "#ffffff" if contrast_ratio("#ffffff", active_accent) >= contrast_ratio("#19080d", active_accent) else "#19080d"
+    return f"""
+@define-color window_bg_color {p["window_bg"]};
+@define-color window_fg_color {p["fg"]};
+@define-color view_bg_color {p["view_bg"]};
+@define-color view_fg_color {p["fg"]};
+@define-color headerbar_bg_color {p["header_bg"]};
+@define-color headerbar_fg_color {p["fg"]};
+@define-color headerbar_backdrop_color {p["sidebar_bg"]};
+@define-color card_bg_color {p["surface_bg"]};
+@define-color card_fg_color {p["fg"]};
+@define-color popover_bg_color {p["popover_bg"]};
+@define-color popover_fg_color {p["popover_fg"]};
+@define-color dialog_bg_color {p["dialog_bg"]};
+@define-color dialog_fg_color {p["dialog_fg"]};
+@define-color accent_bg_color {active_accent};
+@define-color accent_fg_color {accent_fg};
+@define-color accent_color {active_accent};
+
+window.engine-window {{ background-color: {p["window_bg"]}; color: {p["fg"]}; }}
 window.engine-window navigation-split-view,
-window.engine-window .sidebar-pane { background: #14161c; }
-window.engine-window headerbar { background: #17191f; color: #f5f6f8; box-shadow: none; }
-window.engine-window label { color: #f5f6f8; }
-window.engine-window .dim-label { color: #aeb3bf; }
+window.engine-window .sidebar-pane {{ background-color: {p["sidebar_bg"]}; color: {p["fg"]}; }}
+window.engine-window headerbar {{ background-color: {p["header_bg"]}; color: {p["fg"]}; box-shadow: none; border-bottom: 1px solid {p["sidebar_border"]}; }}
+window.engine-window .dim-label {{ color: {p["fg_dim"]}; opacity: 1; }}
 window.engine-window entry,
 window.engine-window searchentry,
-window.engine-window dropdown { background: #252831; color: #f5f6f8; }
-.app-sidebar { background: #14161c; border-right: 1px solid #2b2f39; padding: 12px 8px; }
-.navigation-sidebar { background: transparent; }
-.navigation-sidebar row { margin: 3px 2px; padding: 2px; border-radius: 8px; }
-.navigation-sidebar row:hover { background: #20232b; }
-.navigation-sidebar row:selected { background: #34232b; }
-.navigation-sidebar row:selected image { color: #ff5b80; }
-.page-title { font-weight: 800; }
-.library-count { padding: 5px 10px; border-radius: 99px; background: #20232b; }
-.wallpaper-grid { background: transparent; }
-.wallpaper-card-child { padding: 0; border-radius: 9px; }
-.wallpaper-card {
-  padding: 8px; border-radius: 9px; background: #1b1e25;
-  border: 1px solid #30343e;
-}
-.wallpaper-card:hover { background: #242832; border-color: #e23864; }
-.recommendation-card { padding: 9px; border-radius: 9px; background: #1b1e25;
-  border: 1px solid #30343e; }
-.recommendation-card:hover { border-color: #ff5277; }
-.discover-toolbar { padding: 8px; border-radius: 9px; background: #1b1e25; }
-.source-picker { padding: 5px; border-radius: 9px; background: #17191f; }
-.ai-badge { padding: 5px 9px; border-radius: 99px; background: #3b202a; color: #ff7896; }
-.wallpaper-thumbnail { background: #090a0d; border-radius: 6px; }
-.card-details { font-size: 0.88em; }
-.inspector-pane { background: #17191f; border-left: 1px solid #30343e; }
-.inspector-preview { background: #090a0d; border-radius: 8px; border: 1px solid #30343e; }
-.inspector-section { padding: 10px; border-radius: 8px; background: #1d2027; }
-button.suggested-action { background: #ff5277; color: #19080d; font-weight: 700; }
-button.suggested-action:hover { background: #ff6f8e; }
-button { border-radius: 7px; transition: background-color 180ms ease, color 180ms ease; }
-button.success-download { background: #35c98a; color: #071c13; font-weight: 800; }
-button.success-like { background: #ff5277; color: #240811; font-weight: 800; }
-scale highlight { background: #ff5277; }
-.engine-scroll > scrollbar.vertical slider { min-width: 10px; min-height: 36px; }
-.download-progress { min-height: 20px; }
-.download-progress trough { min-height: 12px; border-radius: 8px; }
-.download-progress progress { min-height: 12px; border-radius: 8px; background: #ff5277; }
-switch:checked { background: #ff5277; }
+window.engine-window dropdown > button {{
+  background-color: {p["input_bg"]};
+  color: {p["fg"]};
+  border: 1px solid {p["input_border"]};
+}}
+window.engine-window entry:disabled,
+window.engine-window searchentry:disabled,
+window.engine-window dropdown > button:disabled {{ opacity: 0.55; }}
+.app-sidebar {{ background-color: {p["sidebar_bg"]}; border-right: 1px solid {p["sidebar_border"]}; padding: 12px 8px; }}
+.navigation-sidebar {{ background-color: transparent; color: {p["fg"]}; }}
+.navigation-sidebar row {{ margin: 3px 2px; padding: 2px; border-radius: 8px; color: {p["fg"]}; }}
+.navigation-sidebar row:hover {{ background-color: {p["row_hover"]}; }}
+.navigation-sidebar row:selected {{ background-color: {p["accent_soft"]}; color: {p["fg"]}; }}
+.navigation-sidebar row:selected image {{ color: {p["accent_icon"]}; }}
+.page-title {{ font-weight: 800; color: {p["fg"]}; }}
+.library-count {{ padding: 5px 10px; border-radius: 99px; background-color: {p["badge_bg"]}; color: {p["fg"]}; }}
+.wallpaper-grid {{ background-color: transparent; }}
+.wallpaper-card-child {{ padding: 0; border-radius: 9px; }}
+.wallpaper-card {{
+  padding: 8px; border-radius: 9px; background-color: {p["surface_bg"]};
+  color: {p["fg"]}; border: 1px solid {p["border"]};
+}}
+.wallpaper-card:hover {{ background-color: {p["surface_hover"]}; border-color: {active_accent}; }}
+.recommendation-card {{
+  padding: 9px; border-radius: 9px; background-color: {p["surface_bg"]};
+  color: {p["fg"]}; border: 1px solid {p["border"]};
+}}
+.recommendation-card:hover {{ border-color: {active_accent}; }}
+.discover-toolbar {{ padding: 8px; border-radius: 9px; background-color: {p["surface_bg"]}; border: 1px solid {p["border"]}; }}
+.source-picker {{ padding: 5px; border-radius: 9px; background-color: {p["header_bg"]}; border: 1px solid {p["border"]}; }}
+.ai-badge {{ padding: 5px 9px; border-radius: 99px; background-color: {p["accent_soft"]}; color: {p["accent_soft_fg"]}; font-weight: 600; }}
+.wallpaper-thumbnail {{ background-color: {p["well_bg"]}; border-radius: 6px; }}
+.card-details {{ font-size: 0.88em; color: {p["fg_dim"]}; }}
+.inspector-pane {{ background-color: {p["header_bg"]}; color: {p["fg"]}; border-left: 1px solid {p["border"]}; }}
+.inspector-preview {{ background-color: {p["well_bg"]}; border-radius: 8px; border: 1px solid {p["border"]}; }}
+.inspector-section {{ padding: 10px; border-radius: 8px; background-color: {p["section_bg"]}; border: 1px solid {p["border"]}; }}
+button.suggested-action {{ background-color: {active_accent}; color: {accent_fg}; font-weight: 700; }}
+button.suggested-action:hover {{ background-color: {p["accent_hover"]}; }}
+button.suggested-action:disabled {{ opacity: 0.5; }}
+button {{ border-radius: 7px; transition: background-color 180ms ease, color 180ms ease; }}
+button.success-download {{ background-color: {p["success_bg"]}; color: {p["success_fg"]}; font-weight: 800; }}
+button.success-like {{ background-color: {active_accent}; color: {accent_fg}; font-weight: 800; }}
+scale highlight {{ background-color: {active_accent}; }}
+.engine-scroll > scrollbar.vertical slider {{ min-width: 10px; min-height: 36px; }}
+.download-progress {{ min-height: 20px; }}
+.download-progress trough {{ min-height: 12px; border-radius: 8px; background-color: {p["trough_bg"]}; }}
+.download-progress progress {{ min-height: 12px; border-radius: 8px; background-color: {active_accent}; }}
+.download-progress text {{ color: {p["fg"]}; }}
+switch:checked {{ background-color: {active_accent}; }}
 """
+
+
+STYLE = build_theme_css("dark")
+
+
+LIBRARY_SORT_MODES = ("recent", "name", "size")
+
+
+def _sort_text_key(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value or "")
+    stripped = "".join(ch for ch in normalized if not unicodedata.combining(ch))
+    return stripped.casefold()
+
+
+def sort_wallpapers(items, mode: str = "recent"):
+    """Sort wallpapers stably by recent date, alphabetical A-Z, or file size."""
+    result = list(items)
+    if mode == "name":
+        return sorted(
+            result,
+            key=lambda item: (
+                _sort_text_key(getattr(item, "title", "")),
+                str(getattr(item, "path", "")).casefold(),
+            ),
+        )
+    if mode == "size":
+        def size_key(item):
+            raw_size = getattr(item, "file_size", None)
+            if isinstance(raw_size, (int, float)) and raw_size > 0:
+                return (0, -float(raw_size), _sort_text_key(getattr(item, "title", "")))
+            return (1, 0.0, _sort_text_key(getattr(item, "title", "")))
+        return sorted(result, key=size_key)
+    # Default: "recent" — newest date_added first, fallback to file mtime_ns.
+    def recent_key(item):
+        date_added = getattr(item, "date_added", None)
+        ts = None
+        if date_added is not None and hasattr(date_added, "timestamp"):
+            try:
+                ts = float(date_added.timestamp())
+            except (OSError, OverflowError, ValueError):
+                ts = None
+        if ts is None:
+            mtime = getattr(item, "mtime_ns", None)
+            ts = float(mtime) / 1e9 if isinstance(mtime, (int, float)) and mtime > 0 else 0.0
+        return (-ts, _sort_text_key(getattr(item, "title", "")))
+    return sorted(result, key=recent_key)
 
 
 class AsyncTasks:
@@ -317,6 +518,23 @@ class EngineWindow(Adw.ApplicationWindow):
         self._download_is_determinate = False
         self._download_progress_source = 0
         self._download_progress_last = (0, time.monotonic())
+        self._download_title = ""
+        self._download_quality_label = ""
+        self._download_token = 0
+        self._download_notified_token = None
+        self._download_converted = False
+        self._last_download_folder: Path | None = None
+        self._active_optimize_task_id: str | None = None
+        self._optimize_poll_source = 0
+        self._optimize_target_title = ""
+        self._current_library_items: list[Wallpaper] = []
+        self._current_library_page = "library"
+        self.library_sort_mode = self.backend.config.ui.get("library_sort", "recent")
+        if self.library_sort_mode not in LIBRARY_SORT_MODES:
+            self.library_sort_mode = "recent"
+        self.theme_preference = self.backend.config.ui.get("theme_mode", "auto")
+        if self.theme_preference not in THEME_MODES:
+            self.theme_preference = "auto"
         self.youtube_provider = YouTubeProvider()
         self.youtube_info = None
         self._youtube_lookup_generation = 0
@@ -341,6 +559,8 @@ class EngineWindow(Adw.ApplicationWindow):
         self._dependency_prompt_shown = False
         self.connect("close-request", self._close)
         self._build()
+        self._install_style_manager_listener()
+        self._apply_theme_preference(self.theme_preference)
         self._apply_dynamic_theme_css()
         self.reload(scan=True)
         self.refresh_outputs()
@@ -403,38 +623,29 @@ class EngineWindow(Adw.ApplicationWindow):
         self.pages.add_named(self._hud_editor_page(), "hud-editor")
 
         content_toolbar = Adw.ToolbarView()
-        header = Adw.HeaderBar()
-        header.set_show_end_title_buttons(True)
-        self.sidebar_toggle = Gtk.ToggleButton(
-            icon_name="sidebar-show-left-symbolic",
-            active=True,
-            tooltip_text=tr("Afficher ou masquer la navigation"),
-        )
-        header.pack_start(self.sidebar_toggle)
+
         self.search = Gtk.SearchEntry(placeholder_text=tr("Rechercher"), hexpand=True)
-        self.search.set_size_request(180, -1)
+        self.search.set_size_request(140, -1)
         self.search.connect("search-changed", lambda _entry: self.reload(scan=False))
         self.media_filter = Gtk.DropDown.new_from_strings(
             [tr("Tous les médias"), tr("Live · vidéos"), tr("Images"), tr("Scènes"), tr("Projets Web")]
         )
         self.media_filter.set_tooltip_text(tr("Filtrer les types de fonds et projets"))
         self.media_filter.connect("notify::selected", lambda *_args: self.reload(scan=False))
-        self.inspector_toggle = Gtk.ToggleButton(
-            icon_name="sidebar-show-right-symbolic",
-            active=True,
-            tooltip_text=tr("Afficher ou masquer l’inspecteur"),
+
+        self.sort_dropdown = Gtk.DropDown.new_from_strings(
+            [tr("Trier : Récent"), tr("Trier : A–Z"), tr("Trier : Taille")]
         )
-        header.pack_end(self.inspector_toggle)
-        refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=tr("Actualiser"))
-        refresh.connect("clicked", lambda _button: self.reload(scan=True))
-        header.pack_end(refresh)
-        content_toolbar.add_top_bar(header)
+        self.sort_dropdown.set_tooltip_text(tr("Trier les fonds d’écran de la bibliothèque"))
+        self.sort_dropdown.set_selected(LIBRARY_SORT_MODES.index(self.library_sort_mode))
+        self.sort_dropdown.connect("notify::selected", self._sort_mode_changed)
 
         self.page_filter_bar = Gtk.Box(
             spacing=8, margin_start=12, margin_end=12, margin_top=6, margin_bottom=2,
         )
         self.page_filter_bar.append(self.search)
         self.page_filter_bar.append(self.media_filter)
+        self.page_filter_bar.append(self.sort_dropdown)
         content_toolbar.add_top_bar(self.page_filter_bar)
 
         status_strip = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=4, margin_bottom=4)
@@ -456,22 +667,48 @@ class EngineWindow(Adw.ApplicationWindow):
         overlay.set_content(content_toolbar)
         overlay.set_sidebar(self._inspector())
         overlay.set_sidebar_position(Gtk.PackType.END)
-        overlay.set_min_sidebar_width(280)
-        overlay.set_max_sidebar_width(390)
+        overlay.set_min_sidebar_width(260)
+        overlay.set_max_sidebar_width(380)
         overlay.set_show_sidebar(True)
         self.inspector_split = overlay
-        self.inspector_toggle.bind_property(
-            "active", overlay, "show-sidebar",
-            GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE,
-        )
 
         sidebar_page = Adw.NavigationPage(title=tr("Navigation"), child=self._sidebar())
         content_page = Adw.NavigationPage(title=tr("Bibliothèque"), child=overlay)
         split = Adw.NavigationSplitView(sidebar=sidebar_page, content=content_page)
-        split.set_min_sidebar_width(185)
+        split.set_min_sidebar_width(180)
         split.set_max_sidebar_width(240)
         split.set_show_content(True)
         self.navigation_split = split
+
+        # Single full-width native HeaderBar so standard window control buttons
+        # (minimize, maximize/restore, close) always sit in the top-right corner.
+        window_toolbar = Adw.ToolbarView()
+        header = Adw.HeaderBar()
+        header.set_show_start_title_buttons(False)
+        header.set_show_end_title_buttons(True)
+        header.set_title_widget(Adw.WindowTitle.new(tr("MPVpaper Engine"), ""))
+        self.sidebar_toggle = Gtk.ToggleButton(
+            icon_name="sidebar-show-left-symbolic",
+            active=True,
+            tooltip_text=tr("Afficher ou masquer la navigation"),
+        )
+        header.pack_start(self.sidebar_toggle)
+        self.inspector_toggle = Gtk.ToggleButton(
+            icon_name="sidebar-show-right-symbolic",
+            active=True,
+            tooltip_text=tr("Afficher ou masquer l’inspecteur"),
+        )
+        header.pack_end(self.inspector_toggle)
+        refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=tr("Actualiser"))
+        refresh.connect("clicked", lambda _button: self.reload(scan=True))
+        header.pack_end(refresh)
+        window_toolbar.add_top_bar(header)
+        window_toolbar.set_content(split)
+
+        self.inspector_toggle.bind_property(
+            "active", overlay, "show-sidebar",
+            GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE,
+        )
         self.sidebar_toggle.connect(
             "toggled",
             lambda btn: split.set_collapsed(not btn.get_active()),
@@ -485,7 +722,7 @@ class EngineWindow(Adw.ApplicationWindow):
         bp_nav.add_setter(split, "collapsed", True)
         self.add_breakpoint(bp_nav)
 
-        self.set_content(split)
+        self.set_content(window_toolbar)
 
     def _sidebar(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -677,6 +914,11 @@ class EngineWindow(Adw.ApplicationWindow):
             xalign=0, wrap=True, css_classes=["dim-label"],
         )
         page.append(self.youtube_status)
+        self.youtube_open_folder_button = Gtk.Button(
+            label=tr("Ouvrir le dossier"), halign=Gtk.Align.START, visible=False,
+        )
+        self.youtube_open_folder_button.connect("clicked", self._open_last_download_folder)
+        page.append(self.youtube_open_folder_button)
         return scrolled_window(child=page, vexpand=True,
                                hscrollbar_policy=Gtk.PolicyType.NEVER)
 
@@ -828,18 +1070,21 @@ class EngineWindow(Adw.ApplicationWindow):
             info = None
         _label, height, codecs = DOWNLOAD_PROFILES[self.youtube_quality.get_selected()]
         provider = info.provider if info is not None else urlsplit(uri).hostname.removeprefix("www.")
+        display_title = (
+            info.title if info is not None else Path(urlsplit(uri).path).stem
+        ) or provider
+        quality_label = "Auto" if height == 0 else f"{height}p"
         self.download_in_progress = True
-        self._begin_download_progress()
+        self._begin_download_progress(title=display_title, quality_label=quality_label)
         self._youtube_update_actions()
         self.youtube_status.set_text(
-            tr("Téléchargement avec yt-dlp…")
+            tr(f"Préparation du téléchargement · {display_title} ({quality_label})…")
         )
 
         def operation():
             outcome = self.backend.download_discovery_page(
                 uri,
-                (info.title if info is not None else Path(urlsplit(uri).path).stem)
-                or provider,
+                display_title,
                 height, preferred_codecs=codecs,
                 source=provider,
                 source_url=uri,
@@ -848,6 +1093,12 @@ class EngineWindow(Adw.ApplicationWindow):
                 cancel_event=self._download_cancel_event,
                 progress_callback=lambda downloaded, total: GLib.idle_add(
                     self._set_download_bytes, downloaded, total
+                ),
+                detail_callback=lambda detail: GLib.idle_add(
+                    self._set_download_detail, detail
+                ),
+                conversion_callback=lambda snapshot: GLib.idle_add(
+                    self._set_conversion_progress, snapshot
                 ),
                 phase_callback=lambda phase: GLib.idle_add(
                     self._set_download_phase, phase
@@ -869,23 +1120,40 @@ class EngineWindow(Adw.ApplicationWindow):
         self.download_in_progress = False
         self._end_download_progress()
         outcome, item = result
-        if outcome.path is None:
+        if outcome.path is None or not Path(outcome.path).is_file():
             if outcome.source == "cancelled":
                 self.youtube_status.set_text(
                     tr("Téléchargement annulé. Relancez-le pour reprendre si la source "
                     "autorise la reprise HTTP.")
                 )
             else:
+                reason = outcome.message if outcome.path is None else "fichier final introuvable"
                 self.youtube_status.set_text(
-                    tr(f"Téléchargement impossible : {outcome.message}")
+                    tr(f"Téléchargement impossible : {reason}")
+                )
+                self._send_download_notification(
+                    tr("Échec du téléchargement"),
+                    tr(f"{self._download_title or 'Vidéo'} : {reason}"),
                 )
         elif item is None:
             self.youtube_status.set_text(
                 tr("Fichier reçu, mais il n’a pas pu être retrouvé dans la bibliothèque.")
             )
         else:
+            converted = bool(getattr(outcome, "converted", False) or self._download_converted)
+            self._last_download_folder = Path(item.path).parent
+            if hasattr(self, "youtube_open_folder_button"):
+                self.youtube_open_folder_button.set_visible(True)
+            heading = (
+                tr("Téléchargement et conversion terminés")
+                if converted else tr("Téléchargement terminé")
+            )
             self.youtube_status.set_text(
-                tr(f"Importé : {item.path.name} · {outcome.message}")
+                f"{heading} · {item.path.name}\n{item.path.parent}"
+            )
+            self._send_download_notification(
+                heading,
+                f"{item.path.name}\n{item.path.parent}",
             )
             self.select(item)
         self._youtube_update_actions()
@@ -895,6 +1163,10 @@ class EngineWindow(Adw.ApplicationWindow):
         self.download_in_progress = False
         self._end_download_progress()
         self.youtube_status.set_text(tr(f"Téléchargement impossible : {error}"))
+        self._send_download_notification(
+            tr("Échec du téléchargement"),
+            tr(f"{self._download_title or 'Vidéo'} : {error}"),
+        )
         self._youtube_update_actions()
         return False
 
@@ -915,8 +1187,12 @@ class EngineWindow(Adw.ApplicationWindow):
             try:
                 WebKit = _load_webkit()
             except (ImportError, ValueError) as error:
+                webkit_diag = dependency_advisor.inspect_webkit_availability()
+                family = dependency_advisor.read_os_release().get("family", "")
+                pkg, _ = dependency_advisor._resolve_package(family, "webkit")
+                detail = webkit_diag.get("detail") or str(error)
                 self._browser_placeholder_status.set_text(
-                    tr(f"Navigateur indisponible (WebKitGTK 6.0) : {error}")
+                    tr(f"Navigateur indisponible (WebKitGTK 6.0) : {detail} (paquet : {pkg}) — {error}")
                 )
                 return
         self.discover_stack.remove(self._browser_placeholder)
@@ -1550,6 +1826,12 @@ class EngineWindow(Adw.ApplicationWindow):
             progress_callback=lambda downloaded, total: GLib.idle_add(
                 self._set_download_bytes, downloaded, total
             ),
+            detail_callback=lambda detail: GLib.idle_add(
+                self._set_download_detail, detail
+            ),
+            conversion_callback=lambda snapshot: GLib.idle_add(
+                self._set_conversion_progress, snapshot
+            ),
             phase_callback=lambda phase: GLib.idle_add(
                 self._set_download_phase, phase
             ),
@@ -1584,6 +1866,46 @@ class EngineWindow(Adw.ApplicationWindow):
     def _size_text(size):
         return f"{size / (1024 * 1024):.1f} MiB" if size >= 1024 * 1024 else f"{size / 1024:.0f} KiB"
 
+    @staticmethod
+    def _format_speed(bytes_per_sec):
+        if bytes_per_sec is None or bytes_per_sec <= 0:
+            return None
+        if bytes_per_sec >= 1024 * 1024:
+            return f"{bytes_per_sec / (1024 * 1024):.1f} MiB/s"
+        return f"{bytes_per_sec / 1024:.0f} KiB/s"
+
+    @staticmethod
+    def _format_eta(seconds):
+        if seconds is None or seconds < 0:
+            return None
+        total = int(round(seconds))
+        hours, remainder = divmod(total, 3600)
+        minutes, secs = divmod(remainder, 60)
+        if hours:
+            return f"{hours}h {minutes:02d}m {secs:02d}s"
+        if minutes:
+            return f"{minutes}m {secs:02d}s"
+        return f"{secs}s"
+
+    def _download_label_prefix(self, base):
+        title = getattr(self, "_download_title", "")
+        quality = getattr(self, "_download_quality_label", "")
+        meta = f"{title} ({quality})" if title and quality else (title or quality)
+        return f"{base} · {meta}" if meta else base
+
+    def _ensure_indeterminate_pulse(self):
+        self._download_is_determinate = False
+        if not self._download_progress_source:
+            self._download_progress_source = GLib.timeout_add(
+                100, self._pulse_download_progress
+            )
+
+    def _stop_indeterminate_pulse(self):
+        self._download_is_determinate = True
+        if self._download_progress_source:
+            GLib.source_remove(self._download_progress_source)
+            self._download_progress_source = 0
+
     def _set_download_bytes(self, downloaded, total):
         if not self.download_in_progress:
             return GLib.SOURCE_REMOVE
@@ -1592,69 +1914,162 @@ class EngineWindow(Adw.ApplicationWindow):
         elapsed = max(now - previous_time, 0.001)
         speed = max(0, downloaded - previous_bytes) / elapsed
         self._download_progress_last = (downloaded, now)
+        eta = (total - downloaded) / speed if total > 0 and speed > 0 and downloaded < total else None
+        return self._set_download_detail({
+            "downloaded": downloaded, "total": total, "speed": speed, "eta": eta,
+        })
+
+    def _set_download_detail(self, detail):
+        if not self.download_in_progress or not isinstance(detail, dict):
+            return GLib.SOURCE_REMOVE
+        downloaded = int(detail.get("downloaded") or 0)
+        total = int(detail.get("total") or 0)
+        speed = detail.get("speed")
+        eta = detail.get("eta")
+        speed_text = self._format_speed(speed)
+        eta_text = self._format_eta(eta)
+        parts = []
         if total > 0:
-            self._download_is_determinate = True
-            if self._download_progress_source:
-                GLib.source_remove(self._download_progress_source)
-                self._download_progress_source = 0
+            self._stop_indeterminate_pulse()
             fraction = min(1.0, max(0.0, downloaded / total))
-            text = (
-                f"Téléchargement {round(fraction * 100)} % · "
-                f"{self._size_text(downloaded)} / {self._size_text(total)} · "
-                f"{speed / (1024 * 1024):.1f} MiB/s"
-            )
+            parts.append(self._download_label_prefix(f"Téléchargement {round(fraction * 100)} %"))
+            parts.append(f"{self._size_text(downloaded)} / {self._size_text(total)}")
+            if speed_text:
+                parts.append(speed_text)
+            if eta_text:
+                parts.append(f"ETA {eta_text}")
+            text = " · ".join(parts)
             for progress in self.download_progress_bars:
                 if progress.get_visible():
                     progress.set_fraction(fraction)
                     progress.set_text(text)
         else:
-            text = (
-                f"Téléchargement · {self._size_text(downloaded)} · "
-                f"{speed / (1024 * 1024):.1f} MiB/s"
-            )
+            self._ensure_indeterminate_pulse()
+            parts.append(self._download_label_prefix("Téléchargement"))
+            parts.append(self._size_text(downloaded))
+            if speed_text:
+                parts.append(speed_text)
+            text = " · ".join(parts)
             for progress in self.download_progress_bars:
                 if progress.get_visible():
                     progress.set_text(text)
         return GLib.SOURCE_REMOVE
 
-    def _set_download_phase(self, phase):
-        if not self.download_in_progress:
+    def _set_conversion_progress(self, snapshot):
+        if not self.download_in_progress or not isinstance(snapshot, dict):
             return GLib.SOURCE_REMOVE
-        for progress in self.download_progress_bars:
-            if progress.get_visible():
-                progress.set_text(phase)
+        self._download_converted = True
+        fraction = snapshot.get("fraction")
+        speed_factor = snapshot.get("speed_factor")
+        eta = snapshot.get("eta")
+        quality = getattr(self, "_download_quality_label", "") or "1080p"
+        base = f"Conversion FFmpeg {quality}"
+        parts = []
+        if isinstance(fraction, (int, float)):
+            self._stop_indeterminate_pulse()
+            clamped = min(1.0, max(0.0, float(fraction)))
+            parts.append(self._download_label_prefix(f"{base} {round(clamped * 100)} %"))
+            if isinstance(speed_factor, (int, float)) and speed_factor > 0:
+                parts.append(f"{speed_factor:.1f}×")
+            eta_text = self._format_eta(eta)
+            if eta_text and not snapshot.get("done"):
+                parts.append(f"ETA {eta_text}")
+            text = " · ".join(parts)
+            for progress in self.download_progress_bars:
+                if progress.get_visible():
+                    progress.set_fraction(clamped)
+                    progress.set_text(text)
+        else:
+            self._ensure_indeterminate_pulse()
+            parts.append(self._download_label_prefix(base))
+            if isinstance(speed_factor, (int, float)) and speed_factor > 0:
+                parts.append(f"{speed_factor:.1f}×")
+            text = " · ".join(parts)
+            for progress in self.download_progress_bars:
+                if progress.get_visible():
+                    progress.set_text(text)
         for status in (
             getattr(self, "browser_status", None),
             getattr(self, "suggestion_status", None),
             getattr(self, "youtube_status", None),
         ):
             if status:
-                status.set_text(phase)
-        if phase.startswith("Ajout à la bibliothèque"):
+                status.set_text(text)
+        return GLib.SOURCE_REMOVE
+
+    def _send_download_notification(self, title, body):
+        """Send at most one completion/error notification per download token."""
+        token = getattr(self, "_download_token", 0)
+        if getattr(self, "_download_notified_token", None) == token:
+            return False
+        self._download_notified_token = token
+        app = self.get_application() if hasattr(self, "get_application") else None
+        if app is None:
+            return False
+        try:
+            notification = Gio.Notification.new(title)
+            notification.set_body(body)
+            app.send_notification("mpvpaper-download", notification)
+            return True
+        except Exception:
+            return False
+
+    def _open_last_download_folder(self, _button=None):
+        folder = getattr(self, "_last_download_folder", None)
+        if folder is None or not Path(folder).is_dir():
+            return
+        try:
+            Gio.AppInfo.launch_default_for_uri(Path(folder).resolve().as_uri(), None)
+        except Exception as error:
+            if hasattr(self, "youtube_status"):
+                self.youtube_status.set_text(tr(f"Impossible d’ouvrir le dossier : {error}"))
+
+    def _set_download_phase(self, phase):
+        if not self.download_in_progress:
+            return GLib.SOURCE_REMOVE
+        if "Conversion" in phase:
+            self._download_converted = True
+            self._ensure_indeterminate_pulse()
+        label = self._download_label_prefix(phase)
+        for progress in self.download_progress_bars:
+            if progress.get_visible():
+                progress.set_text(label)
+        for status in (
+            getattr(self, "browser_status", None),
+            getattr(self, "suggestion_status", None),
+            getattr(self, "youtube_status", None),
+        ):
+            if status:
+                status.set_text(label)
+        if phase.startswith(("Ajout à la bibliothèque", "Finalisation")):
             for button in self.download_cancel_buttons:
                 button.set_sensitive(False)
         return GLib.SOURCE_REMOVE
 
-    def _begin_download_progress(self):
+    def _begin_download_progress(self, *, title="", quality_label=""):
         self._download_cancel_event = threading.Event()
         self._download_cancel_callback = None
         self._download_is_determinate = False
         self._download_progress_last = (0, time.monotonic())
+        self._download_token += 1
+        self._download_converted = False
+        self._download_title = title or ""
+        self._download_quality_label = quality_label or ""
+        if hasattr(self, "youtube_open_folder_button"):
+            self.youtube_open_folder_button.set_visible(False)
         if hasattr(self, "download_summary"):
             self.download_summary.set_text(
                 tr(f"Téléchargement en cours → {Path(self.backend.downloader.library_dir).expanduser()}")
             )
+        initial = self._download_label_prefix(tr("Préparation du téléchargement…"))
         for progress in self.download_progress_bars:
-            progress.set_text(tr("Préparation de la source…"))
+            progress.set_text(initial)
             progress.set_fraction(0)
             progress.set_visible(True)
         for button in self.download_cancel_buttons:
             button.set_sensitive(True)
             button.set_visible(True)
-        if not self._download_progress_source:
-            self._download_progress_source = GLib.timeout_add(
-                100, self._pulse_download_progress
-            )
+        self._ensure_indeterminate_pulse()
 
     def _pulse_download_progress(self):
         if not self.download_in_progress:
@@ -2148,6 +2563,13 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def _settings_page(self):
         box = self._empty_page(tr("Réglages"), tr("Cache, téléchargement, thème, automatisation et options avancées."))
+        box.append(Gtk.Label(label=tr("Apparence"), xalign=0, css_classes=["title-2"]))
+        theme_labels = [tr("Automatique (système)"), tr("Clair"), tr("Sombre")]
+        self.theme_dropdown = Gtk.DropDown.new_from_strings(theme_labels)
+        self.theme_dropdown.set_selected({"auto": 0, "light": 1, "dark": 2}.get(self.theme_preference, 0))
+        self.theme_dropdown.connect("notify::selected", self._save_theme_preference)
+        box.append(self._settings_row(tr("Thème de l’interface"), self.theme_dropdown))
+        box.append(Gtk.Separator(margin_top=8, margin_bottom=4))
         box.append(Gtk.Label(label=tr("Langue"), xalign=0, css_classes=["title-2"]))
         language_labels = [tr("Langue du système"), tr("Français"), tr("English")]
         self.language_dropdown = Gtk.DropDown.new_from_strings(language_labels)
@@ -2270,6 +2692,19 @@ class EngineWindow(Adw.ApplicationWindow):
 
         dialog.connect("response", response)
         dialog.present()
+
+    def _delete_failed(self, error):
+        self._failed(error)
+        alert = Adw.MessageDialog(
+            transient_for=self,
+            heading=tr("Impossible de mettre à la corbeille"),
+            body=str(error),
+        )
+        alert.add_response("ok", "OK")
+        alert.set_default_response("ok")
+        alert.set_close_response("ok")
+        alert.present()
+        return False
 
     def _gnome_integration_installed(self, result):
         if result.get("enabled"):
@@ -2834,9 +3269,14 @@ class EngineWindow(Adw.ApplicationWindow):
         box.append(self.runtime_details)
         self.decoding_status = Gtk.Label(label=tr("Décodage : en attente"), xalign=0, wrap=True, css_classes=["dim-label"])
         box.append(self.decoding_status)
+        import_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        import_media = Gtk.Button(label=tr("Ajouter un média…"))
+        import_media.connect("clicked", self._choose_media)
         import_project = Gtk.Button(label=tr("Ajouter un projet local…"))
         import_project.connect("clicked", self._choose_project)
-        box.append(import_project)
+        import_row.append(import_media)
+        import_row.append(import_project)
+        box.append(import_row)
         self.output = Gtk.DropDown.new_from_strings([tr("Tous les écrans (*)")])
         self.output.connect("notify::selected", self._fit_mode_for_output_changed)
         box.append(self._section("Écran", self.output))
@@ -2888,6 +3328,24 @@ class EngineWindow(Adw.ApplicationWindow):
         )
         self.optimize_button.connect("clicked", lambda _button: self._optimize_selected())
         box.append(self.optimize_button)
+        self.optimize_progress_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=False,
+            css_classes=["inspector-section"],
+        )
+        self.optimize_status_label = Gtk.Label(
+            label="", xalign=0, wrap=True, css_classes=["caption"],
+        )
+        self.optimize_progress_bar = Gtk.ProgressBar(
+            show_text=True, hexpand=True, css_classes=["download-progress"],
+        )
+        self.optimize_cancel_button = Gtk.Button(
+            label=tr("Annuler l’optimisation"), halign=Gtk.Align.START,
+        )
+        self.optimize_cancel_button.connect("clicked", self._cancel_optimize_task)
+        self.optimize_progress_box.append(self.optimize_status_label)
+        self.optimize_progress_box.append(self.optimize_progress_bar)
+        self.optimize_progress_box.append(self.optimize_cancel_button)
+        box.append(self.optimize_progress_box)
         self.volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
         self.volume.set_value(0)
         self.volume.connect("change-value", self._scale_changed, "volume")
@@ -2999,21 +3457,46 @@ class EngineWindow(Adw.ApplicationWindow):
             items = self.backend.search(query, kind=kind)
         return page, items
 
+    def _sort_mode_changed(self, dropdown, _pspec=None):
+        selected = dropdown.get_selected()
+        mode = LIBRARY_SORT_MODES[selected] if 0 <= selected < len(LIBRARY_SORT_MODES) else "recent"
+        if mode == self.library_sort_mode:
+            return
+        self.library_sort_mode = mode
+        self.backend.config.ui["library_sort"] = mode
+        try:
+            from .config import save_config
+            save_config(self.backend.config, self.backend.paths)
+        except OSError:
+            pass
+        if self._current_library_items and self._current_library_page == self.pages.get_visible_child_name():
+            flow = {
+                "library": self.library_flow,
+                "favorites": self.favorite_flow,
+                **self.type_flows,
+            }.get(self._current_library_page)
+            if flow is not None:
+                sorted_items = sort_wallpapers(self._current_library_items, mode)
+                self._fill_flow(flow, sorted_items)
+
     def _library_loaded(self, generation, result):
         if generation != self._library_generation:
             return False
         page, items = result
         if page != self.pages.get_visible_child_name():
             return False
+        self._current_library_page = page
+        self._current_library_items = list(items)
+        sorted_items = sort_wallpapers(items, getattr(self, "library_sort_mode", "recent"))
         flow = {
             "library": self.library_flow,
             "favorites": self.favorite_flow,
             **self.type_flows,
         }[page]
-        self._fill_flow(flow, items)
+        self._fill_flow(flow, sorted_items)
         if page == "library":
-            self.library_count.set_text(tr(f"{len(items)} média(s)"))
-        self._busy(f"{len(items)} wallpaper(s)")
+            self.library_count.set_text(tr(f"{len(sorted_items)} média(s)"))
+        self._busy(f"{len(sorted_items)} wallpaper(s)")
         return False
 
     def _library_failed(self, generation, error):
@@ -3053,7 +3536,8 @@ class EngineWindow(Adw.ApplicationWindow):
         self.attribution_details.set_text(_attribution_details(item))
         self.runtime_details.set_text(tr("Diagnostic runtime…"))
         self.tasks.run(lambda: self.backend.runtime_diagnostic(item.id),
-                       lambda result: self._runtime_diagnostic_loaded(item.id, result), self._failed)
+                       lambda result: self._runtime_diagnostic_loaded(item.id, result),
+                       lambda error, item_id=item.id: self._runtime_diagnostic_failed(item_id, error))
         self.favorite.handler_block_by_func(self._favorite_changed)
         self.favorite.set_active(item.favorite)
         self.favorite.set_label("★ Favori" if item.favorite else "☆ Favori")
@@ -3073,18 +3557,97 @@ class EngineWindow(Adw.ApplicationWindow):
                     self._failed,
                 )
 
+    def _import_local_path(self, path):
+        def imported(item):
+            if hasattr(self, "search") and self.search.get_text():
+                self.search.set_text("")
+            if hasattr(self, "media_filter") and self.media_filter.get_selected() != 0:
+                self.media_filter.set_selected(0)
+            if hasattr(self, "navigation"):
+                row = self.navigation.get_first_child()
+                while row is not None:
+                    if getattr(row, "page_name", None) == "library":
+                        self.navigation.select_row(row)
+                        break
+                    row = row.get_next_sibling()
+            if hasattr(self, "pages") and self.pages.get_visible_child_name() != "library":
+                self.pages.set_visible_child_name("library")
+            self.reload(scan=False)
+            self.select(item)
+            self._busy(tr(f"Projet ajouté : {item.title}"))
+            return False
+
+        self._busy(tr("Ajout du projet local…"))
+        self.tasks.run(lambda: self.backend.import_project(path), imported, self._failed)
+
+    def _choose_media(self, _button):
+        chooser = Gtk.FileChooserNative(
+            title=tr("Choisir une image, vidéo ou project.json"),
+            transient_for=self,
+            action=Gtk.FileChooserAction.OPEN,
+            accept_label="Ajouter",
+            cancel_label="Annuler",
+        )
+        media_filter = Gtk.FileFilter()
+        media_filter.set_name(tr("Médias et projets (*.jpg, *.png, *.mp4, project.json)"))
+        for pattern in (
+            "*.jpg", "*.jpeg", "*.png", "*.webp", "*.avif", "*.bmp",
+            "*.mp4", "*.mkv", "*.webm", "*.mov", "*.avi", "*.gif", "*.m4v",
+            "project.json",
+        ):
+            media_filter.add_pattern(pattern)
+        all_filter = Gtk.FileFilter()
+        all_filter.set_name(tr("Tous les fichiers"))
+        all_filter.add_pattern("*")
+        chooser.add_filter(media_filter)
+        chooser.add_filter(all_filter)
+        self._project_chooser = chooser
+
+        def selected(dialog, response):
+            try:
+                if response != Gtk.ResponseType.ACCEPT:
+                    return
+                file = dialog.get_file()
+                path = file.get_path() if file is not None else None
+                if not path:
+                    self._busy(tr("Impossible d’accéder au fichier sélectionné."))
+                    return
+                self._import_local_path(path)
+            finally:
+                self._project_chooser = None
+                dialog.destroy()
+
+        chooser.connect("response", selected)
+        chooser.show()
+
     def _choose_project(self, _button):
         chooser = Gtk.FileChooserNative(title=tr("Dossier du projet Wallpaper Engine"), transient_for=self,
                                        action=Gtk.FileChooserAction.SELECT_FOLDER,
                                        accept_label="Ajouter", cancel_label="Annuler")
+        # Keep a Python reference alive while the native portal dialog is open.
+        self._project_chooser = chooser
+
         def selected(dialog, response):
-            if response == Gtk.ResponseType.ACCEPT:
-                path = dialog.get_file().get_path()
-                self.tasks.run(lambda: self.backend.import_project(path),
-                               lambda item: (self.reload(scan=False), self.select(item)), self._failed)
-            dialog.destroy()
+            try:
+                if response != Gtk.ResponseType.ACCEPT:
+                    return
+                file = dialog.get_file()
+                path = file.get_path() if file is not None else None
+                if not path:
+                    self._busy(tr("Impossible d’accéder au dossier sélectionné."))
+                    return
+                self._import_local_path(path)
+            finally:
+                self._project_chooser = None
+                dialog.destroy()
+
         chooser.connect("response", selected)
         chooser.show()
+
+    def _runtime_diagnostic_failed(self, wallpaper_id, error):
+        if self.selected is not None and self.selected.id == wallpaper_id:
+            self.runtime_details.set_text(tr(f"Diagnostic runtime indisponible : {error}"))
+        return self._failed(error)
 
     def _runtime_diagnostic_loaded(self, wallpaper_id, result):
         if self.selected is None or self.selected.id != wallpaper_id:
@@ -3172,9 +3735,23 @@ class EngineWindow(Adw.ApplicationWindow):
             if choice == "delete":
                 self._dispatch(lambda: self.backend.delete_wallpaper(item.id),
                                "Fond déplacé dans la corbeille", refresh=True,
-                               after=lambda: self._deleted(item.id))
+                               after=lambda: (self._deleted(item.id), self._refresh_trash() if hasattr(self, "trash_list") else None),
+                               on_error=self._delete_failed)
         dialog.connect("response", response)
         dialog.present()
+
+    def _delete_failed(self, error):
+        self._failed(error)
+        alert = Adw.MessageDialog(
+            transient_for=self,
+            heading=tr("Impossible de mettre à la corbeille"),
+            body=str(error),
+        )
+        alert.add_response("ok", "OK")
+        alert.set_default_response("ok")
+        alert.set_close_response("ok")
+        alert.present()
+        return False
 
     def _deleted(self, wallpaper_id):
         if self.selected is not None and self.selected.id == wallpaper_id:
@@ -3191,12 +3768,108 @@ class EngineWindow(Adw.ApplicationWindow):
     def _optimize_selected(self):
         if not self.selected:
             return
+        if self._active_optimize_task_id is not None:
+            self._busy(tr("Une optimisation 1080p H.264 est déjà en cours."))
+            return
         wallpaper_id = self.selected.id
-        self._dispatch(
-            lambda: self.backend.optimize_video(wallpaper_id, resolution="1080p", codec="h264"),
-            tr("Optimisation H.264 demandée au service; l’original reste disponible"),
-            refresh=True,
+        self._optimize_target_title = self.selected.title
+        self.optimize_button.set_sensitive(False)
+        self.optimize_progress_box.set_visible(True)
+        self.optimize_cancel_button.set_sensitive(True)
+        self.optimize_progress_bar.set_fraction(0.0)
+        self.optimize_progress_bar.set_text(tr("Préparation 1080p H.264…"))
+        self.optimize_status_label.set_text(
+            tr(f"Optimisation 1080p H.264 : {self._optimize_target_title}")
         )
+        self.tasks.run(
+            lambda: self.backend.optimize_video(wallpaper_id, resolution="1080p", codec="h264"),
+            self._optimize_started,
+            self._optimize_failed,
+        )
+
+    def _optimize_started(self, response):
+        task_id = response.get("task_id") if isinstance(response, dict) else None
+        state = response.get("state") if isinstance(response, dict) else None
+        if not task_id:
+            self._optimize_failed(RuntimeError("Identifiant de tâche d’optimisation manquant."))
+            return False
+        if state == "completed":
+            self._optimize_completed(response)
+            return False
+        self._active_optimize_task_id = task_id
+        self._busy(tr(f"Optimisation 1080p H.264 démarrée : {self._optimize_target_title}"))
+        if self._optimize_poll_source:
+            GLib.source_remove(self._optimize_poll_source)
+        self._optimize_poll_source = GLib.timeout_add(500, self._poll_optimize_task)
+        return False
+
+    def _poll_optimize_task(self):
+        task_id = self._active_optimize_task_id
+        if not task_id:
+            self._optimize_poll_source = 0
+            return GLib.SOURCE_REMOVE
+        self.tasks.run(
+            lambda: self.backend.client.request("task.status", {"task_id": task_id}),
+            self._optimize_status_updated,
+            lambda _err: False,
+        )
+        return GLib.SOURCE_CONTINUE
+
+    def _optimize_status_updated(self, status):
+        if not isinstance(status, dict) or status.get("id") != self._active_optimize_task_id:
+            return False
+        state = status.get("state")
+        progress = float(status.get("progress") or 0.0)
+        phase = str(status.get("phase") or "Optimisation…")
+        clamped = min(1.0, max(0.0, progress))
+        self.optimize_progress_bar.set_fraction(clamped)
+        self.optimize_progress_bar.set_text(f"{phase} · {round(clamped * 100)} %")
+        self.optimize_status_label.set_text(
+            f"{self._optimize_target_title} · 1080p H.264 · {phase}"
+        )
+        if state == "completed":
+            self._optimize_completed(status.get("result") or status)
+        elif state == "failed":
+            err = (status.get("error") or {}).get("message") or "échec de la conversion FFmpeg"
+            self._optimize_failed(RuntimeError(err))
+        elif state == "cancelled":
+            self._finish_optimize_ui(tr("Optimisation annulée."))
+        return False
+
+    def _optimize_completed(self, result):
+        out_path = result.get("output_path") if isinstance(result, dict) else None
+        out_name = Path(out_path).name if isinstance(out_path, str) and out_path else ""
+        detail = f"Optimisation 1080p H.264 terminée : {out_name}" if out_name else "Optimisation 1080p H.264 terminée."
+        self._finish_optimize_ui(tr(detail))
+        self.reload(scan=False)
+        return False
+
+    def _optimize_failed(self, error):
+        self._finish_optimize_ui(tr(f"Échec optimisation 1080p H.264 : {error}"))
+        return False
+
+    def _cancel_optimize_task(self, _button=None):
+        task_id = self._active_optimize_task_id
+        if not task_id:
+            return
+        self.optimize_cancel_button.set_sensitive(False)
+        self.optimize_status_label.set_text(tr("Annulation de l’optimisation…"))
+        self.tasks.run(
+            lambda: self.backend.client.request("task.cancel", {"task_id": task_id}),
+            lambda _res: False,
+            lambda _err: False,
+        )
+
+    def _finish_optimize_ui(self, message):
+        self._active_optimize_task_id = None
+        if self._optimize_poll_source:
+            GLib.source_remove(self._optimize_poll_source)
+            self._optimize_poll_source = 0
+        self.optimize_progress_box.set_visible(False)
+        self.optimize_cancel_button.set_sensitive(True)
+        if hasattr(self, "optimize_button") and self.selected is not None:
+            self.optimize_button.set_sensitive(self.selected.media_type.value == "video")
+        self._busy(message)
 
     def _action_clicked(self, _button, action):
         if action == "apply":
@@ -3423,7 +4096,12 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def _refresh_trash(self):
         self.trash_status.set_text(tr("Chargement de la corbeille…"))
-        self.tasks.run(self.backend.list_trash, self._trash_loaded, self._failed)
+        self.tasks.run(self.backend.list_trash, self._trash_loaded, self._trash_failed)
+
+    def _trash_failed(self, error):
+        if hasattr(self, "trash_status"):
+            self.trash_status.set_text(tr(f"Erreur : {error}"))
+        return self._failed(error)
 
     def _trash_loaded(self, items):
         while child := self.trash_list.get_first_child():
@@ -3447,7 +4125,9 @@ class EngineWindow(Adw.ApplicationWindow):
         self._dispatch(
             lambda: self.backend.restore_from_trash(trash_name),
             "Élément restauré dans la bibliothèque",
+            refresh=True,
             after=self._refresh_trash,
+            on_error=self._trash_failed,
         )
 
     def _cache_stats(self, _button):
@@ -3481,7 +4161,7 @@ class EngineWindow(Adw.ApplicationWindow):
         )
         return False
 
-    def _dispatch(self, operation, message, *, refresh=False, after=None):
+    def _dispatch(self, operation, message, *, refresh=False, after=None, on_error=None):
         self._busy("Application…")
 
         def done(_result):
@@ -3496,7 +4176,7 @@ class EngineWindow(Adw.ApplicationWindow):
                 after()
             return False
 
-        self.commands.run(operation, done, self._failed)
+        self.commands.run(operation, done, on_error or self._failed)
 
     def _busy(self, text):
         self.status.set_text(text)
@@ -3505,18 +4185,54 @@ class EngineWindow(Adw.ApplicationWindow):
         self._busy(f"Erreur : {error}")
         return False
 
-    def _apply_dynamic_theme_css(self):
-        palette_file = self.backend.paths.palette_dir / "current.json"
-        if not palette_file.is_file():
+    def _install_style_manager_listener(self):
+        style_manager = Adw.StyleManager.get_default()
+        style_manager.connect("notify::dark", self._on_system_theme_changed)
+
+    def _on_system_theme_changed(self, _manager, _pspec=None):
+        if getattr(self, "theme_preference", "auto") == "auto":
+            self._apply_dynamic_theme_css()
+
+    def _save_theme_preference(self, dropdown, _pspec=None):
+        selected = dropdown.get_selected()
+        preference = THEME_MODES[selected] if 0 <= selected < len(THEME_MODES) else "auto"
+        if preference == self.theme_preference:
             return
+        from .config import save_config
+        self.theme_preference = preference
+        self.backend.config.ui["theme_mode"] = preference
         try:
-            data = json.loads(palette_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
-        colors = data.get("colors") if isinstance(data, dict) else None
-        accent = colors[0] if isinstance(colors, list) and colors else None
-        if not isinstance(accent, str) or not accent.startswith("#"):
-            return
+            save_config(self.backend.config, self.backend.paths)
+        except OSError:
+            pass
+        self._apply_theme_preference(preference)
+        self._apply_dynamic_theme_css()
+
+    def _apply_theme_preference(self, preference):
+        style_manager = Adw.StyleManager.get_default()
+        scheme = {
+            "auto": Adw.ColorScheme.DEFAULT,
+            "light": Adw.ColorScheme.FORCE_LIGHT,
+            "dark": Adw.ColorScheme.FORCE_DARK,
+        }.get(preference, Adw.ColorScheme.DEFAULT)
+        style_manager.set_color_scheme(scheme)
+
+    def _active_theme_mode(self):
+        system_dark = bool(Adw.StyleManager.get_default().get_dark())
+        return resolve_color_scheme(getattr(self, "theme_preference", "auto"), system_dark)
+
+    def _apply_dynamic_theme_css(self):
+        accent = None
+        palette_file = self.backend.paths.palette_dir / "current.json"
+        if palette_file.is_file():
+            try:
+                data = json.loads(palette_file.read_text(encoding="utf-8"))
+                colors = data.get("colors") if isinstance(data, dict) else None
+                raw_accent = colors[0] if isinstance(colors, list) and colors else None
+                if isinstance(raw_accent, str) and raw_accent.startswith("#"):
+                    accent = raw_accent
+            except (OSError, ValueError):
+                accent = None
         display = Gdk.Display.get_default()
         if display is None:
             return
@@ -3525,8 +4241,9 @@ class EngineWindow(Adw.ApplicationWindow):
             Gtk.StyleContext.add_provider_for_display(
                 display, self._dynamic_theme_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2
             )
+        mode = self._active_theme_mode()
         self._dynamic_theme_provider.load_from_string(
-            f"@define-color accent_bg_color {accent}; @define-color accent_color {accent};"
+            build_theme_css(mode, accent=accent)
         )
 
     def _update_applied_summary(self, item=None, output="*"):
@@ -3571,6 +4288,9 @@ class EngineWindow(Adw.ApplicationWindow):
                 self.backend.clear_hud_preview(self._hud_editor_active_output)
             except Exception:
                 pass
+        if self._optimize_poll_source:
+            GLib.source_remove(self._optimize_poll_source)
+            self._optimize_poll_source = 0
         self.commands.close()
         self.download_tasks.close()
         self.tasks.close()
@@ -3602,23 +4322,31 @@ class EngineWindow(Adw.ApplicationWindow):
             return False
 
         all_missing = required + optional
+        official_missing = [item for item in all_missing if item.get("source", "official") == "official"]
+        external_missing = [item for item in all_missing if item.get("source", "official") != "official"]
         lines = [f"• {item['package']} — {item['reason']}" for item in all_missing]
         body = "Dépendances manquantes :\n" + "\n".join(lines)
-        if diagnostics["installable"]:
+        if diagnostics["installable"] and official_missing:
             body += "\n\nL’installation sera demandée via le gestionnaire de paquets du système."
-        else:
-            packages = " ".join(dict.fromkeys(item["package"] for item in all_missing))
+        elif official_missing:
+            packages = " ".join(dict.fromkeys(item["package"] for item in official_missing))
             manager = diagnostics.get("recommended_install_command")
             if manager == "apt-get":
                 command = f"sudo apt-get install --no-install-recommends -y -- {packages}"
-            elif manager == "dnf":
-                command = f"sudo dnf install -y -- {packages}"
+            elif manager in {"dnf", "dnf5"}:
+                command = f"sudo {manager} install -y -- {packages}"
             elif manager == "pacman":
                 command = f"sudo pacman -S --needed {packages}"
             else:
                 command = packages
             body += ("\n\nAucune élévation Polkit utilisable n’a été détectée. "
                      f"Commande suggérée (à exécuter vous-même) : {command}")
+        if external_missing:
+            ext_list = ", ".join(dict.fromkeys(
+                f"{item['package']} ({item.get('source', 'externe').upper()})"
+                for item in external_missing
+            ))
+            body += (f"\n\nPaquets hors dépôts officiels de base (à installer manuellement) : {ext_list}")
 
         dialog = Adw.MessageDialog(
             transient_for=self,
@@ -3662,6 +4390,19 @@ class EngineWindow(Adw.ApplicationWindow):
 
         dialog.connect("response", response)
         dialog.present()
+
+    def _delete_failed(self, error):
+        self._failed(error)
+        alert = Adw.MessageDialog(
+            transient_for=self,
+            heading=tr("Impossible de mettre à la corbeille"),
+            body=str(error),
+        )
+        alert.add_response("ok", "OK")
+        alert.set_default_response("ok")
+        alert.set_close_response("ok")
+        alert.present()
+        return False
         return False
 
     def _dependencies_installed(self, _result):
@@ -3716,9 +4457,11 @@ class EngineApplication(Adw.Application):
                 if icon_dir.is_dir():
                     icon_theme.add_search_path(str(icon_dir))
         Gtk.Window.set_default_icon_name("mpvpaper-engine")
-        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.DEFAULT)
+        style_manager = Adw.StyleManager.get_default()
+        style_manager.set_color_scheme(Adw.ColorScheme.DEFAULT)
+        initial_mode = "dark" if style_manager.get_dark() else "light"
         provider = Gtk.CssProvider()
-        provider.load_from_string(STYLE)
+        provider.load_from_string(build_theme_css(initial_mode))
         if display is not None:
             Gtk.StyleContext.add_provider_for_display(
                 display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION

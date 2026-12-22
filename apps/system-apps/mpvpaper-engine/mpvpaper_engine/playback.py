@@ -673,12 +673,23 @@ class PlaybackController:
             path = Path(configured) if isinstance(configured, str) and configured else None
         if path is not None and path.is_file():
             effective = self._profile(output)
+            env = self._detect_env()
+            auto_pause = (bool(effective.get("auto_pause", True))
+                          and self._effective_performance(effective, path).pause_on_fullscreen)
             self.systemd.stop_output(output)
-            self.systemd.start_output(
-                output, path, self._mpv_options(output, effective, path),
-                auto_pause=(bool(effective.get("auto_pause", True))
-                            and self._effective_performance(effective).pause_on_fullscreen),
-            )
+            if env.video_backend in {"gnome_wayland", "x11_mpv"}:
+                self.systemd.start_output(
+                    output, path, self._mpv_options(output, effective, path),
+                    auto_pause=auto_pause,
+                    backend=env.video_backend,
+                    socket_path=self.paths.mpv_socket(output),
+                    geometry=self._output_geometry(output),
+                )
+            else:
+                self.systemd.start_output(
+                    output, path, self._mpv_options(output, effective, path),
+                    auto_pause=auto_pause,
+                )
         self._state_update(output, performance_profile=selected)
         return selected.value
 

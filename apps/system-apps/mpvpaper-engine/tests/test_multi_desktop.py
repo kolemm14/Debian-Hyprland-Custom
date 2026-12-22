@@ -84,11 +84,90 @@ class MultiDesktopEnvironmentTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("metaWindow.connect('size-changed'", extension)
         self.assertIn("Main.layoutManager.connect('monitors-changed'", extension)
+        self.assertIn("Main.layoutManager?.disconnect(id)", extension)
         self.assertIn("Main.layoutManager?.monitors?.[monitorIndex]", extension)
         self.assertIn("this._actor.set_size(width, height)", extension)
         self.assertIn("backgroundGroup.add_child(actor)", extension)
         self.assertNotIn("Clutter.Clone", extension)
         self.assertNotIn("_createBackgroundActor", extension)
+
+    def test_gnome_extension_enabled_rejects_inactive_and_disabled(self):
+        from mpvpaper_engine.system_integration import is_gnome_extension_enabled
+        for output in (
+            "State: INACTIVE\nEnabled: No\n",
+            "State: DISABLED\n",
+            "État: INACTIF\n",
+            "State: ERROR\n",
+        ):
+            runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, output, ""))
+            self.assertFalse(
+                is_gnome_extension_enabled(
+                    runner=runner,
+                    which=lambda c: "/usr/bin/gnome-extensions" if c == "gnome-extensions" else None,
+                ),
+                msg=f"Expected False for {output!r}",
+            )
+        for output in ("State: ENABLED\n", "State: ACTIVE\nEnabled: Yes\n", "État: ACTIVÉ\n"):
+            runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, output, ""))
+            self.assertTrue(
+                is_gnome_extension_enabled(
+                    runner=runner,
+                    which=lambda c: "/usr/bin/gnome-extensions" if c == "gnome-extensions" else None,
+                ),
+                msg=f"Expected True for {output!r}",
+            )
+
+    def test_detect_xfce_x11_and_wayland(self):
+        xfce_x11 = detect_environment(
+            environ={"XDG_CURRENT_DESKTOP": "XFCE", "XDG_SESSION_TYPE": "x11"},
+            which=lambda c: f"/usr/bin/{c}" if c in {"mpv", "xflock4"} else None,
+        )
+        self.assertEqual(xfce_x11.desktop, "XFCE")
+        self.assertEqual(xfce_x11.compositor, "xfwm4")
+        self.assertEqual(xfce_x11.video_backend, "x11_mpv")
+        self.assertFalse(xfce_x11.supports_layer_shell)
+        self.assertTrue(xfce_x11.supports_video_wallpaper)
+
+        xfce_wl = detect_environment(
+            environ={"XDG_CURRENT_DESKTOP": "XFCE", "XDG_SESSION_TYPE": "wayland"},
+            which=lambda c: f"/usr/bin/{c}" if c == "mpv" else None,
+        )
+        self.assertEqual(xfce_wl.desktop, "XFCE")
+        self.assertEqual(xfce_wl.video_backend, "unsupported")
+        self.assertFalse(xfce_wl.supports_layer_shell)
+        self.assertIn("expérimentale", xfce_wl.details)
+
+    def test_set_performance_profile_preserves_desktop_player_backend(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = EnginePaths.from_environment({
+                "HOME": str(root / "home"),
+                "XDG_CONFIG_HOME": str(root / "config"),
+                "XDG_DATA_HOME": str(root / "data"),
+                "XDG_CACHE_HOME": str(root / "cache"),
+                "XDG_RUNTIME_DIR": str(root / "runtime"),
+            })
+            media = root / "clip.mp4"
+            media.write_bytes(b"mp4")
+            config = normalize_v2_config({"schema_version": 2, "outputs": {"HDMI-1": {"wallpaper": str(media)}}})
+            systemd = mock.Mock()
+            x11_env = DesktopEnvironmentInfo(
+                desktop="XFCE", session_type="x11",
+                lock_supported=False, screensaver_supported=False,
+                detected_lock_tool=None, detected_idle_tool=None,
+                details="XFCE", compositor="xfwm4", video_backend="x11_mpv",
+                supports_video_wallpaper=True,
+            )
+            controller = PlaybackController(
+                config, paths, systemd=systemd,
+                monitor_detector=lambda: [MonitorInfo("HDMI-1", 1920, 1080, 60.0, 0, 0)],
+                env_detector=lambda: x11_env,
+            )
+            controller.set_performance_profile("HDMI-1", "balanced")
+            kwargs = systemd.start_output.call_args.kwargs
+            self.assertEqual(kwargs["backend"], "x11_mpv")
+            self.assertEqual(kwargs["socket_path"], paths.mpv_socket("HDMI-1"))
+            self.assertEqual(kwargs["geometry"], (0, 0, 1920, 1080))
 
     def test_gnome_wayland_uses_native_mpv_with_engine_ipc_and_geometry(self):
         with tempfile.TemporaryDirectory() as tmp:

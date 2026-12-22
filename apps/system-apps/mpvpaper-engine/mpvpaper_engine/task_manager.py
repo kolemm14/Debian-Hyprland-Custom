@@ -16,6 +16,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -50,6 +51,28 @@ MAX_PERSISTED_TASKS = 50
 DEFAULT_MAX_QUEUE = 32
 ACTIVE_STATES = {"queued", "running"}
 TERMINAL_STATES = {"completed", "failed", "cancelled"}
+
+
+def optimized_output_filename(
+    source_path: Path,
+    resolution: str,
+    codec: str,
+    cache_key: str,
+    ext: str,
+) -> str:
+    """Build a readable optimized filename derived from the original media name."""
+    safe_stem = re.sub(r"[^A-Za-z0-9._ -]+", "_", source_path.stem).strip(" ._")[:80]
+    safe_stem = safe_stem or "media"
+    res_tag = re.sub(r"[^A-Za-z0-9]+", "", str(resolution or "1080p")) or "1080p"
+    codec_tag = re.sub(r"[^A-Za-z0-9]+", "", str(codec or "h264")).upper() or "H264"
+    return f"{safe_stem}-{res_tag}-{codec_tag}-{cache_key[:8]}.{ext}"
+
+
+def optimized_display_title(source_path: Path, resolution: str, codec: str) -> str:
+    """Build a readable library title derived from the original media name."""
+    res_tag = str(resolution or "1080p")
+    codec_tag = str(codec or "h264").upper()
+    return f"{source_path.stem} ({res_tag} {codec_tag})"
 
 
 def terminate_process_group(process: subprocess.Popen | None, *, term_timeout: float = 1.5) -> None:
@@ -595,7 +618,12 @@ class TaskManager:
         allowed_extensions = {"mp4"} if est_result["media_type"] == "video" else set(IMAGE_FORMATS)
         if ext not in allowed_extensions:
             raise RPCError("invalid_params", "Format de sortie non pris en charge.")
-        output_file = output_dir / f"{cache_key}.{ext}"
+        resolution_tag = str(params.get("resolution", DEFAULT_INITIAL_RESOLUTION))
+        codec_tag = str(params.get("codec", "h264"))
+        output_file = output_dir / optimized_output_filename(path, resolution_tag, codec_tag, cache_key, ext)
+        legacy_output_file = output_dir / f"{cache_key}.{ext}"
+        if not output_file.is_file() and legacy_output_file.is_file():
+            output_file = legacy_output_file
         if output_file.is_file() and output_file.stat().st_size:
             manifest = output_file.with_suffix(output_file.suffix + ".json")
             try:
@@ -613,7 +641,11 @@ class TaskManager:
             if cache_valid:
                 if est_result["media_type"] == "video":
                     from .library import Library
-                    Library(self.paths).import_file(output_file, source="optimized")
+                    Library(self.paths).import_file(
+                        output_file,
+                        source="optimized",
+                        title=optimized_display_title(path, resolution_tag, codec_tag),
+                    )
                 task_id = uuid.uuid4().hex[:12]
                 now = datetime.now(timezone.utc).isoformat()
                 record = TaskRecord(task_id, "media_optimize", "completed", 1.0, now,
@@ -727,7 +759,15 @@ class TaskManager:
                     os.replace(temporary_manifest, manifest)
                 if media_type == "video":
                     from .library import Library
-                    Library(self.paths).import_file(output_path, source="optimized")
+                    Library(self.paths).import_file(
+                        output_path,
+                        source="optimized",
+                        title=optimized_display_title(
+                            input_path,
+                            str(params.get("resolution", DEFAULT_INITIAL_RESOLUTION)),
+                            str(params.get("codec", "h264")),
+                        ),
+                    )
 
                 final_size_mb = round(output_path.stat().st_size / (1024 * 1024), 2)
                 with self._lock:

@@ -314,9 +314,25 @@ class Library:
         return self._wallpaper(row)
 
     def import_project(self, path: Path) -> Wallpaper:
-        """Register the complete local directory in place; never reduce it to preview."""
+        """Register the complete local directory or media file in place; never reduce it to preview."""
         from .runtimes.project_detector import detect_project
-        project = detect_project(path)
+        resolved = Path(path).expanduser().resolve(strict=True)
+        try:
+            project = detect_project(resolved)
+        except ValueError:
+            if not resolved.is_dir():
+                raise
+            media_files = sorted(
+                (
+                    entry for entry in resolved.rglob("*")
+                    if entry.is_file() and entry.suffix.casefold() in MEDIA_EXTENSIONS
+                ),
+                key=lambda entry: entry.as_posix().casefold(),
+            )
+            if not media_files:
+                raise
+            imported = [self.import_file(media_file) for media_file in media_files]
+            return imported[0]
         if project.kind in {"video", "image"}:
             return self.import_file(project.media)
         self.initialize()
@@ -326,7 +342,8 @@ class Library:
             connection.execute("""
                 INSERT INTO wallpapers(path,title,type,file_size,mtime_ns,fingerprint,source,date_added)
                 VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET
-                type=excluded.type,mtime_ns=excluded.mtime_ns,missing=0
+                title=excluded.title,type=excluded.type,file_size=excluded.file_size,
+                mtime_ns=excluded.mtime_ns,fingerprint=excluded.fingerprint,missing=0
             """, (str(project.path), project.path.name, project.kind, info.st_size,
                   info.st_mtime_ns, scan_fingerprint(manifest), "local-project", _utc_text()))
         return self.get_by_path(project.path)
@@ -526,10 +543,13 @@ class Library:
         if any(candidate == path or candidate in path.parents or path in candidate.parents
                for path in protected):
             raise LibraryError("Ce fond est actuellement affecté à un écran. Choisissez un autre fond avant de le supprimer.")
-        result = self.trash_runner(
-            ["gio", "trash", str(candidate)], capture_output=True,
-            text=True, timeout=10, check=False,
-        )
+        try:
+            result = self.trash_runner(
+                ["gio", "trash", str(candidate)], capture_output=True,
+                text=True, timeout=10, check=False,
+            )
+        except FileNotFoundError as error:
+            raise LibraryError("La commande 'gio' est requise pour déplacer vers la corbeille.") from error
         if result.returncode != 0:
             raise LibraryError(result.stderr.strip() or "unable to move wallpaper to trash")
         self.mark_missing(wallpaper_id)

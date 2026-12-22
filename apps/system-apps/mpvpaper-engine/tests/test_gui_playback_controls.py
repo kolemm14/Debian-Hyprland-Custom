@@ -174,3 +174,94 @@ class PlaybackCallbacks(unittest.TestCase):
             self.assertEqual(page, page_name)
             self.assertEqual(items, ["item"])
             window.backend.search.assert_called_with("", kind=expected_kind)
+
+    def test_choose_project_retains_dialog_and_stops_idle_callback(self):
+        from unittest.mock import patch
+        try:
+            from mpvpaper_engine import gui
+            from mpvpaper_engine.gui import EngineWindow
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+
+        callbacks = {}
+        fake_dialog = Mock()
+        fake_dialog.connect.side_effect = lambda sig, fn: callbacks.setdefault(sig, fn)
+        fake_file = Mock(get_path=Mock(return_value="/tmp/my-scene"))
+        fake_dialog.get_file.return_value = fake_file
+
+        window = SimpleNamespace(
+            tasks=Mock(),
+            backend=Mock(import_project=Mock(return_value=SimpleNamespace(id=7, title="My Scene"))),
+            search=Mock(get_text=Mock(return_value="old")),
+            media_filter=Mock(get_selected=Mock(return_value=2)),
+            pages=Mock(get_visible_child_name=Mock(return_value="images")),
+            reload=Mock(),
+            select=Mock(),
+            _busy=Mock(),
+            _failed=Mock(),
+            _import_local_path=lambda path: EngineWindow._import_local_path(window, path),
+        )
+        with patch.object(gui.Gtk, "FileChooserNative", return_value=fake_dialog):
+            EngineWindow._choose_project(window, None)
+
+        self.assertIs(window._project_chooser, fake_dialog)
+        fake_dialog.show.assert_called_once()
+        callbacks["response"](fake_dialog, gui.Gtk.ResponseType.ACCEPT)
+        self.assertIsNone(window._project_chooser)
+        fake_dialog.destroy.assert_called_once()
+
+        work_fn, success_fn, _fail_fn = window.tasks.run.call_args.args
+        imported_item = work_fn()
+        window.backend.import_project.assert_called_once_with("/tmp/my-scene")
+        # Must return False so GLib.idle_add never loops indefinitely.
+        self.assertFalse(success_fn(imported_item))
+        window.search.set_text.assert_called_once_with("")
+        window.media_filter.set_selected.assert_called_once_with(0)
+        window.pages.set_visible_child_name.assert_called_once_with("library")
+        window.reload.assert_called_once_with(scan=False)
+        window.select.assert_called_once_with(imported_item)
+
+    def test_choose_media_retains_dialog_and_imports_image_file(self):
+        from unittest.mock import patch
+        try:
+            from mpvpaper_engine import gui
+            from mpvpaper_engine.gui import EngineWindow
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+
+        callbacks = {}
+        fake_dialog = Mock()
+        fake_dialog.connect.side_effect = lambda sig, fn: callbacks.setdefault(sig, fn)
+        fake_file = Mock(get_path=Mock(return_value="/tmp/wallpaper.png"))
+        fake_dialog.get_file.return_value = fake_file
+
+        window = SimpleNamespace(
+            tasks=Mock(),
+            backend=Mock(import_project=Mock(return_value=SimpleNamespace(id=11, title="wallpaper"))),
+            search=Mock(get_text=Mock(return_value="")),
+            media_filter=Mock(get_selected=Mock(return_value=0)),
+            pages=Mock(get_visible_child_name=Mock(return_value="images")),
+            reload=Mock(),
+            select=Mock(),
+            _busy=Mock(),
+            _failed=Mock(),
+            _import_local_path=lambda path: EngineWindow._import_local_path(window, path),
+        )
+        with patch.object(gui.Gtk, "FileChooserNative", return_value=fake_dialog) as chooser_cls:
+            EngineWindow._choose_media(window, None)
+
+        self.assertEqual(chooser_cls.call_args.kwargs["action"], gui.Gtk.FileChooserAction.OPEN)
+        self.assertEqual(fake_dialog.add_filter.call_count, 2)
+        self.assertIs(window._project_chooser, fake_dialog)
+        fake_dialog.show.assert_called_once()
+        callbacks["response"](fake_dialog, gui.Gtk.ResponseType.ACCEPT)
+        self.assertIsNone(window._project_chooser)
+        fake_dialog.destroy.assert_called_once()
+
+        work_fn, success_fn, _fail_fn = window.tasks.run.call_args.args
+        imported_item = work_fn()
+        window.backend.import_project.assert_called_once_with("/tmp/wallpaper.png")
+        self.assertFalse(success_fn(imported_item))
+        window.pages.set_visible_child_name.assert_called_once_with("library")
+        window.reload.assert_called_once_with(scan=False)
+        window.select.assert_called_once_with(imported_item)

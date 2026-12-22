@@ -259,7 +259,8 @@ class GuiBackend:
 
     def download_discovery_page(self, uri: str, title: str, height: int = 0,
                                 *, firefox=False, preferred_codecs=(), cancel_event=None,
-                                progress_callback=None, phase_callback=None,
+                                progress_callback=None, detail_callback=None,
+                                conversion_callback=None, phase_callback=None,
                                 cancel_callback=None, source="discovery",
                                 source_url=None, creator=None, license=None,
                                 media_suffix_hint=None, destination_dir=None):
@@ -286,6 +287,8 @@ class GuiBackend:
         hooks = {
             "cancel_event": cancel_event,
             "progress_callback": progress_callback,
+            "detail_callback": detail_callback,
+            "conversion_callback": conversion_callback,
             "phase_callback": phase_callback,
             "cancel_callback": cancel_callback,
         }
@@ -429,7 +432,7 @@ class GuiBackend:
                 targets = [item.name for item in self.outputs()]
                 if not targets:
                     raise ValueError(
-                        "Aucun écran détecté. La cible de la release alpha est Hyprland Wayland avec mpvpaper et hyprctl; les autres bureaux ne sont pas déclarés compatibles."
+                        "Aucun écran détecté (Hyprland Wayland, KDE Plasma, GNOME ou XFCE). Vérifiez la session graphique et les outils de détection d’écrans."
                     )
             candidate = load_config(self.paths)
             candidate.theme_sync["mode"] = theme_mode
@@ -448,7 +451,9 @@ class GuiBackend:
                     [
                         "systemctl", "--user", "import-environment",
                         "WAYLAND_DISPLAY", "DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE",
-                        "XDG_CURRENT_DESKTOP", "DESKTOP_SESSION", "DBUS_SESSION_BUS_ADDRESS",
+                        "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE",
+                        "DESKTOP_SESSION", "KDE_FULL_SESSION", "KDE_SESSION_VERSION",
+                        "DBUS_SESSION_BUS_ADDRESS",
                     ],
                     check=False,
                     capture_output=True,
@@ -626,7 +631,7 @@ class GuiBackend:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(trashed_file), str(dest))
         info_file.unlink(missing_ok=True)
-        return self.library.import_file(dest)
+        return self.library.import_project(dest)
 
     def optimize_video(
         self,
@@ -709,7 +714,7 @@ class GuiBackend:
             targets = [monitor.name for monitor in self.outputs()]
             if not targets:
                 raise ValueError(
-                    "Aucun écran détecté. La cible de la release alpha est Hyprland Wayland avec mpvpaper et hyprctl; les autres bureaux ne sont pas déclarés compatibles."
+                    "Aucun écran détecté (Hyprland Wayland, KDE Plasma, GNOME ou XFCE). Vérifiez la session graphique et les outils de détection d’écrans."
                 )
             results = {}
             for target in targets:

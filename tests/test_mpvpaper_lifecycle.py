@@ -272,6 +272,237 @@ exit 0
         self.assertIn("--user start mpvpaper-engine-prefetch.timer", trace)
         self.assertNotIn("--user enable --now mpvpaper-engine.service", trace)
 
+    def _make_fake_pm(self, name, trace_path):
+        tool = self.bin / name
+        tool.write_text(
+            f"""#!/bin/sh
+printf '%s %s\\n' "{name}" "$*" >> "{trace_path}"
+exit 0
+""",
+            encoding="utf-8",
+        )
+        tool.chmod(0o755)
+
+    def _make_fake_python(self, *, fail_gi=False):
+        py = self.bin / "python3"
+        code = "raise SystemExit(1)" if fail_gi else "raise SystemExit(0)"
+        py.write_text(
+            f"""#!/bin/sh
+{code.replace("raise SystemExit(", "exit ").replace(")", "")}
+""",
+            encoding="utf-8",
+        )
+        py.chmod(0o755)
+
+    def test_fedora_uses_dnf_or_dnf5_and_never_runs_apt(self):
+        os_rel = self.root / "fedora-os-release"
+        os_rel.write_text('ID=nobara\nID_LIKE="fedora"\nVERSION_ID=41\nPRETTY_NAME="Nobara 41"\n', encoding="utf-8")
+        trace = self.root / "pm.trace"
+        self._make_fake_pm("dnf5", trace)
+        self._make_fake_pm("apt-get", trace)
+        self._make_fake_pm("apt", trace)
+
+        env = self.environment()
+        env.update({
+            "MPVPAPER_ENGINE_OS_RELEASE": str(os_rel),
+            "XDG_CURRENT_DESKTOP": "KDE",
+            "XDG_SESSION_TYPE": "x11",
+            "PATH": str(self.bin),
+        })
+        for name in ("bash", "dirname", "date", "id"):
+            target = self.bin / name
+            if not target.exists():
+                target.symlink_to(f"/usr/bin/{name}")
+        self._make_fake_python(fail_gi=True)
+
+        result = subprocess.run(
+            ["/bin/bash", "./install-mpvpaper-engine.sh", "check"],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=15, check=False,
+        )
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("dnf5 install -y --", out)
+        self.assertIn("ffmpeg-free", out)
+        self.assertIn("python3-gobject", out)
+        self.assertIn("xprop", out)
+        self.assertNotIn("apt-get", out)
+        self.assertNotIn("apt install", out)
+        self.assertNotIn("gir1.2-", out)
+        self.assertFalse(trace.exists())
+
+    def test_arch_uses_pacman_and_marks_mpvpaper_aur(self):
+        os_rel = self.root / "arch-os-release"
+        os_rel.write_text('ID=cachyos\nID_LIKE=arch\nPRETTY_NAME="CachyOS"\n', encoding="utf-8")
+        trace = self.root / "pm.trace"
+        self._make_fake_pm("pacman", trace)
+        self._make_fake_pm("apt-get", trace)
+
+        env = self.environment()
+        env.update({
+            "MPVPAPER_ENGINE_OS_RELEASE": str(os_rel),
+            "XDG_CURRENT_DESKTOP": "Hyprland",
+            "XDG_SESSION_TYPE": "wayland",
+            "PATH": str(self.bin),
+        })
+        for name in ("bash", "dirname", "date", "id"):
+            target = self.bin / name
+            if not target.exists():
+                target.symlink_to(f"/usr/bin/{name}")
+        self._make_fake_python(fail_gi=True)
+
+        result = subprocess.run(
+            ["/bin/bash", "./install-mpvpaper-engine.sh", "check"],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=15, check=False,
+        )
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("pacman -S --needed --", out)
+        self.assertIn("mpvpaper (AUR)", out)
+        self.assertIn("xorg-xprop", out)
+        self.assertNotIn("apt-get", out)
+        self.assertNotIn("gir1.2-", out)
+
+    def test_debian_derivative_uses_apt_and_xfce_x11_requires_mpv(self):
+        os_rel = self.root / "pop-os-release"
+        os_rel.write_text('ID=pop\nID_LIKE="ubuntu debian"\nVERSION_ID="24.04"\nPRETTY_NAME="Pop!_OS 24.04"\n', encoding="utf-8")
+        trace = self.root / "pm.trace"
+        self._make_fake_pm("apt-get", trace)
+
+        env = self.environment()
+        env.update({
+            "MPVPAPER_ENGINE_OS_RELEASE": str(os_rel),
+            "XDG_CURRENT_DESKTOP": "XFCE",
+            "XDG_SESSION_DESKTOP": "xfce",
+            "DESKTOP_SESSION": "xfce",
+            "XDG_SESSION_TYPE": "x11",
+            "LANGUAGE": "fr",
+            "PATH": str(self.bin),
+        })
+        for name in ("bash", "dirname", "date"):
+            target = self.bin / name
+            if not target.exists():
+                target.symlink_to(f"/usr/bin/{name}")
+        self._make_fake_python(fail_gi=True)
+
+        result = subprocess.run(
+            ["/bin/bash", "./install-mpvpaper-engine.sh", "check"],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=15, check=False,
+        )
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("apt-get install --no-install-recommends -y --", out)
+        self.assertIn("mpv (requis pour les fonds d’écran Engine sous xfce X11)", out)
+        self.assertIn("x11-utils", out)
+
+    def test_unknown_distro_never_runs_apt_even_if_present(self):
+        os_rel = self.root / "unknown-os-release"
+        os_rel.write_text('ID=customos\nPRETTY_NAME="CustomOS"\n', encoding="utf-8")
+        trace = self.root / "pm.trace"
+        self._make_fake_pm("apt-get", trace)
+
+        env = self.environment()
+        env.update({
+            "MPVPAPER_ENGINE_OS_RELEASE": str(os_rel),
+            "XDG_CURRENT_DESKTOP": "GNOME",
+            "XDG_SESSION_DESKTOP": "gnome",
+            "DESKTOP_SESSION": "gnome",
+            "XDG_SESSION_TYPE": "wayland",
+            "LANGUAGE": "fr",
+            "PATH": str(self.bin),
+        })
+        for name in ("bash", "dirname", "date"):
+            target = self.bin / name
+            if not target.exists():
+                target.symlink_to(f"/usr/bin/{name}")
+        self._make_fake_python(fail_gi=True)
+
+        result = subprocess.run(
+            ["/bin/bash", "./install-mpvpaper-engine.sh", "check"],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=15, check=False,
+        )
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("non détecté", out)
+        self.assertNotIn("apt-get install", out)
+        self.assertIn("Mutter", out)
+        self.assertFalse(trace.exists())
+
+    def test_fedora_install_executes_dnf5_and_never_apt(self):
+        os_rel = self.root / "fedora-install-os-release"
+        os_rel.write_text('ID=fedora\nVERSION_ID=41\nPRETTY_NAME="Fedora Linux 41"\n', encoding="utf-8")
+        trace = self.root / "pm.trace"
+        self._make_fake_pm("dnf5", trace)
+        self._make_fake_pm("apt-get", trace)
+        self._make_fake_pm("apt", trace)
+        self._make_fake_python(fail_gi=True)
+        for name in ("bash", "dirname", "date"):
+            target = self.bin / name
+            if not target.exists():
+                target.symlink_to(f"/usr/bin/{name}")
+
+        env = self.environment()
+        env.update({
+            "MPVPAPER_ENGINE_OS_RELEASE": str(os_rel),
+            "MPVPAPER_ENGINE_SKIP_DEPENDENCY_CHECK": "0",
+            "MPVPAPER_ENGINE_PROMPT_DEPS": "1",
+            "XDG_CURRENT_DESKTOP": "KDE",
+            "XDG_SESSION_TYPE": "x11",
+            "LANGUAGE": "fr",
+            "PATH": str(self.bin),
+        })
+        result = subprocess.run(
+            ["/bin/bash", "./install-mpvpaper-engine.sh", "install"],
+            cwd=ROOT, env=env, input="1\n", capture_output=True, text=True, timeout=15, check=False,
+        )
+        # Required packages remain absent under the fake pm, so installer must fail honestly.
+        self.assertNotEqual(result.returncode, 0)
+        pm_calls = trace.read_text(encoding="utf-8")
+        self.assertIn("dnf5 install -y --", pm_calls)
+        self.assertIn("ffmpeg-free", pm_calls)
+        self.assertIn("webkitgtk6.0", pm_calls)
+        self.assertNotIn("apt-get", pm_calls)
+        self.assertNotIn("apt ", pm_calls)
+        self.assertIn("restent absentes", result.stderr)
+
+    def test_normal_install_requires_webkit_and_minimal_keeps_it_optional(self):
+        for distro_id, pm, expected_pkg in (
+            ("debian", "apt-get", "gir1.2-webkit-6.0"),
+            ("fedora", "dnf", "webkitgtk6.0"),
+            ("arch", "pacman", "webkitgtk-6.0"),
+        ):
+            os_rel = self.root / f"{distro_id}-webkit-os-release"
+            os_rel.write_text(f'ID={distro_id}\nPRETTY_NAME="{distro_id}"\n', encoding="utf-8")
+            trace = self.root / f"{distro_id}-pm.trace"
+            self._make_fake_pm(pm, trace)
+            self._make_fake_python(fail_gi=True)
+            for name in ("bash", "dirname", "date"):
+                target = self.bin / name
+                if not target.exists():
+                    target.symlink_to(f"/usr/bin/{name}")
+
+            env = self.environment()
+            env.update({
+                "MPVPAPER_ENGINE_OS_RELEASE": str(os_rel),
+                "XDG_CURRENT_DESKTOP": "KDE",
+                "XDG_SESSION_TYPE": "x11",
+                "LANGUAGE": "fr",
+                "PATH": str(self.bin),
+            })
+            normal = subprocess.run(
+                ["/bin/bash", "./install-mpvpaper-engine.sh", "check"],
+                cwd=ROOT, env=env, capture_output=True, text=True, timeout=15, check=False,
+            )
+            self.assertNotEqual(normal.returncode, 0)
+            self.assertIn(f"MANQUANT WebKitGTK 6.0 ({expected_pkg}", normal.stdout)
+
+            minimal_env = dict(env, MPVPAPER_ENGINE_MINIMAL="1")
+            minimal = subprocess.run(
+                ["/bin/bash", "./install-mpvpaper-engine.sh", "check", "--minimal"],
+                cwd=ROOT, env=minimal_env, capture_output=True, text=True, timeout=15, check=False,
+            )
+            self.assertIn("OPTIONNEL WebKitGTK 6.0 absent", minimal.stdout)
+            self.assertNotIn(f"MANQUANT WebKitGTK 6.0 ({expected_pkg}", minimal.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

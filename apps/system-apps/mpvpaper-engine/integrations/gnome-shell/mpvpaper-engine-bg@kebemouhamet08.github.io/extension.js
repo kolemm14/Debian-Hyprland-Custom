@@ -46,6 +46,7 @@ class ManagedRendererWindow {
         this._originalParent = null;
         this._geometry = null;
         this._signals = [];
+        this._layoutSignals = [];
 
         metaWindow._mpvpaperBg = true;
 
@@ -74,7 +75,7 @@ class ManagedRendererWindow {
             })
         );
         if (Main.layoutManager?.connect) {
-            this._signals.push(
+            this._layoutSignals.push(
                 Main.layoutManager.connect('monitors-changed', () => {
                     if (!this._isDisposed)
                         this._applyGeometry();
@@ -157,6 +158,14 @@ class ManagedRendererWindow {
             }
         }
         this._signals = [];
+        for (const id of this._layoutSignals) {
+            try {
+                Main.layoutManager?.disconnect(id);
+            } catch (_e) {
+                // Layout manager already disposed.
+            }
+        }
+        this._layoutSignals = [];
         if (this._actor) {
             try {
                 const parent = this._actor.get_parent();

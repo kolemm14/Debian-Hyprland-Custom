@@ -13,24 +13,38 @@ printf() {
             'GNOME détecté : Engine utilise MPV; sous Wayland, activez l’extension Engine dans Réglages.\n') format='GNOME detected: Engine uses MPV; on Wayland, enable the Engine extension in Settings.\n' ;;
             'OK       HUD de bureau indépendant (GTK Layer Shell)\n') format='OK       Independent desktop HUD (GTK Layer Shell)\n' ;;
             'OPTIONNEL HUD : installer gir1.2-gtklayershell-0.1 et python3-gi-cairo\n') format='OPTIONAL HUD: install gir1.2-gtklayershell-0.1 and python3-gi-cairo\n' ;;
+            'OPTIONNEL HUD : installer %s\n') format='OPTIONAL HUD: install %s\n' ;;
+            'INFO     HUD Wayland layer-shell non pris en charge par GNOME/Mutter (Engine utilise ASS via MPV)\n') format='INFO     Wayland layer-shell HUD is not supported by GNOME/Mutter (Engine uses ASS via MPV)\n' ;;
+            'OPTIONNEL ffmpegthumbnailer (miniatures vidéo)\n') format='OPTIONAL ffmpegthumbnailer (video thumbnails)\n' ;;
             'MANQUANT %s\n') format='MISSING %s\n' ;;
             'OK       hyprctl (Hyprland)\n') format='OK       hyprctl (Hyprland)\n' ;;
             'MANQUANT hyprctl (requis sous Hyprland pour détecter les écrans)\n') format='MISSING hyprctl (required on Hyprland to detect displays)\n' ;;
             'OPTIONNEL hyprctl absent (requis uniquement sous Hyprland)\n') format='OPTIONAL hyprctl not found (required only on Hyprland)\n' ;;
             'MANQUANT mpvpaper (requis pour les fonds d’écran sous Hyprland)\n') format='MISSING mpvpaper (required for wallpapers on Hyprland)\n' ;;
             'MANQUANT mpv (requis pour les fonds d’écran Engine sous GNOME)\n') format='MISSING mpv (required for Engine wallpapers on GNOME)\n' ;;
+            'MANQUANT mpv (requis pour les fonds d’écran Engine sous %s)\n') format='MISSING mpv (required for Engine wallpapers on %s)\n' ;;
+            'INFO     Distribution : %s (famille : %s, gestionnaire : %s)\n') format='INFO     Distribution: %s (family: %s, package manager: %s)\n' ;;
+            'INFO     Outils de diagnostic X11 (optionnels, non requis) : %s\n') format='INFO     X11 diagnostic tools (optional, not required): %s\n' ;;
+            'INFO     Session Wayland détectée sous XFCE : support expérimental (xfwm4 est strictement X11).\n') format='INFO     XFCE Wayland session detected: experimental support (xfwm4 is strictly X11).\n' ;;
+            'INFO     Fedora : %s fourni par les dépôts officiels (RPM Fusion ffmpeg pour codecs propriétaires).\n') format='INFO     Fedora: %s from official repos (RPM Fusion ffmpeg for proprietary codecs).\n' ;;
             'ATTENTION aucun backend vidéo détecté (mpvpaper, mpv ou qdbus6)\n') format='WARNING no video backend detected (mpvpaper, mpv, or qdbus6)\n' ;;
             'OK       Runtime JavaScript compatible : %s\n') format='OK       Compatible JavaScript runtime: %s\n' ;;
             'RECOMMANDÉ Deno 2.3+ ou Node.js 22+ (requis pour les téléchargements yt-dlp)\n') format='RECOMMENDED Deno 2.3+ or Node.js 22+ (required for yt-dlp downloads)\n' ;;
             'OK       steamcmd (import forcé Steam Workshop)\n') format='OK       steamcmd (forced Steam Workshop import)\n' ;;
             'OPTIONNEL steamcmd (sinon API Steam, contenu local ou aperçu)\n') format='OPTIONAL steamcmd (otherwise Steam API, local content, or preview)\n' ;;
             'OK       GTK4 et Libadwaita\n') format='OK       GTK4 and Libadwaita\n' ;;
-            'MANQUANT python3-gi, gir1.2-gtk-4.0 ou gir1.2-adw-1\n') format='MISSING python3-gi, gir1.2-gtk-4.0, or gir1.2-adw-1\n' ;;
+            'MANQUANT %s (liaisons GTK4 / Libadwaita)\n') format='MISSING %s (GTK4 / Libadwaita bindings)\n' ;;
             'OK       WebKitGTK 6.0 (navigateur intégré)\n') format='OK       WebKitGTK 6.0 (built-in browser)\n' ;;
+            'MANQUANT WebKitGTK 6.0 (%s — navigateur intégré)\n') format='MISSING WebKitGTK 6.0 (%s — built-in browser)\n' ;;
             'OPTIONNEL WebKitGTK 6.0 absent; le navigateur intégré sera désactivé\n') format='OPTIONAL WebKitGTK 6.0 not found; the built-in browser will be disabled\n' ;;
-            'Commande requise : sudo apt-get install -y %s\n') format='Required command: sudo apt-get install -y %s\n' ;;
-            'Commande recommandée : sudo apt-get install -y %s\n') format='Recommended command: sudo apt-get install -y %s\n' ;;
+            'Commande requise : %s\n') format='Required command: %s\n' ;;
+            'Commande recommandée : %s\n') format='Recommended command: %s\n' ;;
+            'Dépendances requises absentes — gestionnaire de paquets non détecté pour %s. Installez : %s\n') format='Required dependencies missing — no supported package manager detected for %s. Install: %s\n' ;;
+            'Paquets hors dépôts officiels de base (installation manuelle) : %s\n') format='Packages outside base official repositories (manual install): %s\n' ;;
             'À installer manuellement pour Hyprland : %s\n') format='Install manually for Hyprland: %s\n' ;;
+            'Aucun gestionnaire de paquets compatible détecté pour « %s » ; aucune commande automatique exécutée.\n') format='No supported package manager detected for "%s"; no automatic command executed.\n' ;;
+            'Exécution : %s\n') format='Running: %s\n' ;;
+            'AVERTISSEMENT certaines dépendances requises restent absentes après l’installation.\n') format='WARNING some required dependencies are still missing after installation.\n' ;;
             'il manque des dependance veiller choisir oui\n') format='Dependencies are missing; choose yes to install them.\n' ;;
             '\nDes dépendances manquent (%d requises, %d recommandées).\n') format='\nDependencies are missing (%d required, %d recommended).\n' ;;
             'Les téléchargements de fonds (y compris depuis le navigateur intégré) sont enregistrés dans : %s\n') format='Wallpaper downloads (including from the built-in browser) are saved to: %s\n' ;;
@@ -78,53 +92,272 @@ systemctl_state() {
 MISSING_REQUIRED_PKGS=()
 MISSING_RECOMMENDED_PKGS=()
 MISSING_REQUIRED_COMMANDS=()
+MISSING_EXTERNAL_PKGS=()
+OS_RELEASE_FILE="${MPVPAPER_ENGINE_OS_RELEASE:-/etc/os-release}"
+DISTRO_ID=""
+DISTRO_ID_LIKE=""
+DISTRO_VERSION=""
+DISTRO_NAME=""
+DISTRO_FAMILY=""
+PKG_MANAGER=""
+PKG_MANAGER_PATH=""
 
 add_unique_pkg() {
-    local array_name="$1" pkg="$2" existing
-    eval "for existing in \"\${${array_name}[@]:-}\"; do [ \"\$existing\" = \"\$pkg\" ] && return 0; done"
-    eval "${array_name}+=(\"\$pkg\")"
+    local -n _target_array="$1"
+    local pkg="$2" existing
+    [ -n "$pkg" ] || return 0
+    for existing in "${_target_array[@]:-}"; do
+        [ "$existing" = "$pkg" ] && return 0
+    done
+    _target_array+=("$pkg")
+}
+
+detect_distro() {
+    DISTRO_ID=""
+    DISTRO_ID_LIKE=""
+    DISTRO_VERSION=""
+    DISTRO_NAME=""
+    DISTRO_FAMILY=""
+    PKG_MANAGER=""
+    PKG_MANAGER_PATH=""
+
+    local line key raw_val token
+    if [ -r "$OS_RELEASE_FILE" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            case "$line" in
+                ""|\#*) continue ;;
+                *=*)
+                    key="${line%%=*}"
+                    raw_val="${line#*=}"
+                    raw_val="${raw_val#\"}"
+                    raw_val="${raw_val%\"}"
+                    raw_val="${raw_val#\'}"
+                    raw_val="${raw_val%\'}"
+                    case "$key" in
+                        ID) DISTRO_ID="${raw_val,,}" ;;
+                        ID_LIKE) DISTRO_ID_LIKE="${raw_val,,}" ;;
+                        VERSION_ID) DISTRO_VERSION="$raw_val" ;;
+                        PRETTY_NAME) DISTRO_NAME="$raw_val" ;;
+                    esac
+                    ;;
+            esac
+        done <"$OS_RELEASE_FILE"
+    fi
+
+    for token in $DISTRO_ID $DISTRO_ID_LIKE; do
+        case "$token" in
+            debian|ubuntu|linuxmint|pop|kali|zorin|elementary|raspbian|neon)
+                DISTRO_FAMILY="debian"
+                break
+                ;;
+            fedora|rhel|centos|nobara|bazzite|almalinux|rocky|ol)
+                DISTRO_FAMILY="fedora"
+                break
+                ;;
+            arch|manjaro|endeavouros|cachyos|garuda|arcolinux|artix)
+                DISTRO_FAMILY="arch"
+                break
+                ;;
+        esac
+    done
+
+    case "$DISTRO_FAMILY" in
+        debian)
+            if command -v apt-get >/dev/null 2>&1; then
+                PKG_MANAGER="apt-get"
+                PKG_MANAGER_PATH="$(command -v apt-get)"
+            elif command -v apt >/dev/null 2>&1; then
+                PKG_MANAGER="apt"
+                PKG_MANAGER_PATH="$(command -v apt)"
+            fi
+            ;;
+        fedora)
+            if command -v dnf >/dev/null 2>&1; then
+                PKG_MANAGER="dnf"
+                PKG_MANAGER_PATH="$(command -v dnf)"
+            elif command -v dnf5 >/dev/null 2>&1; then
+                PKG_MANAGER="dnf5"
+                PKG_MANAGER_PATH="$(command -v dnf5)"
+            fi
+            ;;
+        arch)
+            if command -v pacman >/dev/null 2>&1; then
+                PKG_MANAGER="pacman"
+                PKG_MANAGER_PATH="$(command -v pacman)"
+            fi
+            ;;
+    esac
+}
+
+resolve_pkg() {
+    local key="$1"
+    case "${DISTRO_FAMILY}:${key}" in
+        fedora:ffmpeg) printf 'ffmpeg-free' ;;
+        fedora:python3) printf 'python3' ;;
+        fedora:pygobject) printf 'python3-gobject' ;;
+        fedora:cairo) printf 'python3-cairo' ;;
+        fedora:gtk4) printf 'gtk4' ;;
+        fedora:libadwaita) printf 'libadwaita' ;;
+        fedora:gtklayershell) printf 'gtk-layer-shell' ;;
+        fedora:webkit) printf 'webkitgtk6.0' ;;
+        fedora:xprop) printf 'xprop' ;;
+        arch:ffmpeg) printf 'ffmpeg' ;;
+        arch:python3) printf 'python' ;;
+        arch:pygobject) printf 'python-gobject' ;;
+        arch:cairo) printf 'python-cairo' ;;
+        arch:gtk4) printf 'gtk4' ;;
+        arch:libadwaita) printf 'libadwaita' ;;
+        arch:gtklayershell) printf 'gtk-layer-shell' ;;
+        arch:webkit) printf 'webkitgtk-6.0' ;;
+        arch:xprop) printf 'xorg-xprop' ;;
+        debian:ffmpeg) printf 'ffmpeg' ;;
+        debian:python3) printf 'python3' ;;
+        debian:pygobject) printf 'python3-gi' ;;
+        debian:cairo) printf 'python3-gi-cairo' ;;
+        debian:gtk4) printf 'gir1.2-gtk-4.0' ;;
+        debian:libadwaita) printf 'gir1.2-adw-1' ;;
+        debian:gtklayershell) printf 'gir1.2-gtklayershell-0.1' ;;
+        debian:webkit) printf 'gir1.2-webkit-6.0' ;;
+        debian:xprop) printf 'x11-utils' ;;
+        *:ffmpegthumbnailer|*:systemd|*:mpv|*:hyprland|*:mpvpaper|*:wmctrl) printf '%s' "$key" ;;
+        *) printf '%s' "$key" ;;
+    esac
+}
+
+format_install_command() {
+    local pkgs="$1"
+    local prefix="sudo "
+    if [ "${EUID:-1000}" -eq 0 ]; then
+        prefix=""
+    fi
+    case "$PKG_MANAGER" in
+        apt-get) printf '%sapt-get update && %sapt-get install --no-install-recommends -y -- %s' "$prefix" "$prefix" "$pkgs" ;;
+        apt) printf '%sapt update && %sapt install --no-install-recommends -y -- %s' "$prefix" "$prefix" "$pkgs" ;;
+        dnf) printf '%sdnf install -y -- %s' "$prefix" "$pkgs" ;;
+        dnf5) printf '%sdnf5 install -y -- %s' "$prefix" "$pkgs" ;;
+        pacman) printf '%spacman -S --needed -- %s' "$prefix" "$pkgs" ;;
+        *) printf '' ;;
+    esac
 }
 
 check_dependencies() {
     local command_name failed=0
-    local desktop_names="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
-    local desktop_names_lower="${desktop_names,,}"
+    local primary_desktop="${XDG_CURRENT_DESKTOP:-}"
+    local primary_desktop_lower="${primary_desktop,,}"
+    local fallback_desktop="${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+    local fallback_desktop_lower="${fallback_desktop,,}"
+    local session_type="${XDG_SESSION_TYPE:-}"
+    session_type="${session_type,,}"
+    if [ -z "$session_type" ]; then
+        if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+            session_type="wayland"
+        elif [ -n "${DISPLAY:-}" ]; then
+            session_type="x11"
+        fi
+    fi
+    local desktop_kind="other"
     local is_hyprland=0
     local is_gnome=0
+    local is_kde=0
+    local is_xfce=0
     MISSING_REQUIRED_PKGS=()
     MISSING_RECOMMENDED_PKGS=()
     MISSING_REQUIRED_COMMANDS=()
+    MISSING_EXTERNAL_PKGS=()
 
-    if [[ "$desktop_names_lower" == *gnome* ]]; then
-        is_gnome=1
-        printf 'GNOME détecté : Engine utilise MPV; sous Wayland, activez l’extension Engine dans Réglages.\n'
-    fi
-    if [[ "$desktop_names_lower" == *hyprland* ]] || [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+    detect_distro
+    printf 'INFO     Distribution : %s (famille : %s, gestionnaire : %s)\n' \
+        "${DISTRO_NAME:-${DISTRO_ID:-inconnue}}" \
+        "${DISTRO_FAMILY:-inconnue}" \
+        "${PKG_MANAGER:-aucun}"
+
+    local desktop_source
+    for desktop_source in "$primary_desktop_lower" "$fallback_desktop_lower"; do
+        [ -n "$desktop_source" ] || continue
+        if [[ "$desktop_source" == *hyprland* ]] || [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+            is_hyprland=1
+            desktop_kind="hyprland"
+            break
+        elif [[ "$desktop_source" == *gnome* ]]; then
+            is_gnome=1
+            desktop_kind="gnome"
+            printf 'GNOME détecté : Engine utilise MPV; sous Wayland, activez l’extension Engine dans Réglages.\n'
+            break
+        elif [[ "$desktop_source" == *plasma* ]] || [[ "$desktop_source" == *kde* ]]; then
+            is_kde=1
+            desktop_kind="plasma"
+            break
+        elif [[ "$desktop_source" == *xfce* ]]; then
+            is_xfce=1
+            desktop_kind="xfce"
+            if [ "$session_type" = "wayland" ]; then
+                printf 'INFO     Session Wayland détectée sous XFCE : support expérimental (xfwm4 est strictement X11).\n'
+            fi
+            break
+        elif [[ "$desktop_source" == *sway* ]] || [ -n "${SWAYSOCK:-}" ]; then
+            desktop_kind="sway"
+            break
+        elif [[ "$desktop_source" == *niri* ]] || [ -n "${NIRI_SOCKET:-}" ]; then
+            desktop_kind="niri"
+            break
+        fi
+    done
+    if [ "$desktop_kind" = "other" ] && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
         is_hyprland=1
+        desktop_kind="hyprland"
     fi
 
-    if python3 -c "import gi, cairo; gi.require_version('Gtk', '3.0'); gi.require_version('GtkLayerShell', '0.1'); gi.require_version('PangoCairo', '1.0')" 2>/dev/null; then
+    if [ "$is_gnome" -eq 1 ] && [ "$session_type" = "wayland" ]; then
+        printf 'INFO     HUD Wayland layer-shell non pris en charge par GNOME/Mutter (Engine utilise ASS via MPV)\n'
+    elif python3 -c "import gi, cairo; gi.require_version('Gtk', '3.0'); gi.require_version('GtkLayerShell', '0.1'); gi.require_version('PangoCairo', '1.0')" 2>/dev/null; then
         printf 'OK       HUD de bureau indépendant (GTK Layer Shell)\n'
     else
-        printf 'OPTIONNEL HUD : installer gir1.2-gtklayershell-0.1 et python3-gi-cairo\n'
-        add_unique_pkg MISSING_RECOMMENDED_PKGS "gir1.2-gtklayershell-0.1"
-        add_unique_pkg MISSING_RECOMMENDED_PKGS "python3-gi-cairo"
+        local hud_layer_pkg hud_cairo_pkg hud_gobject_pkg
+        hud_layer_pkg="$(resolve_pkg gtklayershell)"
+        hud_cairo_pkg="$(resolve_pkg cairo)"
+        hud_gobject_pkg="$(resolve_pkg pygobject)"
+        if [ "$DISTRO_FAMILY" = "fedora" ] || [ "$DISTRO_FAMILY" = "arch" ]; then
+            printf 'OPTIONNEL HUD : installer %s\n' "$hud_layer_pkg $hud_gobject_pkg $hud_cairo_pkg"
+            add_unique_pkg MISSING_RECOMMENDED_PKGS "$hud_layer_pkg"
+            add_unique_pkg MISSING_RECOMMENDED_PKGS "$hud_gobject_pkg"
+            add_unique_pkg MISSING_RECOMMENDED_PKGS "$hud_cairo_pkg"
+        else
+            printf 'OPTIONNEL HUD : installer %s\n' "$hud_layer_pkg $hud_cairo_pkg"
+            add_unique_pkg MISSING_RECOMMENDED_PKGS "$hud_layer_pkg"
+            add_unique_pkg MISSING_RECOMMENDED_PKGS "$hud_cairo_pkg"
+        fi
     fi
+
     bash "$source_dir/install-hud-fonts.sh" check || true
-    for command_name in ffmpeg ffmpegthumbnailer ffprobe python3 systemctl systemd-run; do
+    for command_name in ffmpeg ffprobe python3 systemctl systemd-run; do
         if command -v "$command_name" >/dev/null 2>&1; then
             printf 'OK       %s\n' "$command_name"
         else
             printf 'MANQUANT %s\n' "$command_name" >&2
             failed=1
             case "$command_name" in
-                ffmpeg|ffprobe) add_unique_pkg MISSING_REQUIRED_PKGS "ffmpeg" ;;
-                ffmpegthumbnailer) add_unique_pkg MISSING_REQUIRED_PKGS "ffmpegthumbnailer" ;;
-                python3) add_unique_pkg MISSING_REQUIRED_PKGS "python3" ;;
-                systemctl|systemd-run) add_unique_pkg MISSING_REQUIRED_PKGS "systemd" ;;
+                ffmpeg|ffprobe)
+                    local ffmpeg_pkg
+                    ffmpeg_pkg="$(resolve_pkg ffmpeg)"
+                    add_unique_pkg MISSING_REQUIRED_PKGS "$ffmpeg_pkg"
+                    if [ "$DISTRO_FAMILY" = "fedora" ]; then
+                        printf 'INFO     Fedora : %s fourni par les dépôts officiels (RPM Fusion ffmpeg pour codecs propriétaires).\n' "$ffmpeg_pkg"
+                    fi
+                    ;;
+                python3) add_unique_pkg MISSING_REQUIRED_PKGS "$(resolve_pkg python3)" ;;
+                systemctl|systemd-run) add_unique_pkg MISSING_REQUIRED_PKGS "$(resolve_pkg systemd)" ;;
             esac
         fi
     done
+
+    if command -v ffmpegthumbnailer >/dev/null 2>&1; then
+        printf 'OK       ffmpegthumbnailer\n'
+    else
+        printf 'OPTIONNEL ffmpegthumbnailer (miniatures vidéo)\n'
+        add_unique_pkg MISSING_RECOMMENDED_PKGS "$(resolve_pkg ffmpegthumbnailer)"
+    fi
+
     local has_video_backend=0
     for command_name in mpvpaper mpv qdbus6 qdbus; do
         if command -v "$command_name" >/dev/null 2>&1; then
@@ -145,15 +378,46 @@ check_dependencies() {
         printf 'MANQUANT mpvpaper (requis pour les fonds d’écran sous Hyprland)\n' >&2
         failed=1
         add_unique_pkg MISSING_REQUIRED_COMMANDS "mpvpaper"
+        if [ "$DISTRO_FAMILY" = "fedora" ]; then
+            add_unique_pkg MISSING_EXTERNAL_PKGS "mpvpaper (COPR)"
+        elif [ "$DISTRO_FAMILY" = "arch" ]; then
+            add_unique_pkg MISSING_EXTERNAL_PKGS "mpvpaper (AUR)"
+        fi
     fi
     if [ "$is_gnome" -eq 1 ] && ! command -v mpv >/dev/null 2>&1; then
         printf 'MANQUANT mpv (requis pour les fonds d’écran Engine sous GNOME)\n' >&2
         failed=1
-        add_unique_pkg MISSING_REQUIRED_PKGS "mpv"
+        add_unique_pkg MISSING_REQUIRED_PKGS "$(resolve_pkg mpv)"
+    elif [ "$session_type" = "x11" ] && { [ "$is_kde" -eq 1 ] || [ "$is_xfce" -eq 1 ] || [ "$desktop_kind" = "other" ]; } && ! command -v mpv >/dev/null 2>&1; then
+        printf 'MANQUANT mpv (requis pour les fonds d’écran Engine sous %s)\n' "${desktop_kind} X11" >&2
+        failed=1
+        add_unique_pkg MISSING_REQUIRED_PKGS "$(resolve_pkg mpv)"
     fi
     if [ "$has_video_backend" -eq 0 ]; then
         printf 'ATTENTION aucun backend vidéo détecté (mpvpaper, mpv ou qdbus6)\n' >&2
-        add_unique_pkg MISSING_RECOMMENDED_PKGS "mpv"
+        local mpv_pkg
+        mpv_pkg="$(resolve_pkg mpv)"
+        local already_req=0 existing_req
+        for existing_req in "${MISSING_REQUIRED_PKGS[@]:-}"; do
+            [ "$existing_req" = "$mpv_pkg" ] && already_req=1 && break
+        done
+        if [ "$already_req" -eq 0 ]; then
+            add_unique_pkg MISSING_RECOMMENDED_PKGS "$mpv_pkg"
+        fi
+    fi
+    if [ "$session_type" = "x11" ] || [ "$DISTRO_FAMILY" != "" ]; then
+        local diag_pkgs=""
+        if ! command -v wmctrl >/dev/null 2>&1; then
+            diag_pkgs="$(resolve_pkg wmctrl)"
+        fi
+        if ! command -v xprop >/dev/null 2>&1; then
+            local xprop_pkg
+            xprop_pkg="$(resolve_pkg xprop)"
+            diag_pkgs="${diag_pkgs:+${diag_pkgs} }${xprop_pkg}"
+        fi
+        if [ -n "$diag_pkgs" ]; then
+            printf 'INFO     Outils de diagnostic X11 (optionnels, non requis) : %s\n' "$diag_pkgs"
+        fi
     fi
     local engine_js_runtime
     engine_js_runtime="$(PYTHONPATH="$source_dir" python3 -c 'from mpvpaper_download import javascript_runtime; name, path = javascript_runtime(); print(f"{name}:{path}" if name and path else "")' 2>/dev/null || true)"
@@ -172,29 +436,84 @@ check_dependencies() {
         2>/dev/null; then
         printf 'OK       GTK4 et Libadwaita\n'
     else
-        printf 'MANQUANT python3-gi, gir1.2-gtk-4.0 ou gir1.2-adw-1\n' >&2
+        local pygobj_pkg gtk4_pkg adw_pkg
+        pygobj_pkg="$(resolve_pkg pygobject)"
+        gtk4_pkg="$(resolve_pkg gtk4)"
+        adw_pkg="$(resolve_pkg libadwaita)"
+        printf 'MANQUANT %s (liaisons GTK4 / Libadwaita)\n' "$pygobj_pkg $gtk4_pkg $adw_pkg" >&2
         failed=1
-        add_unique_pkg MISSING_REQUIRED_PKGS "python3-gi"
-        add_unique_pkg MISSING_REQUIRED_PKGS "gir1.2-gtk-4.0"
-        add_unique_pkg MISSING_REQUIRED_PKGS "gir1.2-adw-1"
+        add_unique_pkg MISSING_REQUIRED_PKGS "$pygobj_pkg"
+        add_unique_pkg MISSING_REQUIRED_PKGS "$gtk4_pkg"
+        add_unique_pkg MISSING_REQUIRED_PKGS "$adw_pkg"
     fi
-    if python3 -c "import gi; gi.require_version('WebKit', '6.0')" 2>/dev/null; then
+    if python3 -c "import gi; gi.require_version('WebKit', '6.0'); from gi.repository import WebKit" 2>/dev/null; then
         printf 'OK       WebKitGTK 6.0 (navigateur intégré)\n'
     else
-        printf 'OPTIONNEL WebKitGTK 6.0 absent; le navigateur intégré sera désactivé\n'
-        add_unique_pkg MISSING_RECOMMENDED_PKGS "gir1.2-webkit-6.0"
+        local webkit_pkg
+        webkit_pkg="$(resolve_pkg webkit)"
+        if [ "${MPVPAPER_ENGINE_MINIMAL:-0}" = 1 ]; then
+            printf 'OPTIONNEL WebKitGTK 6.0 absent; le navigateur intégré sera désactivé\n'
+            add_unique_pkg MISSING_RECOMMENDED_PKGS "$webkit_pkg"
+        else
+            printf 'MANQUANT WebKitGTK 6.0 (%s — navigateur intégré)\n' "$webkit_pkg"
+            add_unique_pkg MISSING_REQUIRED_PKGS "$webkit_pkg"
+            failed=1
+        fi
     fi
 
     if [ "${#MISSING_REQUIRED_PKGS[@]}" -gt 0 ]; then
-        printf 'Commande requise : sudo apt-get install -y %s\n' "${MISSING_REQUIRED_PKGS[*]}"
+        local req_cmd
+        req_cmd="$(format_install_command "${MISSING_REQUIRED_PKGS[*]}")"
+        if [ -n "$req_cmd" ]; then
+            printf 'Commande requise : %s\n' "$req_cmd"
+        else
+            printf 'Dépendances requises absentes — gestionnaire de paquets non détecté pour %s. Installez : %s\n' \
+                "${DISTRO_NAME:-${DISTRO_ID:-distribution inconnue}}" "${MISSING_REQUIRED_PKGS[*]}" >&2
+        fi
     fi
     if [ "${#MISSING_RECOMMENDED_PKGS[@]}" -gt 0 ]; then
-        printf 'Commande recommandée : sudo apt-get install -y %s\n' "${MISSING_RECOMMENDED_PKGS[*]}"
+        local rec_cmd
+        rec_cmd="$(format_install_command "${MISSING_RECOMMENDED_PKGS[*]}")"
+        if [ -n "$rec_cmd" ]; then
+            printf 'Commande recommandée : %s\n' "$rec_cmd"
+        fi
+    fi
+    if [ "${#MISSING_EXTERNAL_PKGS[@]}" -gt 0 ]; then
+        printf 'Paquets hors dépôts officiels de base (installation manuelle) : %s\n' "${MISSING_EXTERNAL_PKGS[*]}" >&2
     fi
     if [ "${#MISSING_REQUIRED_COMMANDS[@]}" -gt 0 ]; then
         printf 'À installer manuellement pour Hyprland : %s\n' "${MISSING_REQUIRED_COMMANDS[*]}" >&2
     fi
     return "$failed"
+}
+
+run_pkg_install() {
+    local -a pkgs=("$@")
+    local -a elevate=()
+    if [ "${EUID:-1000}" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+        elevate=("sudo")
+    fi
+    case "$PKG_MANAGER" in
+        apt-get)
+            "${elevate[@]}" "$PKG_MANAGER_PATH" update \
+                && "${elevate[@]}" "$PKG_MANAGER_PATH" install --no-install-recommends -y -- "${pkgs[@]}"
+            ;;
+        apt)
+            "${elevate[@]}" "$PKG_MANAGER_PATH" update \
+                && "${elevate[@]}" "$PKG_MANAGER_PATH" install --no-install-recommends -y -- "${pkgs[@]}"
+            ;;
+        dnf|dnf5)
+            "${elevate[@]}" "$PKG_MANAGER_PATH" install -y -- "${pkgs[@]}"
+            ;;
+        pacman)
+            "${elevate[@]}" "$PKG_MANAGER_PATH" -S --needed -- "${pkgs[@]}"
+            ;;
+        *)
+            printf 'Aucun gestionnaire de paquets compatible détecté pour « %s » ; aucune commande automatique exécutée.\n' \
+                "${DISTRO_NAME:-${DISTRO_ID:-distribution inconnue}}" >&2
+            return 1
+            ;;
+    esac
 }
 
 prompt_missing_dependencies() {
@@ -240,17 +559,38 @@ prompt_missing_dependencies() {
     esac
 
     if [ "${#to_install[@]}" -gt 0 ]; then
-        printf 'Exécution : sudo apt-get update && sudo apt-get install -y %s\n' "${to_install[*]}"
-        if command -v sudo >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y "${to_install[@]}"
-        else
-            apt-get update && apt-get install -y "${to_install[@]}"
+        local cmd_preview
+        cmd_preview="$(format_install_command "${to_install[*]}")"
+        if [ -z "$cmd_preview" ] || [ -z "$PKG_MANAGER_PATH" ]; then
+            printf 'Aucun gestionnaire de paquets compatible détecté pour « %s » ; aucune commande automatique exécutée.\n' \
+                "${DISTRO_NAME:-${DISTRO_ID:-distribution inconnue}}" >&2
+            return 1
         fi
-        check_dependencies || true
+        printf 'Exécution : %s\n' "$cmd_preview"
+        run_pkg_install "${to_install[@]}"
+        if ! check_dependencies; then
+            printf 'AVERTISSEMENT certaines dépendances requises restent absentes après l’installation.\n' >&2
+            return 1
+        fi
     fi
 }
 
-action="${1:-install}"
+action="install"
+MPVPAPER_ENGINE_MINIMAL="${MPVPAPER_ENGINE_MINIMAL:-0}"
+for arg in "$@"; do
+    case "$arg" in
+        --minimal)
+            MPVPAPER_ENGINE_MINIMAL=1
+            ;;
+        check|install|restore)
+            action="$arg"
+            ;;
+        *)
+            printf 'Usage : %s [check|install|restore] [--minimal]\n' "$0" >&2
+            exit 2
+            ;;
+    esac
+done
 if [ "$action" = check ]; then
     check_dependencies
     exit
@@ -265,10 +605,6 @@ if [ "$action" = restore ]; then
     update-desktop-database "$desktop_dir" >/dev/null 2>&1 || true
     printf 'MPVpaper Engine retiré ; fichiers personnalisés non suivis conservés.\n'
     exit 0
-fi
-if [ "$action" != install ]; then
-    printf 'Usage : %s [check|install|restore]\n' "$0" >&2
-    exit 2
 fi
 
 if [ "${MPVPAPER_ENGINE_SKIP_DEPENDENCY_CHECK:-0}" != 1 ]; then

@@ -14,6 +14,46 @@ from .hud_layers import detect_layers, panel_rects, HudLayerError
 from .monitors import detect_monitors, MonitorError, MonitorInfo
 
 
+def is_hyprland_session(environ=None) -> bool:
+    env = os.environ if environ is None else environ
+    desktop = env.get("XDG_CURRENT_DESKTOP", "").casefold()
+    return bool(env.get("HYPRLAND_INSTANCE_SIGNATURE")) or "hyprland" in desktop
+
+
+def configure_x11_hud_window(window, monitor) -> None:
+    """Configure an X11 HUD window as click-through, below apps, on all desktops."""
+    from gi.repository import Gdk
+    window.set_type_hint(Gdk.WindowTypeHint.NORMAL)
+    window.set_keep_below(True)
+    window.set_skip_taskbar_hint(True)
+    window.set_skip_pager_hint(True)
+    window.set_accept_focus(False)
+    window.set_focus_on_map(False)
+    window.stick()
+    width = max(1, int(monitor.width))
+    height = max(1, int(monitor.height))
+    window.set_default_size(width, height)
+    window.resize(width, height)
+    window.move(int(monitor.x or 0), int(monitor.y or 0))
+
+
+def missing_hud_dependency_hint(os_release: Path = Path("/etc/os-release")) -> str:
+    """Return a distro-accurate installation hint for GTK3 layer-shell/cairo."""
+    from .dependency_advisor import read_os_release
+    info = read_os_release(os_release)
+    family = info.get("family", "")
+    if family == "fedora":
+        return "Installer gtk-layer-shell, python3-gobject et python3-cairo."
+    if family == "arch":
+        return "Installer gtk-layer-shell, python-gobject et python-cairo."
+    if family == "debian":
+        return "Installer gir1.2-gtklayershell-0.1 et python3-gi-cairo."
+    return ("Installer les liaisons GTK3 layer-shell et Cairo pour votre distribution "
+            "(Debian/Ubuntu: gir1.2-gtklayershell-0.1 python3-gi-cairo ; "
+            "Fedora: gtk-layer-shell python3-gobject python3-cairo ; "
+            "Arch: gtk-layer-shell python-gobject python-cairo).")
+
+
 def gdk_monitors(display, settings):
     """Build logical monitor data without hyprctl during early session startup."""
     configured = [
@@ -154,19 +194,21 @@ def main():
                          GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
                 GtkLayerShell.set_anchor(window, edge, True)
         else:
-            # KWin stacks a below-normal window above the desktop wallpaper and
-            # below application windows and panels. It therefore behaves like
-            # a non-exclusive background layer without covering the taskbar.
-            window.set_type_hint(Gdk.WindowTypeHint.NORMAL)
-            window.set_keep_below(True)
-            window.set_skip_taskbar_hint(True)
-            window.set_skip_pager_hint(True)
-            window.set_accept_focus(False)
-            window.set_focus_on_map(False)
-            window.set_default_size(int(monitor.width), int(monitor.height))
-            window.move(int(monitor.x), int(monitor.y))
-        window.connect("realize", lambda widget: widget.get_window().input_shape_combine_region(
-            cairo.Region(), 0, 0))
+            # KWin, Xfwm4, and Mutter stack a below-normal window above the
+            # desktop wallpaper and below application windows and panels.
+            # Calling stick() requests _NET_WM_DESKTOP=0xFFFFFFFF and
+            # _NET_WM_STATE_STICKY so the HUD remains visible on every desktop.
+            configure_x11_hud_window(window, monitor)
+
+        def on_realize(widget):
+            gdk_window = widget.get_window()
+            if gdk_window is None:
+                return
+            gdk_window.input_shape_combine_region(cairo.Region(), 0, 0)
+            if backend != "wayland":
+                widget.stick()
+
+        window.connect("realize", on_realize)
 
         def paint(widget, context):
             context.set_operator(cairo.OPERATOR_SOURCE)
@@ -196,16 +238,20 @@ def main():
         except (OSError, ValueError):
             return True
         if time.monotonic() - last_discovery >= 2:
-            try:
-                monitors = detect_monitors()
-            except MonitorError:
+            if is_hyprland_session():
+                try:
+                    monitors = detect_monitors()
+                except MonitorError:
+                    monitors = []
+                try:
+                    layers = detect_layers()
+                except HudLayerError:
+                    layers = []
+            else:
                 monitors = []
+                layers = []
             if not monitors:
                 monitors = gdk_monitors(display, payload.get("settings", {}))
-            try:
-                layers = detect_layers()
-            except HudLayerError:
-                layers = []
             last_discovery = time.monotonic()
         palette = _palette(config_home.parent / "waybar" / "panel-colors.css")
         try:
@@ -262,6 +308,6 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (ImportError, ValueError) as error:
-        print(f"Desktop HUD: {error}. Installer gir1.2-gtklayershell-0.1 et python3-gi-cairo.",
+        print(f"Desktop HUD: {error}. {missing_hud_dependency_hint()}",
               file=sys.stderr)
         raise SystemExit(1)

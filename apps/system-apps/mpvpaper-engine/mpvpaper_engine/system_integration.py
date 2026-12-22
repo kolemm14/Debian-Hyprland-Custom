@@ -36,6 +36,24 @@ def is_gnome_extension_installed(home: Path | None = None) -> bool:
     return any(path.is_file() for path in candidates)
 
 
+def _parse_gnome_extension_info(stdout: str) -> bool:
+    """Parse `gnome-extensions info` without substring false positives."""
+    positive = {"enabled", "active", "yes", "oui", "true", "activé", "activée", "actif"}
+    negative = {"disabled", "inactive", "no", "non", "false", "désactivé", "désactivée", "inactif", "error", "out_of_date"}
+    state_seen = None
+    for line in stdout.splitlines():
+        lower = line.strip().lower()
+        if not lower.startswith(("state:", "état:", "enabled:")):
+            continue
+        _, _, raw_value = lower.partition(":")
+        value = raw_value.strip().strip(".,;").split()[0] if raw_value.strip() else ""
+        if value in negative:
+            return False
+        if value in positive:
+            state_seen = True
+    return bool(state_seen)
+
+
 def is_gnome_extension_enabled(
     runner: Callable = subprocess.run,
     which: Callable[[str], str | None] | None = None,
@@ -51,11 +69,7 @@ def is_gnome_extension_enabled(
             )
             if res.returncode != 0:
                 return False
-            for line in res.stdout.splitlines():
-                lower = line.strip().lower()
-                if lower.startswith(("state:", "état:", "enabled:")):
-                    return "enabled" in lower or "active" in lower or "yes" in lower or "oui" in lower
-            return False
+            return _parse_gnome_extension_info(res.stdout)
         except (OSError, subprocess.TimeoutExpired):
             return False
     gsettings = _which("gsettings")
@@ -217,6 +231,7 @@ def detect_environment(
         matched_wlroots = "niri"
     is_gnome = any("gnome" in d for d in desktops)
     is_kde = any("kde" in d or "plasma" in d for d in desktops)
+    is_xfce = any("xfce" in d for d in desktops)
 
     if is_hyprland:
         lock_tool = hyprlock or swaylock or loginctl
@@ -299,6 +314,40 @@ def detect_environment(
             supports_layer_shell=layer_shell,
             supports_video_wallpaper=backend != "unsupported",
             plasma_plugin_installed=plugin_installed,
+            walpe_installed=walpe_available,
+        )
+
+    if is_xfce:
+        xflock = _which("xflock4") or _which("xfce4-screensaver-command")
+        lock_tool = "xflock4" if _which("xflock4") else ("loginctl" if loginctl else None)
+        if session_type == "x11":
+            backend = "x11_mpv" if mpv else ("walpe" if walpe_available else "unsupported")
+            return DesktopEnvironmentInfo(
+                desktop="XFCE",
+                session_type="x11",
+                lock_supported=bool(xflock or loginctl),
+                screensaver_supported=False,
+                detected_lock_tool=lock_tool,
+                detected_idle_tool=None,
+                details="XFCE Desktop Environment (Xfwm4 / X11)",
+                compositor="xfwm4",
+                video_backend=backend,
+                supports_layer_shell=False,
+                supports_video_wallpaper=backend != "unsupported",
+                walpe_installed=walpe_available,
+            )
+        return DesktopEnvironmentInfo(
+            desktop="XFCE",
+            session_type=session_type,
+            lock_supported=bool(xflock or loginctl),
+            screensaver_supported=False,
+            detected_lock_tool=lock_tool,
+            detected_idle_tool=None,
+            details="XFCE Wayland session (expérimentale — xfwm4 est strictement X11)",
+            compositor="unknown",
+            video_backend="walpe" if walpe_available else "unsupported",
+            supports_layer_shell=False,
+            supports_video_wallpaper=walpe_available,
             walpe_installed=walpe_available,
         )
 

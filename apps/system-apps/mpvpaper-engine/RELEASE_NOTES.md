@@ -1,23 +1,30 @@
 # MPVpaper Engine 1.3.2
 
-Cette version ajoute une page **Télécharger par URL** basée sur l’environnement yt-dlp privé d’Engine.
+### Video Demonstration
+
+Watch MPVpaper Engine in action across different Linux desktop environments, including GNOME, KDE Plasma, Hyprland, Fedora and XFCE.
+
+▶ Watch the video: https://youtu.be/eOYDskgvTQs
 
 ## Modifications
 
-- Analyse les métadonnées disponibles (titre, créateur, miniature et durée) pour YouTube et les autres URL prises en charge par yt-dlp. Les liens HTTPS directs vers des fichiers vidéo sont également acceptés.
-- Télécharge une seule vidéo par défaut avec sélection de qualité, progression, vitesse/taille disponibles et annulation. Les téléchargements vérifient la résolution obtenue et nettoient les fichiers temporaires à l’annulation ou à l’échec.
-- Enregistre dans la bibliothèque l’URL d’origine, le fournisseur, le titre et le créateur lorsqu’ils sont disponibles.
-- L’environnement Python privé installe yt-dlp stable et yt-dlp-ejs. Les diagnostics contrôlent également la présence de Deno 2.3+ ou Node.js 22+; aucun yt-dlp Python système n’est requis.
-- Corrige la sélection de piste audio lors de la réactivation du son et ajoute une entrée desktop compatible avec la classe de fenêtre Waybar.
-- Les confirmations répétées de licence et le champ de licence du parcours de téléchargement ont été supprimés. Les anciennes données de licence restent préservées dans la bibliothèque.
+- **Support multi-distributions Linux** : prise en charge d’`apt` / `apt-get` (Debian/Ubuntu et dérivés), `dnf` / `dnf5` (Fedora et dérivés) et `pacman` (Arch Linux et dérivés) dans l’installateur et le diagnostic des dépendances.
+- **Navigateur intégré WebKitGTK 6.0** : installation automatique dans le profil normal (`gir1.2-webkit-6.0`, `webkitgtk6.0`, `webkitgtk-6.0`), diagnostic Python GI dédié dans `dependency_advisor.py` et option `--minimal` conservée.
+- **Thèmes clair, sombre et automatique** : palette unifiée via `Adw.StyleManager` avec contraste WCAG AA et compatibilité du thème dynamique.
+- **Compatibilité HUD améliorée** : prise en charge affinée sous X11, Wayland et Hyprland.
+- **Importation locale améliorée** : bouton dédié pour importer directement une image, une vidéo ou un `project.json`, et prise en charge des dossiers de médias sans manifeste.
+- **Suivi des téléchargements et conversions FFmpeg** : progression temps réel (`yt-dlp` et FFmpeg `-progress pipe:1` en 1080p H.264), séparation claire des phases, nommage dérivé du fichier original et notifications de fin sans doublon.
+- **Interface responsive et tri de la bibliothèque** : contrôles de fenêtre natifs, adaptation de la grille et tri par **Récent**, **A–Z** et **Taille**.
+- **Téléchargement par URL** : analyse des métadonnées, environnement `yt-dlp` privé et choix de qualité.
+- **Corrections et tests** : fiabilisation de la corbeille (erreurs visibles, restauration des scènes), correction de la fuite de signal de l’extension GNOME et ajout de tests automatisés.
 
 ## Compatibilité et limites
 
-- yt-dlp ne contourne pas les contenus privés, payants, protégés par DRM ou nécessitant une authentification. Les restrictions du fournisseur peuvent aussi empêcher l’accès normal à une vidéo.
-- La compatibilité des fournisseurs dépend de yt-dlp et peut évoluer en amont.
+- `yt-dlp` ne contourne pas les contenus privés, payants, protégés par DRM ou nécessitant une authentification. Les restrictions du fournisseur peuvent aussi empêcher l’accès normal à une vidéo.
+- La compatibilité des fournisseurs dépend de `yt-dlp` et peut évoluer en amont.
 - Cette release fournit les sources du dépôt, pas de binaire autonome.
 
 ## Validation
 
-- La suite complète MPVpaper Engine est exécutée avant publication; les résultats sont consignés dans le bilan de release.
-- Installation et restauration testées depuis un checkout GitHub propre.
+- Suite de tests automatisés MPVpaper Engine exécutée (660 tests) et vérifications de syntaxe (`bash -n`, `compileall`, `git diff --check`) validées.
+- Installation et restauration testées par simulation multi-distributions.

@@ -1,22 +1,30 @@
-# MPVpaper Engine 1.3.1
+# MPVpaper Engine 1.3.2
 
-Corrective release: GNOME Wayland framing now follows the detected geometry of each display.
+### Video Demonstration
+
+Watch MPVpaper Engine in action across different Linux desktop environments, including GNOME, KDE Plasma, Hyprland, Fedora and XFCE.
+
+▶ Watch the video: https://youtu.be/eOYDskgvTQs
 
 ## Changes
 
-- MPV receives the target output width and height at startup. Wallpaper framing therefore adapts to displays with resolutions different from the media, including non-Full-HD displays.
-- Added a targeted regression check for a 2560×1440 output positioned in a multi-display desktop.
-- Reorganized the application documentation and clarified dependencies declared by the installer.
+- **Linux multi-distribution support**: `apt` / `apt-get` (Debian/Ubuntu and derivatives), `dnf` / `dnf5` (Fedora and derivatives), and `pacman` (Arch Linux and derivatives) in both the installer and dependency advisor.
+- **Built-in browser powered by WebKitGTK 6.0**: installed by default in the normal profile (`gir1.2-webkit-6.0`, `webkitgtk6.0`, `webkitgtk-6.0`), real Python GI availability diagnostics in `dependency_advisor.py`, and `--minimal` install option preserved.
+- **Light, dark, and automatic themes**: unified palette via `Adw.StyleManager` with WCAG AA contrast and dynamic wallpaper accent compatibility.
+- **Improved HUD compatibility**: refined behavior across X11, Wayland, and Hyprland.
+- **Improved local media and project importing**: dedicated media file picker (images, videos, `project.json`) and support for media folders without a manifest.
+- **Download progress and FFmpeg conversion monitoring**: real-time `yt-dlp` and FFmpeg `-progress pipe:1` tracking for 1080p H.264, explicit phase separation, original-derived output filenames, and deduplicated completion notifications.
+- **Responsive interface and library sorting**: native window controls, adaptive layout, and sorting by **Recent**, **A–Z**, and **Size**.
+- **URL downloads**: metadata inspection, private `yt-dlp` environment, and quality selection.
+- **Bug fixes and additional tests**: reliable trash/restore feedback (including scene projects), GNOME extension signal-leak fix, and expanded automated test coverage.
 
 ## Compatibility and limits
 
-- The GNOME extension repositions and resizes the actor when monitor geometry changes. MPV receives the output geometry at startup; restart the output if the player does not immediately adopt a changed resolution.
-- The GNOME extension uses internal Shell APIs. Automated checks do not replace visual validation across GNOME versions, multi-display configurations, and graphics drivers.
+- `yt-dlp` does not bypass private, paid, DRM-protected, or authenticated content. Provider restrictions may also prevent normal access to a video.
+- Provider compatibility depends on `yt-dlp` and may change upstream.
+- GitHub provides source archives; this release does not publish a standalone binary.
 
 ## Validation
 
-- Targeted multi-desktop tests: 17 passed.
-- Python compilation and `git diff --check`: passed.
-- MPV's active geometry on eDP-1 was checked through IPC at 1920×1080. A GNOME screenshot was unavailable for visual validation.
-
-GitHub provides source ZIP and tar.gz archives; this release does not publish a standalone binary.
+- MPVpaper Engine automated test suite (660 tests) and syntax checks (`bash -n`, `compileall`, `git diff --check`) passed.
+- Multi-distribution install and restore behavior verified in isolated simulations.

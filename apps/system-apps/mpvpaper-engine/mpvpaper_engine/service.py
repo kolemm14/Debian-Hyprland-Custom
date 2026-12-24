@@ -15,9 +15,9 @@ from . import __version__
 from .config import EngineConfig, load_config, save_config, validate_output_name
 from .ipc import EngineServer, PROTOCOL_VERSION, RPCError
 from .logging import configure_logging
-from .models import PerformanceMode, PlaybackState, PlaybackStatus
+from .models import MediaType, PerformanceMode, PlaybackState, PlaybackStatus
 from .paths import EnginePaths
-from .playback import PlaybackController, PlaybackError
+from .playback import MpvClient, PlaybackController, PlaybackError
 from .playback import mpv_socket_candidates
 from .state import EngineState, STATE_VERSION, StateStore, playback_state_to_dict
 from .theme_sync import ThemeSync
@@ -26,7 +26,16 @@ from .runtimes.runtime_manager import RuntimeManager
 from .runtimes.mpv_runtime import MpvRuntime
 from .task_manager import TaskManager
 from .library import Library, LibraryError
+from .history import HistoryManager
 from .playlists import PlaylistManager
+from .rotation import RotationManager
+from .transitions import (
+    TransitionSpec,
+    apply_swww_transition,
+    detect_transition_capabilities,
+    resolve_transition,
+    run_mpv_brightness_fade,
+)
 from .recommendations import RecommendationEngine
 
 
@@ -92,7 +101,16 @@ class EngineService:
         self.theme_sync = ThemeSync(self.paths)
         self.task_manager = TaskManager(self.paths)
         self.library = Library(self.paths)
+        self.history = HistoryManager(self.library)
         self.playlist_manager = PlaylistManager(self.library)
+        self.rotation_manager = RotationManager(
+            self.playlist_manager,
+            self.history,
+            apply_wallpaper=self._apply_rotation_wallpaper,
+            pause_output=self._pause_output_safe,
+            resume_output=self._resume_output_safe,
+            get_performance_profile=self._output_performance_profile,
+        )
         self.recommendation_engine = RecommendationEngine(self.paths)
         self.server = EngineServer(self._methods(), self.paths)
         self._stop_event = threading.Event()
@@ -155,6 +173,11 @@ class EngineService:
             "library_import": self._library_import,
             "library.delete": self._library_delete,
             "library_delete": self._library_delete,
+            "library.rename": self._library_rename,
+            "library.recover": self._library_recover,
+            "library_recover": self._library_recover,
+            "library.recovery_candidates": self._library_recovery_candidates,
+            "library.apply_recovery": self._library_apply_recovery,
             "hub.import": self._hub_import,
             "hub_import": self._hub_import,
             "hub.v1.download": self._hub_v1_download,
@@ -162,10 +185,30 @@ class EngineService:
             "hub.v1.apply": self._hub_v1_apply,
             "playlists.list": self._playlists_list,
             "playlists_list": self._playlists_list,
+            "playlists.get": self._playlists_get,
+            "playlists.summary": self._playlists_summary,
             "playlists.create": self._playlists_create,
             "playlists_create": self._playlists_create,
+            "playlists.update": self._playlists_update,
+            "playlists.rename": self._playlists_rename,
             "playlists.delete": self._playlists_delete,
             "playlists_delete": self._playlists_delete,
+            "playlists.add": self._playlists_add,
+            "playlists.add_many": self._playlists_add_many,
+            "playlists.remove": self._playlists_remove,
+            "playlists.reorder": self._playlists_reorder,
+            "playlists.move_item": self._playlists_move_item,
+            "rotation.start_playlist": self._rotation_start_playlist,
+            "rotation.start_global": self._rotation_start_global,
+            "rotation.pause": self._rotation_pause,
+            "rotation.resume": self._rotation_resume,
+            "rotation.stop": self._rotation_stop,
+            "rotation.next": self._rotation_next,
+            "rotation.prev": self._rotation_prev,
+            "rotation.status": self._rotation_status,
+            "rotation.status_all": self._rotation_status_all,
+            "rotation.media_finished": self._rotation_media_finished,
+            "transitions.capabilities": self._transitions_capabilities,
             "recommendations.list": self._recommendations_list,
             "recommendations_list": self._recommendations_list,
         }
@@ -476,19 +519,127 @@ class EngineService:
         result = self._play({"output": output, "wallpaper": str(wallpaper.path)})
         return {"wallpaper_id": wallpaper_id, **result}
 
+    def _library_rename(self, params: dict[str, Any]) -> dict[str, Any]:
+        wallpaper_id = params.get("id") or params.get("wallpaper_id")
+        new_name = params.get("name") or params.get("new_name")
+        if wallpaper_id is None or not isinstance(new_name, str) or not new_name.strip():
+            raise RPCError("invalid_params", "wallpaper id and new name required")
+        rename_file = bool(params.get("rename_file", True))
+        try:
+            wp = self.library.rename_wallpaper(
+                int(wallpaper_id),
+                new_name,
+                rename_file=rename_file,
+                library_roots=self._default_library_roots(),
+            )
+            return self._wallpaper_to_dict(wp)
+        except KeyError:
+            raise RPCError("not_found", f"Wallpaper introuvable : {wallpaper_id}")
+        except Exception as error:
+            raise RPCError("rename_error", str(error))
+
+    def _library_recover(self, params: dict[str, Any]) -> dict[str, Any]:
+        roots = params.get("roots")
+        root_paths = [Path(r) for r in roots] if isinstance(roots, list) and roots else self._default_library_roots()
+        return self.library.recover_missing(root_paths)
+
+    def _library_recovery_candidates(self, params: dict[str, Any]) -> dict[str, Any]:
+        wallpaper_id = params.get("id") or params.get("wallpaper_id")
+        if wallpaper_id is None:
+            raise RPCError("invalid_params", "wallpaper id required")
+        roots = params.get("roots")
+        root_paths = [Path(r) for r in roots] if isinstance(roots, list) and roots else self._default_library_roots()
+        try:
+            return self.library.find_recovery_candidates(int(wallpaper_id), root_paths)
+        except KeyError:
+            raise RPCError("not_found", f"Wallpaper introuvable : {wallpaper_id}")
+
+    def _library_apply_recovery(self, params: dict[str, Any]) -> dict[str, Any]:
+        wallpaper_id = params.get("id") or params.get("wallpaper_id")
+        new_path = params.get("path") or params.get("new_path")
+        if wallpaper_id is None or not new_path or not isinstance(new_path, str):
+            raise RPCError("invalid_params", "wallpaper id and new path required")
+        try:
+            wp = self.library.apply_recovery(int(wallpaper_id), Path(new_path))
+            return self._wallpaper_to_dict(wp)
+        except KeyError:
+            raise RPCError("not_found", f"Wallpaper introuvable : {wallpaper_id}")
+        except Exception as error:
+            raise RPCError("recovery_error", str(error))
+
+    def _output_performance_profile(self, output: str) -> PerformanceMode:
+        raw = self.config.outputs.get(output, {}).get("performance_profile", PerformanceMode.AUTO.value)
+        try:
+            return PerformanceMode(raw)
+        except (TypeError, ValueError):
+            return PerformanceMode.AUTO
+
+    def _pause_output_safe(self, output: str) -> None:
+        self._require_mpv(output)
+        self.playback.pause(output)
+
+    def _resume_output_safe(self, output: str) -> None:
+        self._require_mpv(output)
+        self.playback.resume(output)
+
+    def _find_live_mpv_client(self, output: str) -> MpvClient | None:
+        for sock in mpv_socket_candidates(self.paths, output):
+            if sock.is_socket():
+                return MpvClient(sock, timeout=1.0)
+        return None
+
+    def _apply_rotation_wallpaper(
+        self, output: str, wallpaper: Any, transition_spec: TransitionSpec
+    ) -> dict[str, Any]:
+        perf = self._output_performance_profile(output)
+        mpv_client = self._find_live_mpv_client(output)
+        result = resolve_transition(
+            transition_spec,
+            media_type=wallpaper.media_type,
+            performance_profile=perf,
+            has_mpv_ipc=mpv_client is not None,
+        )
+        if result.backend == "swww":
+            if apply_swww_transition(str(wallpaper.path), output, result.applied, result.duration_ms):
+                return result.as_dict()
+        if result.backend == "mpv-brightness" and mpv_client is not None:
+            run_mpv_brightness_fade(
+                mpv_client,
+                lambda: self._play({"output": output, "wallpaper": str(wallpaper.path)}),
+                result.duration_ms,
+            )
+            return result.as_dict()
+        self._play({"output": output, "wallpaper": str(wallpaper.path)})
+        return result.as_dict()
+
+    def _playlist_to_dict(self, p: Any, *, include_items: bool = True) -> dict[str, Any]:
+        summary = self.playlist_manager.summary(p.id)
+        data = {
+            **summary,
+            "items": [self._wallpaper_to_dict(w) for w in self.playlist_manager.items(p.id)] if include_items else [],
+        }
+        return data
+
     def _playlists_list(self, params: dict[str, Any]) -> list[dict[str, Any]]:
-        playlists = self.playlist_manager.list()
-        res = []
-        for p in playlists:
-            items = self.playlist_manager.items(p.id)
-            res.append({
-                "id": p.id,
-                "name": p.name,
-                "mode": p.mode.value,
-                "interval_seconds": p.interval_seconds,
-                "items": [self._wallpaper_to_dict(w) for w in items],
-            })
-        return res
+        return [self._playlist_to_dict(p) for p in self.playlist_manager.list()]
+
+    def _playlists_get(self, params: dict[str, Any]) -> dict[str, Any]:
+        playlist_id = params.get("id") or params.get("playlist_id")
+        if playlist_id is None:
+            raise RPCError("invalid_params", "playlist id required")
+        try:
+            return self._playlist_to_dict(self.playlist_manager.get(int(playlist_id)))
+        except KeyError:
+            raise RPCError("not_found", f"Playlist introuvable : {playlist_id}")
+
+    def _playlists_summary(self, params: dict[str, Any]) -> dict[str, Any]:
+        playlist_id = params.get("id") or params.get("playlist_id")
+        if playlist_id is None:
+            raise RPCError("invalid_params", "playlist id required")
+        try:
+            return self.playlist_manager.summary(int(playlist_id))
+        except KeyError:
+            raise RPCError("not_found", f"Playlist introuvable : {playlist_id}")
 
     def _playlists_create(self, params: dict[str, Any]) -> dict[str, Any]:
         name = params.get("name", "").strip()
@@ -500,17 +651,55 @@ class EngineService:
         interval = params.get("interval_seconds")
         if interval is not None and interval not in (300, 600, 1800, 3600, 7200):
             interval = None
+        kwargs: dict[str, Any] = {
+            "description": str(params.get("description", "") or ""),
+        }
+        if "image_duration_seconds" in params and params["image_duration_seconds"] is not None:
+            kwargs["image_duration_seconds"] = params["image_duration_seconds"]
+        if "video_repeat_policy" in params and params["video_repeat_policy"] is not None:
+            kwargs["video_repeat_policy"] = params["video_repeat_policy"]
+        if "transition_type" in params and params["transition_type"] is not None:
+            kwargs["transition_type"] = params["transition_type"]
+        if "transition_duration_ms" in params and params["transition_duration_ms"] is not None:
+            kwargs["transition_duration_ms"] = params["transition_duration_ms"]
+        if "loop_playlist" in params and params["loop_playlist"] is not None:
+            kwargs["loop_playlist"] = bool(params["loop_playlist"])
         try:
-            pl = self.playlist_manager.create(name, mode=mode, interval_seconds=interval)
+            pl = self.playlist_manager.create(name, mode=mode, interval_seconds=interval, **kwargs)
         except Exception as e:
             raise RPCError("invalid_params", str(e))
-        return {
-            "id": pl.id,
-            "name": pl.name,
-            "mode": pl.mode.value,
-            "interval_seconds": pl.interval_seconds,
-            "items": [],
-        }
+        return self._playlist_to_dict(pl)
+
+    def _playlists_update(self, params: dict[str, Any]) -> dict[str, Any]:
+        playlist_id = params.get("id") or params.get("playlist_id")
+        if playlist_id is None:
+            raise RPCError("invalid_params", "playlist id required")
+        allowed = (
+            "name", "description", "mode", "interval_seconds",
+            "image_duration_seconds", "video_repeat_policy",
+            "transition_type", "transition_duration_ms", "loop_playlist",
+        )
+        kwargs = {k: params[k] for k in allowed if k in params}
+        try:
+            pl = self.playlist_manager.update(int(playlist_id), **kwargs)
+            return self._playlist_to_dict(pl)
+        except KeyError:
+            raise RPCError("not_found", f"Playlist introuvable : {playlist_id}")
+        except ValueError as error:
+            raise RPCError("invalid_params", str(error))
+
+    def _playlists_rename(self, params: dict[str, Any]) -> dict[str, Any]:
+        playlist_id = params.get("id") or params.get("playlist_id")
+        name = params.get("name")
+        if playlist_id is None or not isinstance(name, str) or not name.strip():
+            raise RPCError("invalid_params", "playlist id and name required")
+        try:
+            pl = self.playlist_manager.rename(int(playlist_id), name)
+            return self._playlist_to_dict(pl)
+        except KeyError:
+            raise RPCError("not_found", f"Playlist introuvable : {playlist_id}")
+        except ValueError as error:
+            raise RPCError("invalid_params", str(error))
 
     def _playlists_delete(self, params: dict[str, Any]) -> dict[str, Any]:
         playlist_id = params.get("id") or params.get("playlist_id")
@@ -521,6 +710,142 @@ class EngineService:
             return {"deleted": True, "id": int(playlist_id)}
         except KeyError:
             raise RPCError("not_found", f"Playlist introuvable : {playlist_id}")
+
+    def _playlists_add(self, params: dict[str, Any]) -> dict[str, Any]:
+        playlist_id = params.get("playlist_id") or params.get("id")
+        wallpaper_id = params.get("wallpaper_id")
+        if playlist_id is None or wallpaper_id is None:
+            raise RPCError("invalid_params", "playlist_id and wallpaper_id required")
+        weight = float(params.get("weight", 1.0))
+        try:
+            self.playlist_manager.add(int(playlist_id), int(wallpaper_id), weight=weight)
+            return self.playlist_manager.summary(int(playlist_id))
+        except KeyError as error:
+            raise RPCError("not_found", str(error))
+        except ValueError as error:
+            raise RPCError("invalid_params", str(error))
+
+    def _playlists_add_many(self, params: dict[str, Any]) -> dict[str, Any]:
+        playlist_id = params.get("playlist_id") or params.get("id")
+        wallpaper_ids = params.get("wallpaper_ids")
+        if playlist_id is None or not isinstance(wallpaper_ids, list):
+            raise RPCError("invalid_params", "playlist_id and wallpaper_ids list required")
+        weight = float(params.get("weight", 1.0))
+        try:
+            added = self.playlist_manager.add_many(int(playlist_id), wallpaper_ids, weight=weight)
+            return {"added": added, **self.playlist_manager.summary(int(playlist_id))}
+        except KeyError as error:
+            raise RPCError("not_found", str(error))
+        except ValueError as error:
+            raise RPCError("invalid_params", str(error))
+
+    def _playlists_remove(self, params: dict[str, Any]) -> dict[str, Any]:
+        playlist_id = params.get("playlist_id") or params.get("id")
+        wallpaper_id = params.get("wallpaper_id")
+        if playlist_id is None or wallpaper_id is None:
+            raise RPCError("invalid_params", "playlist_id and wallpaper_id required")
+        try:
+            self.playlist_manager.remove(int(playlist_id), int(wallpaper_id))
+            return self.playlist_manager.summary(int(playlist_id))
+        except KeyError as error:
+            raise RPCError("not_found", str(error))
+
+    def _playlists_reorder(self, params: dict[str, Any]) -> dict[str, Any]:
+        playlist_id = params.get("playlist_id") or params.get("id")
+        wallpaper_ids = params.get("wallpaper_ids")
+        if playlist_id is None or not isinstance(wallpaper_ids, list):
+            raise RPCError("invalid_params", "playlist_id and wallpaper_ids list required")
+        try:
+            self.playlist_manager.reorder(int(playlist_id), [int(wid) for wid in wallpaper_ids])
+            return self.playlist_manager.summary(int(playlist_id))
+        except KeyError as error:
+            raise RPCError("not_found", str(error))
+        except ValueError as error:
+            raise RPCError("invalid_params", str(error))
+
+    def _playlists_move_item(self, params: dict[str, Any]) -> dict[str, Any]:
+        playlist_id = params.get("playlist_id") or params.get("id")
+        wallpaper_id = params.get("wallpaper_id")
+        new_index = params.get("new_index")
+        if playlist_id is None or wallpaper_id is None or new_index is None:
+            raise RPCError("invalid_params", "playlist_id, wallpaper_id and new_index required")
+        try:
+            order = self.playlist_manager.move_item(int(playlist_id), int(wallpaper_id), int(new_index))
+            return {"order": order, **self.playlist_manager.summary(int(playlist_id))}
+        except KeyError as error:
+            raise RPCError("not_found", str(error))
+
+    def _rotation_start_playlist(self, params: dict[str, Any]) -> dict[str, Any]:
+        output = params.get("output")
+        playlist_id = params.get("playlist_id") or params.get("id")
+        if not validate_output_name(output) or playlist_id is None:
+            raise RPCError("invalid_params", "output and playlist_id required")
+        try:
+            return self.rotation_manager.start_playlist(output, int(playlist_id))
+        except KeyError:
+            raise RPCError("not_found", f"Playlist introuvable : {playlist_id}")
+        except ValueError as error:
+            raise RPCError("invalid_params", str(error))
+
+    def _rotation_start_global(self, params: dict[str, Any]) -> dict[str, Any]:
+        output = params.get("output")
+        scope = params.get("scope", "all_media")
+        if not validate_output_name(output):
+            raise RPCError("invalid_params", "valid output required")
+        kwargs = {}
+        for key in (
+            "playlist_id", "categories", "mode", "image_duration_seconds",
+            "video_repeat_policy", "transition_type", "transition_duration_ms",
+            "loop_playlist",
+        ):
+            if key in params and params[key] is not None:
+                kwargs[key] = params[key]
+        try:
+            return self.rotation_manager.start_global(output, scope, **kwargs)
+        except KeyError as error:
+            raise RPCError("not_found", str(error))
+        except ValueError as error:
+            raise RPCError("invalid_params", str(error))
+
+    def _rotation_pause(self, params: dict[str, Any]) -> dict[str, Any]:
+        return self.rotation_manager.pause(self._output(params))
+
+    def _rotation_resume(self, params: dict[str, Any]) -> dict[str, Any]:
+        return self.rotation_manager.resume(self._output(params))
+
+    def _rotation_stop(self, params: dict[str, Any]) -> dict[str, Any]:
+        return self.rotation_manager.stop(self._output(params))
+
+    def _rotation_next(self, params: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return self.rotation_manager.next_item(self._output(params))
+        except KeyError:
+            raise RPCError("not_found", "Aucune session de rotation active pour cet écran")
+
+    def _rotation_prev(self, params: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return self.rotation_manager.prev_item(self._output(params))
+        except KeyError:
+            raise RPCError("not_found", "Aucune session de rotation active pour cet écran")
+
+    def _rotation_status(self, params: dict[str, Any]) -> dict[str, Any]:
+        return self.rotation_manager.status(self._output(params))
+
+    def _rotation_status_all(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._require_empty(params)
+        return self.rotation_manager.status_all()
+
+    def _rotation_media_finished(self, params: dict[str, Any]) -> dict[str, Any]:
+        output = params.get("output")
+        if not validate_output_name(output):
+            raise RPCError("invalid_params", "valid output required")
+        reason = str(params.get("reason", "eof"))
+        return self.rotation_manager.on_media_finished(output, reason=reason)
+
+    def _transitions_capabilities(self, params: dict[str, Any]) -> dict[str, Any]:
+        output = params.get("output")
+        has_mpv = self._find_live_mpv_client(output) is not None if output and validate_output_name(output) else True
+        return detect_transition_capabilities(has_mpv_ipc=has_mpv)
 
     def _recommendations_list(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         limit = int(params.get("limit", 16))
@@ -878,6 +1203,7 @@ class EngineService:
         if self._hud_thread is not None:
             self._hud_thread.join(timeout=5)
         self._hud_thread = None
+        self.rotation_manager.shutdown()
         self.task_manager.shutdown()
         self.playback.stop_hud()
         if self._started:

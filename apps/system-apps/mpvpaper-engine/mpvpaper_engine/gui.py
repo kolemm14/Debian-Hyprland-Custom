@@ -405,9 +405,21 @@ def _set_scaled_picture(picture: Gtk.Picture, path: Path, width: int = 320, heig
 
 
 class WallpaperCard(Gtk.FlowBoxChild):
-    def __init__(self, item: Wallpaper, selected, activated, context):
+    def __init__(
+        self,
+        item: Wallpaper,
+        selected,
+        activated,
+        context,
+        *,
+        selection_mode: bool = False,
+        is_selected: bool = False,
+        on_toggle_select=None,
+    ):
         super().__init__()
         self.item = item
+        self._selection_mode = selection_mode
+        self._on_toggle_select = on_toggle_select
         self.set_size_request(220, -1)
         self.set_hexpand(True)
         self.set_halign(Gtk.Align.FILL)
@@ -427,7 +439,20 @@ class WallpaperCard(Gtk.FlowBoxChild):
                                 hexpand=True, child=picture)
         frame.set_size_request(210, 118)
         frame.add_css_class("wallpaper-frame")
-        box.append(frame)
+
+        overlay = Gtk.Overlay(child=frame)
+        self.select_check = Gtk.CheckButton(
+            active=is_selected,
+            halign=Gtk.Align.START,
+            valign=Gtk.Align.START,
+            margin_top=6,
+            margin_start=6,
+            visible=selection_mode,
+        )
+        self.select_check.connect("toggled", self._check_toggled)
+        overlay.add_overlay(self.select_check)
+        box.append(overlay)
+
         title = ("★ " if item.favorite else "") + item.title
         box.append(Gtk.Label(label=title, xalign=0, ellipsize=3, max_width_chars=28,
                              css_classes=["heading"]))
@@ -438,10 +463,23 @@ class WallpaperCard(Gtk.FlowBoxChild):
         click.connect("pressed", self._pressed, selected, activated, context)
         self.add_controller(click)
 
+    def _check_toggled(self, check):
+        if self._on_toggle_select is not None:
+            self._on_toggle_select(self.item, check.get_active())
+
+    def set_selection_state(self, selection_mode: bool, is_selected: bool) -> None:
+        self._selection_mode = selection_mode
+        self.select_check.set_visible(selection_mode)
+        self.select_check.handler_block_by_func(self._check_toggled)
+        self.select_check.set_active(is_selected)
+        self.select_check.handler_unblock_by_func(self._check_toggled)
+
     def _pressed(self, gesture, count, x, y, selected, activated, context):
         button = gesture.get_current_button()
         if button == 3:
             context(self, x, y)
+        elif self._selection_mode:
+            self.select_check.set_active(not self.select_check.get_active())
         elif count == 2:
             activated(self.item)
         else:
@@ -541,6 +579,10 @@ class EngineWindow(Adw.ApplicationWindow):
         self._youtube_lookup_value = None
         self.youtube_destination = Path(self.backend.downloader.library_dir).expanduser()
         self.selected: Wallpaper | None = None
+        self._selection_mode = False
+        self._selected_ids: set[int] = set()
+        self._file_monitors: list[Gio.FileMonitor] = []
+        self._monitor_debounce_id = 0
         self.cards: list[WallpaperCard] = []
         self.thumbnail_requests: set[int] = set()
         self.last_failed_download = None
@@ -640,13 +682,38 @@ class EngineWindow(Adw.ApplicationWindow):
         self.sort_dropdown.set_selected(LIBRARY_SORT_MODES.index(self.library_sort_mode))
         self.sort_dropdown.connect("notify::selected", self._sort_mode_changed)
 
+        self.select_mode_button = Gtk.ToggleButton(label=tr("Sélectionner"))
+        self.select_mode_button.set_tooltip_text(tr("Sélectionner plusieurs médias pour créer une playlist ou supprimer"))
+        self.select_mode_button.connect("toggled", self._toggle_selection_mode)
+
         self.page_filter_bar = Gtk.Box(
             spacing=8, margin_start=12, margin_end=12, margin_top=6, margin_bottom=2,
         )
         self.page_filter_bar.append(self.search)
         self.page_filter_bar.append(self.media_filter)
         self.page_filter_bar.append(self.sort_dropdown)
+        self.page_filter_bar.append(self.select_mode_button)
         content_toolbar.add_top_bar(self.page_filter_bar)
+
+        self.selection_bar = Gtk.Box(
+            spacing=8, margin_start=12, margin_end=12, margin_top=4, margin_bottom=4, visible=False,
+        )
+        self.selection_count_label = Gtk.Label(label=tr("0 sélectionné(s)"), xalign=0, hexpand=True, css_classes=["heading"])
+        sel_all = Gtk.Button(label=tr("Tout"))
+        sel_all.connect("clicked", lambda _b: self._select_all_visible())
+        sel_none = Gtk.Button(label=tr("Aucun"))
+        sel_none.connect("clicked", lambda _b: self._clear_selection())
+        sel_new_pl = Gtk.Button(label=tr("Créer playlist"), css_classes=["suggested-action"])
+        sel_new_pl.connect("clicked", lambda _b: self._create_playlist_from_selection())
+        sel_add_pl = Gtk.Button(label=tr("Ajouter à playlist…"))
+        sel_add_pl.connect("clicked", lambda _b: self._add_selection_to_playlist())
+        sel_del = Gtk.Button(label=tr("Supprimer"), css_classes=["destructive-action"])
+        sel_del.connect("clicked", lambda _b: self._delete_selection())
+        for widget in (self.selection_count_label, sel_all, sel_none, sel_new_pl, sel_add_pl, sel_del):
+            self.selection_bar.append(widget)
+        content_toolbar.add_top_bar(self.selection_bar)
+        self._start_library_monitors()
+        self.connect("close-request", lambda *_a: (self._stop_library_monitors(), False)[1])
 
         status_strip = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=4, margin_bottom=4)
         status_strip.add_css_class("engine-status-strip")
@@ -700,7 +767,7 @@ class EngineWindow(Adw.ApplicationWindow):
         )
         header.pack_end(self.inspector_toggle)
         refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=tr("Actualiser"))
-        refresh.connect("clicked", lambda _button: self.reload(scan=True))
+        refresh.connect("clicked", lambda _button: self._refresh_current_page())
         header.pack_end(refresh)
         window_toolbar.add_top_bar(header)
         window_toolbar.set_content(split)
@@ -2520,14 +2587,95 @@ class EngineWindow(Adw.ApplicationWindow):
         )
 
     def _playlists_page(self):
-        box = self._empty_page(tr("Playlists"), tr("Créez une liste puis ajoutez-y le wallpaper sélectionné."))
+        box = self._empty_page(
+            tr("Playlists & Rotation"),
+            tr("Gérez plusieurs playlists mixtes (images et vidéos), la lecture automatique continue et les transitions."),
+        )
+
+        # Active rotation session status & controls
+        session_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["card"])
+        session_card.set_margin_top(4)
+        session_card.set_margin_bottom(4)
+        self.rotation_status_label = Gtk.Label(
+            label=tr("Rotation : inactive"),
+            xalign=0,
+            wrap=True,
+            css_classes=["heading"],
+        )
+        session_card.append(self.rotation_status_label)
+        session_detail = Gtk.Label(
+            label=tr("Les sessions actives continuent même après la fermeture de cette fenêtre."),
+            xalign=0,
+            wrap=True,
+            css_classes=["dim-label"],
+        )
+        self.rotation_detail_label = session_detail
+        session_card.append(session_detail)
+        session_btns = Gtk.Box(spacing=6, halign=Gtk.Align.START)
+        for icon, tooltip, action in (
+            ("media-skip-backward-symbolic", "Média précédent", "prev"),
+            ("media-playback-pause-symbolic", "Pause", "pause"),
+            ("media-playback-start-symbolic", "Reprendre", "resume"),
+            ("media-skip-forward-symbolic", "Média suivant", "next"),
+            ("media-playback-stop-symbolic", "Arrêter la rotation", "stop"),
+            ("view-refresh-symbolic", "Actualiser l’état", "status"),
+        ):
+            btn = Gtk.Button(icon_name=icon, tooltip_text=tr(tooltip))
+            btn.connect("clicked", lambda _b, a=action: self._rotation_control(a))
+            session_btns.append(btn)
+        recover_btn = Gtk.Button(label=tr("Retrouver fichiers déplacés"))
+        recover_btn.connect("clicked", lambda _b: self._recover_missing_media())
+        session_btns.append(recover_btn)
+        session_card.append(session_btns)
+        box.append(session_card)
+
+        # Global rotation bar
+        global_box = Gtk.Box(spacing=8)
+        self.global_scope_combo = Gtk.ComboBoxText()
+        for key, label in (
+            ("all_media", "Images et vidéos"),
+            ("all_images", "Toutes les images"),
+            ("all_videos", "Toutes les vidéos"),
+            ("favorites", "Favoris uniquement"),
+        ):
+            self.global_scope_combo.append(key, tr(label))
+        self.global_scope_combo.set_active_id("all_media")
+        self.global_mode_combo = Gtk.ComboBoxText()
+        for key, label in (("sequential", "Séquentiel"), ("shuffle", "Aléatoire"), ("smart", "Intelligent")):
+            self.global_mode_combo.append(key, tr(label))
+        self.global_mode_combo.set_active_id("shuffle")
+        self.global_transition_combo = Gtk.ComboBoxText()
+        for key, label in (
+            ("fade", "Fondu"),
+            ("crossfade", "Crossfade"),
+            ("dissolve", "Dissolution"),
+            ("slide", "Glissement"),
+            ("none", "Aucune"),
+        ):
+            self.global_transition_combo.append(key, tr(label))
+        self.global_transition_combo.set_active_id("fade")
+        start_global = Gtk.Button(label=tr("Rotation globale"), css_classes=["suggested-action"])
+        start_global.connect("clicked", self._start_global_rotation)
+        global_box.append(self.global_scope_combo)
+        global_box.append(self.global_mode_combo)
+        global_box.append(self.global_transition_combo)
+        global_box.append(start_global)
+        box.append(global_box)
+
+        # Create playlist bar
         controls = Gtk.Box(spacing=8)
-        self.playlist_name = Gtk.Entry(placeholder_text=tr("Nom de la playlist"), hexpand=True)
+        self.playlist_name = Gtk.Entry(placeholder_text=tr("Nom de la nouvelle playlist"), hexpand=True)
+        self.playlist_create_mode = Gtk.ComboBoxText()
+        for key, label in (("sequential", "Séquentiel"), ("shuffle", "Aléatoire"), ("smart", "Intelligent")):
+            self.playlist_create_mode.append(key, tr(label))
+        self.playlist_create_mode.set_active_id("sequential")
         create = Gtk.Button(label=tr("Créer"), css_classes=["suggested-action"])
         create.connect("clicked", self._create_playlist)
         controls.append(self.playlist_name)
+        controls.append(self.playlist_create_mode)
         controls.append(create)
         box.append(controls)
+
         self.playlist_list = Gtk.ListBox(css_classes=["boxed-list"])
         box.append(self.playlist_list)
         return scrolled_window(child=box)
@@ -3429,6 +3577,29 @@ class EngineWindow(Adw.ApplicationWindow):
         elif row.page_name == "hud-editor":
             self._hud_editor_load(self._hud_editor_output_name())
 
+    def _refresh_current_page(self):
+        page = self.pages.get_visible_child_name()
+        self._start_library_monitors()
+        self.refresh_outputs()
+        if page == "playlists":
+            self._busy(tr("Actualisation des playlists…"))
+            self.tasks.run(
+                lambda: self.backend.refresh_library(scan=True),
+                lambda _res: (self._refresh_playlists(), self._busy(tr("Playlists actualisées")))[1] and False,
+                self._failed,
+            )
+            return
+        if page == "recent":
+            self._refresh_recent()
+            return
+        if page == "trash":
+            self._refresh_trash()
+            return
+        if page == "monitors":
+            self.refresh_outputs()
+            return
+        self.reload(scan=True)
+
     def reload(self, *, scan):
         self._library_generation += 1
         generation = self._library_generation
@@ -3518,7 +3689,15 @@ class EngineWindow(Adw.ApplicationWindow):
             stop = min(position + 24, len(items))
             for item in items[position:stop]:
                 flow.append(
-                    WallpaperCard(item, self.select, self.apply_item, self._context_menu)
+                    WallpaperCard(
+                        item,
+                        self.select,
+                        self.apply_item,
+                        self._context_menu,
+                        selection_mode=self._selection_mode,
+                        is_selected=item.id in self._selected_ids,
+                        on_toggle_select=self._on_card_selection_toggled,
+                    )
                 )
             position = stop
             return position < len(items)
@@ -3711,14 +3890,318 @@ class EngineWindow(Adw.ApplicationWindow):
         menu = Gtk.Popover()
         menu.set_parent(card)
         actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        button = Gtk.Button(label=tr("Ajouter à la première playlist"))
-        button.connect("clicked", lambda _button: self._add_first_playlist(card.item))
+        button = Gtk.Button(label=tr("Ajouter à une playlist…"))
+        button.connect("clicked", lambda _button: (menu.popdown(), self._open_add_to_playlist_dialog(card.item)))
         actions.append(button)
+        rename = Gtk.Button(label=tr("Renommer…"))
+        rename.connect("clicked", lambda _button: (menu.popdown(), self._open_rename_dialog(card.item)))
+        actions.append(rename)
         delete = Gtk.Button(label=tr("Mettre à la corbeille…"), css_classes=["destructive-action"])
         delete.connect("clicked", lambda _button: (menu.popdown(), self._confirm_delete(card.item)))
         actions.append(delete)
         menu.set_child(actions)
         menu.popup()
+
+    def _open_rename_dialog(self, item):
+        if item is None:
+            return
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading=tr("Renommer la ressource"),
+            body=tr(f"Nom actuel : {item.title}"),
+        )
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        entry = Gtk.Entry(
+            text=item.title,
+            placeholder_text=tr("Nouveau nom"),
+            activates_default=True,
+        )
+        content.append(entry)
+        rename_file_check = Gtk.CheckButton(
+            label=tr("Renommer aussi le fichier sur le disque"),
+            active=item.media_type.value in {"image", "video"},
+            sensitive=item.media_type.value in {"image", "video"},
+        )
+        content.append(rename_file_check)
+        dialog.set_extra_child(content)
+        dialog.add_response("cancel", tr("Annuler"))
+        dialog.add_response("rename", tr("Renommer"))
+        dialog.set_response_appearance("rename", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("rename")
+        dialog.set_close_response("cancel")
+
+        def on_response(_d, choice):
+            if choice != "rename":
+                return
+            new_name = entry.get_text().strip()
+            if not new_name:
+                self._notify(tr("Le nom ne peut pas être vide."))
+                return
+            also_disk = rename_file_check.get_active()
+
+            def work():
+                return self.backend.rename_wallpaper(item.id, new_name, rename_file=also_disk)
+
+            def done(updated):
+                self._busy(tr("Ressource renommée"))
+                self.reload(scan=False)
+                if self.selected is not None and self.selected.id == updated.id:
+                    self.select(updated)
+                self._refresh_playlists()
+                return False
+
+            def failed(error):
+                self._failed(error)
+                alert = Adw.MessageDialog(
+                    transient_for=self,
+                    heading=tr("Impossible de renommer"),
+                    body=str(error),
+                )
+                alert.add_response("ok", "OK")
+                alert.set_default_response("ok")
+                alert.set_close_response("ok")
+                alert.present()
+                return False
+
+            self._busy(tr("Renommage…"))
+            self.commands.run(work, done, failed)
+
+        dialog.connect("response", on_response)
+        dialog.present()
+
+    def _toggle_selection_mode(self, button):
+        self._selection_mode = button.get_active()
+        if not self._selection_mode:
+            self._selected_ids.clear()
+        self.selection_bar.set_visible(self._selection_mode)
+        self._sync_visible_card_selection()
+
+    def _on_card_selection_toggled(self, item, selected: bool):
+        if selected:
+            self._selected_ids.add(item.id)
+        else:
+            self._selected_ids.discard(item.id)
+        self._update_selection_label()
+
+    def _update_selection_label(self):
+        if hasattr(self, "selection_count_label"):
+            self.selection_count_label.set_text(tr(f"{len(self._selected_ids)} sélectionné(s)"))
+
+    def _sync_visible_card_selection(self):
+        self._update_selection_label()
+        flows = [self.library_flow, self.favorite_flow, *self.type_flows.values()]
+        for flow in flows:
+            child = flow.get_first_child()
+            while child is not None:
+                if isinstance(child, WallpaperCard):
+                    child.set_selection_state(self._selection_mode, child.item.id in self._selected_ids)
+                child = child.get_next_sibling()
+
+    def _select_all_visible(self):
+        for item in self._current_library_items:
+            self._selected_ids.add(item.id)
+        self._sync_visible_card_selection()
+
+    def _clear_selection(self):
+        self._selected_ids.clear()
+        self._sync_visible_card_selection()
+
+    def _create_playlist_from_selection(self):
+        ids = list(self._selected_ids)
+        if not ids:
+            self._notify(tr("Sélectionnez au moins un média."))
+            return
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading=tr("Créer une playlist"),
+            body=tr(f"{len(ids)} média(s) sélectionné(s) seront ajoutés à la nouvelle playlist."),
+        )
+        entry = Gtk.Entry(placeholder_text=tr("Nom de la playlist"))
+        dialog.set_extra_child(entry)
+        dialog.add_response("cancel", tr("Annuler"))
+        dialog.add_response("create", tr("Créer"))
+        dialog.set_response_appearance("create", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("create")
+        dialog.set_close_response("cancel")
+
+        def on_response(_d, choice):
+            if choice != "create":
+                return
+            name = entry.get_text().strip()
+            if not name:
+                self._notify(tr("Nom de playlist requis."))
+                return
+
+            def work():
+                pl = self.backend.create_playlist(name)
+                self.backend.add_many_to_playlist(pl.id, ids)
+                return pl
+
+            self._dispatch(
+                work,
+                f"Playlist « {name} » créée ({len(ids)} médias)",
+                after=lambda: (self.select_mode_button.set_active(False), self._refresh_playlists()),
+            )
+
+        dialog.connect("response", on_response)
+        dialog.present()
+
+    def _add_selection_to_playlist(self):
+        ids = list(self._selected_ids)
+        if not ids:
+            self._notify(tr("Sélectionnez au moins un média."))
+            return
+        self.tasks.run(
+            lambda: self.backend.playlists.list(),
+            lambda lists: self._show_add_many_to_playlist_dialog(ids, lists),
+            self._failed,
+        )
+
+    def _show_add_many_to_playlist_dialog(self, ids: list[int], lists):
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading=tr("Ajouter la sélection à une playlist"),
+            body=tr(f"Choisissez la ou les playlists pour {len(ids)} média(s)."),
+        )
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        checks = []
+        for pl in lists:
+            check = Gtk.CheckButton(label=f"{pl.name} ({pl.mode.value})")
+            content.append(check)
+            checks.append((pl.id, check))
+        new_entry = Gtk.Entry(placeholder_text=tr("Ou créer une nouvelle playlist…"))
+        content.append(new_entry)
+        dialog.set_extra_child(content)
+        dialog.add_response("cancel", tr("Annuler"))
+        dialog.add_response("add", tr("Ajouter"))
+        dialog.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("add")
+        dialog.set_close_response("cancel")
+
+        def on_response(_d, choice):
+            if choice != "add":
+                return
+            selected = [pid for pid, chk in checks if chk.get_active()]
+            new_name = new_entry.get_text().strip()
+            if not selected and not new_name:
+                self._notify(tr("Sélectionnez ou créez une playlist."))
+                return
+
+            def work():
+                if new_name:
+                    created = self.backend.create_playlist(new_name)
+                    selected.append(created.id)
+                for pid in selected:
+                    self.backend.add_many_to_playlist(pid, ids)
+
+            self._dispatch(
+                work,
+                f"{len(ids)} média(s) ajoutés",
+                after=lambda: (self.select_mode_button.set_active(False), self._refresh_playlists()),
+            )
+
+        dialog.connect("response", on_response)
+        dialog.present()
+        return False
+
+    def _delete_selection(self):
+        ids = list(self._selected_ids)
+        if not ids:
+            self._notify(tr("Sélectionnez au moins un média."))
+            return
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading=tr(f"Mettre {len(ids)} média(s) à la corbeille ?"),
+            body=tr("Les fichiers seront déplacés dans la corbeille (les fonds actuellement actifs restent protégés)."),
+        )
+        dialog.add_response("cancel", tr("Annuler"))
+        dialog.add_response("delete", tr("Mettre à la corbeille"))
+        dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+
+        def on_response(_d, choice):
+            if choice != "delete":
+                return
+
+            def work():
+                return self.backend.delete_wallpapers(ids)
+
+            def done(report):
+                deleted = len(report.get("deleted", []))
+                errors = report.get("errors", [])
+                self.select_mode_button.set_active(False)
+                self.reload(scan=False)
+                if hasattr(self, "trash_list"):
+                    self._refresh_trash()
+                if errors:
+                    self._notify(f"{deleted} supprimé(s), {len(errors)} protégé(s)/ignoré(s).")
+                else:
+                    self._notify(f"{deleted} média(s) déplacé(s) dans la corbeille.")
+                return False
+
+            self.tasks.run(work, done, self._failed)
+
+        dialog.connect("response", on_response)
+        dialog.present()
+
+    def _start_library_monitors(self):
+        self._stop_library_monitors()
+        watched_dirs: list[Path] = []
+        for raw_root in self.backend.library_roots:
+            root = Path(raw_root).expanduser()
+            if not root.is_dir():
+                continue
+            watched_dirs.append(root)
+            try:
+                for sub in root.iterdir():
+                    if sub.is_dir() and not sub.name.startswith("."):
+                        watched_dirs.append(sub)
+                        if len(watched_dirs) >= 64:
+                            break
+            except OSError:
+                pass
+            if len(watched_dirs) >= 64:
+                break
+        for directory in watched_dirs:
+            try:
+                gfile = Gio.File.new_for_path(str(directory))
+                monitor = gfile.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                monitor.connect("changed", self._on_library_fs_changed)
+                self._file_monitors.append(monitor)
+            except Exception:
+                continue
+
+    def _stop_library_monitors(self):
+        if self._monitor_debounce_id:
+            GLib.source_remove(self._monitor_debounce_id)
+            self._monitor_debounce_id = 0
+        for monitor in self._file_monitors:
+            try:
+                monitor.cancel()
+            except Exception:
+                pass
+        self._file_monitors.clear()
+
+    def _on_library_fs_changed(self, _monitor, file, _other_file, event_type):
+        relevant = {
+            Gio.FileMonitorEvent.CHANGED,
+            Gio.FileMonitorEvent.CREATED,
+            Gio.FileMonitorEvent.DELETED,
+            Gio.FileMonitorEvent.MOVED_IN,
+            Gio.FileMonitorEvent.MOVED_OUT,
+            Gio.FileMonitorEvent.RENAMED,
+        }
+        if event_type not in relevant:
+            return
+        if self._monitor_debounce_id:
+            GLib.source_remove(self._monitor_debounce_id)
+        self._monitor_debounce_id = GLib.timeout_add(700, self._debounced_fs_reload)
+
+    def _debounced_fs_reload(self):
+        self._monitor_debounce_id = 0
+        self.reload(scan=True)
+        return False
 
     def _confirm_delete(self, item):
         if item is None:
@@ -4038,37 +4521,311 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def _create_playlist(self, _button):
         name = self.playlist_name.get_text().strip()
+        mode = self.playlist_create_mode.get_active_id() if hasattr(self, "playlist_create_mode") else "sequential"
         if name:
-            self._dispatch(lambda: self.backend.create_playlist(name), "Playlist créée",
-                           after=self._refresh_playlists)
+            self.playlist_name.set_text("")
+            self._dispatch(
+                lambda: self.backend.create_playlist(name, mode=mode or "sequential"),
+                "Playlist créée",
+                after=self._refresh_playlists,
+            )
 
     def _refresh_playlists(self):
-        self.tasks.run(
-            lambda: [(playlist, len(self.backend.playlists.items(playlist.id)))
-                     for playlist in self.backend.playlists.list()],
-            self._playlists_loaded, self._failed,
-        )
+        def load():
+            summaries = [
+                (playlist, self.backend.playlist_summary(playlist.id))
+                for playlist in self.backend.playlists.list()
+            ]
+            statuses = self.backend.rotation_status_all()
+            return summaries, statuses
 
-    def _playlists_loaded(self, playlists):
+        self.tasks.run(load, self._playlists_loaded, self._failed)
+
+    def _playlists_loaded(self, payload):
+        playlists, statuses = payload if isinstance(payload, tuple) else (payload, {})
+        if hasattr(self, "rotation_status_label"):
+            active = statuses.get(self._output()) if isinstance(statuses, dict) else None
+            if not active and isinstance(statuses, dict):
+                active = next((s for s in statuses.values() if s.get("state") in {"playing", "paused"}), None)
+            if active and active.get("state") in {"playing", "paused"}:
+                state_txt = tr("En lecture") if active["state"] == "playing" else tr("En pause")
+                title = active.get("current_title") or tr("—")
+                rem = active.get("remaining_seconds")
+                detail = f"{active.get('output', '')} · {active.get('mode', '')} · {active.get('transition', {}).get('type', 'none')}"
+                if isinstance(rem, (int, float)):
+                    detail += f" · {int(rem)} s restantes"
+                elif active.get("target_repeats"):
+                    detail += f" · passage {int(active.get('play_count', 0)) + 1}/{active['target_repeats']}"
+                self.rotation_status_label.set_text(f"{state_txt} : {title}")
+                self.rotation_detail_label.set_text(detail)
+            else:
+                self.rotation_status_label.set_text(tr("Rotation : inactive"))
+                self.rotation_detail_label.set_text(
+                    tr("Les sessions actives continuent même après la fermeture de cette fenêtre.")
+                )
         while child := self.playlist_list.get_first_child():
             self.playlist_list.remove(child)
-        for playlist, count in playlists:
-            row = Adw.ActionRow(title=playlist.name,
-                                subtitle=tr(f"{count} élément(s) · {playlist.mode.value}"))
-            play = Gtk.Button(icon_name="media-skip-forward-symbolic", valign=Gtk.Align.CENTER)
-            play.connect("clicked", lambda _button, pid=playlist.id: self._play_next(pid))
-            row.add_suffix(play)
+        if not playlists:
+            self.playlist_list.append(
+                Adw.ActionRow(title=tr("Aucune playlist"), subtitle=tr("Créez une playlist ci-dessus."))
+            )
+            return False
+        for playlist, summary in playlists:
+            if isinstance(summary, int):
+                subtitle = tr(f"{summary} élément(s) · {playlist.mode.value}")
+            else:
+                subtitle = tr(
+                    f"{summary['available_count']} média(s) ({summary['image_count']} img, {summary['video_count']} vid)"
+                    + (f", {summary['missing_count']} manquant(s)" if summary["missing_count"] else "")
+                    + f" · {playlist.mode.value} · img {playlist.image_duration_seconds // 60} min"
+                    + f" · vid {playlist.video_repeat_policy.value} · {playlist.transition_type.value}"
+                )
+            row = Adw.ActionRow(title=playlist.name, subtitle=subtitle)
+            start = Gtk.Button(icon_name="media-playback-start-symbolic", valign=Gtk.Align.CENTER, tooltip_text=tr("Lancer la rotation continue"))
+            start.connect("clicked", lambda _button, pid=playlist.id: self._start_playlist_rotation(pid))
+            next_btn = Gtk.Button(icon_name="media-skip-forward-symbolic", valign=Gtk.Align.CENTER, tooltip_text=tr("Média suivant"))
+            next_btn.connect("clicked", lambda _button, pid=playlist.id: self._play_next(pid))
+            manage = Gtk.Button(label=tr("Gérer"), valign=Gtk.Align.CENTER)
+            manage.connect("clicked", lambda _button, pid=playlist.id: self._open_playlist_dialog(pid))
+            row.add_suffix(start)
+            row.add_suffix(next_btn)
+            row.add_suffix(manage)
             self.playlist_list.append(row)
         return False
 
+    def _rotation_control(self, action):
+        output = self._output()
+        if action == "status":
+            self._refresh_playlists()
+            return
+        self._dispatch(
+            lambda: self.backend.rotation_action(action, output),
+            tr(f"Rotation : {action}"),
+            after=self._refresh_playlists,
+        )
+
+    def _start_playlist_rotation(self, playlist_id):
+        output = self._output()
+        self._dispatch(
+            lambda: self.backend.start_playlist_rotation(playlist_id, output),
+            "Rotation de playlist démarrée",
+            after=self._refresh_playlists,
+        )
+
+    def _start_global_rotation(self, _button):
+        scope = self.global_scope_combo.get_active_id() or "all_media"
+        mode = self.global_mode_combo.get_active_id() or "shuffle"
+        transition = self.global_transition_combo.get_active_id() or "fade"
+        output = self._output()
+        self._dispatch(
+            lambda: self.backend.start_global_rotation(
+                scope, output, mode=mode, transition_type=transition
+            ),
+            "Rotation globale démarrée",
+            after=self._refresh_playlists,
+        )
+
+    def _recover_missing_media(self):
+        def run_recovery():
+            return self.backend.recover_missing_media()
+
+        def done(report):
+            rec = len(report.get("recovered", []))
+            amb = len(report.get("ambiguous", []))
+            nf = len(report.get("not_found", []))
+            msg = f"{rec} récupéré(s), {amb} ambigu(s), {nf} introuvable(s)."
+            self._notify(msg)
+            self._refresh_playlists()
+            return False
+
+        self.tasks.run(run_recovery, done, self._failed)
+
+    def _open_add_to_playlist_dialog(self, item):
+        if item is None:
+            return
+        self.tasks.run(
+            lambda: self.backend.playlists.list(),
+            lambda lists: self._show_add_to_playlist_dialog(item, lists),
+            self._failed,
+        )
+
+    def _show_add_to_playlist_dialog(self, item, lists):
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading=tr("Ajouter à une playlist"),
+            body=tr(f"Choisissez une ou plusieurs playlists pour « {item.title} »."),
+        )
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        checks = []
+        for pl in lists:
+            check = Gtk.CheckButton(label=f"{pl.name} ({pl.mode.value})")
+            content.append(check)
+            checks.append((pl.id, check))
+        new_entry = Gtk.Entry(placeholder_text=tr("Ou créer une nouvelle playlist…"))
+        content.append(new_entry)
+        dialog.set_extra_child(content)
+        dialog.add_response("cancel", tr("Annuler"))
+        dialog.add_response("add", tr("Ajouter"))
+        dialog.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("add")
+        dialog.set_close_response("cancel")
+
+        def on_response(_d, choice):
+            if choice != "add":
+                return
+            selected = [pid for pid, chk in checks if chk.get_active()]
+            new_name = new_entry.get_text().strip()
+            if not selected and not new_name:
+                self._notify(tr("Sélectionnez ou créez une playlist."))
+                return
+
+            def work():
+                if new_name:
+                    created = self.backend.create_playlist(new_name)
+                    selected.append(created.id)
+                for pid in selected:
+                    self.backend.add_to_playlist(pid, item.id)
+                return len(selected)
+
+            self._dispatch(work, "Ajouté aux playlists sélectionnées", after=self._refresh_playlists)
+
+        dialog.connect("response", on_response)
+        dialog.present()
+        return False
+
+    def _open_playlist_dialog(self, playlist_id):
+        def load():
+            pl = self.backend.playlists.get(playlist_id)
+            items = self.backend.playlists.items(playlist_id, include_missing=True)
+            return pl, items
+
+        self.tasks.run(load, lambda data: self._show_playlist_dialog(data[0], data[1]), self._failed)
+
+    def _show_playlist_dialog(self, playlist, items):
+        dialog = Adw.Window(
+            transient_for=self,
+            modal=True,
+            title=tr(f"Playlist : {playlist.name}"),
+            default_width=640,
+            default_height=560,
+        )
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        root.set_margin_top(12)
+        root.set_margin_bottom(12)
+        root.set_margin_start(12)
+        root.set_margin_end(12)
+
+        name_entry = Gtk.Entry(text=playlist.name, placeholder_text=tr("Nom de la playlist"))
+        root.append(name_entry)
+
+        settings_grid = Gtk.Box(spacing=8)
+        mode_combo = Gtk.ComboBoxText()
+        for key, label in (("sequential", "Séquentiel"), ("shuffle", "Aléatoire"), ("smart", "Intelligent")):
+            mode_combo.append(key, tr(label))
+        mode_combo.set_active_id(playlist.mode.value)
+
+        img_combo = Gtk.ComboBoxText()
+        for secs, label in ((300, "5 min"), (600, "10 min"), (1800, "30 min"), (3600, "1 h"), (7200, "2 h")):
+            img_combo.append(str(secs), tr(f"Image : {label}"))
+        if str(playlist.image_duration_seconds) not in {"300", "600", "1800", "3600", "7200"}:
+            img_combo.append(str(playlist.image_duration_seconds), f"Image : {playlist.image_duration_seconds} s")
+        img_combo.set_active_id(str(playlist.image_duration_seconds))
+
+        vid_combo = Gtk.ComboBoxText()
+        for key, label in (("auto", "Vidéo : Auto"), ("1", "1×"), ("2", "2×"), ("3", "3×"), ("5", "5×")):
+            vid_combo.append(key, tr(label))
+        vid_combo.set_active_id(playlist.video_repeat_policy.value)
+
+        trans_combo = Gtk.ComboBoxText()
+        for key, label in (
+            ("fade", "Fondu"),
+            ("crossfade", "Crossfade"),
+            ("dissolve", "Dissolution"),
+            ("slide", "Glissement"),
+            ("none", "Aucune"),
+        ):
+            trans_combo.append(key, tr(label))
+        trans_combo.set_active_id(playlist.transition_type.value)
+
+        for widget in (mode_combo, img_combo, vid_combo, trans_combo):
+            settings_grid.append(widget)
+        root.append(settings_grid)
+
+        btn_bar = Gtk.Box(spacing=8)
+        save_btn = Gtk.Button(label=tr("Enregistrer"), css_classes=["suggested-action"])
+        save_btn.connect(
+            "clicked",
+            lambda _b: self._dispatch(
+                lambda: self.backend.update_playlist(
+                    playlist.id,
+                    name=name_entry.get_text().strip() or playlist.name,
+                    mode=mode_combo.get_active_id() or playlist.mode.value,
+                    image_duration_seconds=int(img_combo.get_active_id() or playlist.image_duration_seconds),
+                    video_repeat_policy=vid_combo.get_active_id() or playlist.video_repeat_policy.value,
+                    transition_type=trans_combo.get_active_id() or playlist.transition_type.value,
+                ),
+                "Playlist mise à jour",
+                after=lambda: (dialog.close(), self._refresh_playlists()),
+            ),
+        )
+        del_btn = Gtk.Button(label=tr("Supprimer la playlist"), css_classes=["destructive-action"])
+        del_btn.connect(
+            "clicked",
+            lambda _b: self._dispatch(
+                lambda: self.backend.delete_playlist(playlist.id),
+                "Playlist supprimée (fichiers conservés)",
+                after=lambda: (dialog.close(), self._refresh_playlists()),
+            ),
+        )
+        btn_bar.append(save_btn)
+        btn_bar.append(del_btn)
+        root.append(btn_bar)
+
+        listbox = Gtk.ListBox(css_classes=["boxed-list"])
+        for idx, media in enumerate(items):
+            dur = f"{int(media.duration)} s" if media.duration else (f"{playlist.image_duration_seconds // 60} min" if media.media_type.value == "image" else "—")
+            status = " · MANQUANT" if media.missing else ""
+            item_row = Adw.ActionRow(title=media.title, subtitle=f"{media.media_type.value} · {dur}{status}")
+            if idx > 0:
+                up = Gtk.Button(icon_name="go-up-symbolic", valign=Gtk.Align.CENTER)
+                up.connect(
+                    "clicked",
+                    lambda _b, wid=media.id, target=idx - 1: self._dispatch(
+                        lambda: self.backend.move_playlist_item(playlist.id, wid, target),
+                        "Ordre mis à jour",
+                        after=lambda: (dialog.close(), self._open_playlist_dialog(playlist.id)),
+                    ),
+                )
+                item_row.add_suffix(up)
+            if idx < len(items) - 1:
+                down = Gtk.Button(icon_name="go-down-symbolic", valign=Gtk.Align.CENTER)
+                down.connect(
+                    "clicked",
+                    lambda _b, wid=media.id, target=idx + 1: self._dispatch(
+                        lambda: self.backend.move_playlist_item(playlist.id, wid, target),
+                        "Ordre mis à jour",
+                        after=lambda: (dialog.close(), self._open_playlist_dialog(playlist.id)),
+                    ),
+                )
+                item_row.add_suffix(down)
+            rem = Gtk.Button(icon_name="list-remove-symbolic", valign=Gtk.Align.CENTER, tooltip_text=tr("Retirer de la playlist"))
+            rem.connect(
+                "clicked",
+                lambda _b, wid=media.id: self._dispatch(
+                    lambda: self.backend.remove_from_playlist(playlist.id, wid),
+                    "Retiré de la playlist",
+                    after=lambda: (dialog.close(), self._refresh_playlists(), self._open_playlist_dialog(playlist.id)),
+                ),
+            )
+            item_row.add_suffix(rem)
+            listbox.append(item_row)
+        root.append(scrolled_window(child=listbox))
+        dialog.set_content(root)
+        dialog.present()
+        return False
+
     def _add_first_playlist(self, item):
-        def add():
-            lists = self.backend.playlists.list()
-            if not lists:
-                raise ValueError("Créez d’abord une playlist")
-            return self.backend.add_to_playlist(lists[0].id, item.id)
-        self._dispatch(add,
-                       "Ajouté à la playlist", after=self._refresh_playlists)
+        self._open_add_to_playlist_dialog(item)
 
     def _play_next(self, playlist_id):
         self._dispatch(lambda: self.backend.play_next(playlist_id, self._output()),

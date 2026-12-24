@@ -350,3 +350,36 @@ class EngineClient:
 
     def clear_hud_preview(self, output: str) -> dict[str, Any]:
         return self.request("clear_hud_preview", {"output": output})
+
+    def rotation_start_playlist(self, output: str, playlist_id: int) -> dict[str, Any]:
+        return self.request("rotation.start_playlist", {"output": output, "playlist_id": int(playlist_id)})
+
+    def rotation_start_global(self, output: str, scope: str, **options: Any) -> dict[str, Any]:
+        return self.request("rotation.start_global", {"output": output, "scope": scope, **options})
+
+    def rotation_pause(self, output: str) -> dict[str, Any]:
+        return self.request("rotation.pause", {"output": output})
+
+    def rotation_resume(self, output: str) -> dict[str, Any]:
+        return self.request("rotation.resume", {"output": output})
+
+    def rotation_stop(self, output: str) -> dict[str, Any]:
+        return self.request("rotation.stop", {"output": output})
+
+    def rotation_next(self, output: str) -> dict[str, Any]:
+        return self.request("rotation.next", {"output": output})
+
+    def rotation_prev(self, output: str) -> dict[str, Any]:
+        return self.request("rotation.prev", {"output": output})
+
+    def rotation_status(self, output: str) -> dict[str, Any]:
+        return self.request("rotation.status", {"output": output})
+
+    def rotation_status_all(self) -> dict[str, Any]:
+        return self.request("rotation.status_all")
+
+    def transitions_capabilities(self, output: str | None = None) -> dict[str, Any]:
+        return self.request("transitions.capabilities", {"output": output} if output else {})
+
+    def library_recover(self, roots: list[str] | None = None) -> dict[str, Any]:
+        return self.request("library.recover", {"roots": roots} if roots else {})

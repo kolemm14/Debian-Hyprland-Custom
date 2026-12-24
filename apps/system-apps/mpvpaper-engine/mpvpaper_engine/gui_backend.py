@@ -36,7 +36,10 @@ from .youtube_provider import is_youtube_url
 
 DEFAULT_LIBRARY_ROOTS = (
     Path.home() / "Pictures" / "Wallpapers" / "Live",
+    Path.home() / "Pictures" / "Wallpapers",
     Path.home() / "Pictures" / "wallpapers",
+    Path.home() / "Videos" / "Wallpapers",
+    Path.home() / "Videos" / "wallpapers",
 )
 
 
@@ -546,6 +549,26 @@ class GuiBackend:
     def set_favorite(self, wallpaper_id: int, favorite: bool) -> Wallpaper:
         return self.library.set_favorite(wallpaper_id, favorite)
 
+    def rename_wallpaper(self, wallpaper_id: int, new_name: str, *, rename_file: bool = True) -> Wallpaper:
+        roots = (*self.library_roots, self.paths.data_home / "wallpapers", self.downloader.library_dir)
+        return self.library.rename_wallpaper(
+            wallpaper_id,
+            new_name,
+            rename_file=rename_file,
+            library_roots=roots,
+        )
+
+    def delete_wallpapers(self, wallpaper_ids: list[int]) -> dict:
+        deleted: list[int] = []
+        errors: list[str] = []
+        for wid in dict.fromkeys(int(x) for x in wallpaper_ids):
+            try:
+                self.delete_wallpaper(wid)
+                deleted.append(wid)
+            except Exception as error:
+                errors.append(str(error))
+        return {"deleted": deleted, "errors": errors}
+
     def delete_wallpaper(self, wallpaper_id: int) -> None:
         from .playback import MpvClient
         from .state import read_state, state_to_dict
@@ -761,12 +784,97 @@ class GuiBackend:
         return self.client.set_fit(output, mode)
 
     def create_playlist(
-        self, name: str, mode: str = "sequential", interval: int | None = None
+        self,
+        name: str,
+        mode: str = "sequential",
+        interval: int | None = None,
+        *,
+        description: str = "",
+        image_duration_seconds: int = 600,
+        video_repeat_policy: str = "auto",
+        transition_type: str = "fade",
+        transition_duration_ms: int = 500,
+        loop_playlist: bool = True,
     ):
-        return self.playlists.create(name, PlaylistMode(mode), interval)
+        return self.playlists.create(
+            name,
+            PlaylistMode(mode),
+            interval,
+            description=description,
+            image_duration_seconds=image_duration_seconds,
+            video_repeat_policy=video_repeat_policy,
+            transition_type=transition_type,
+            transition_duration_ms=transition_duration_ms,
+            loop_playlist=loop_playlist,
+        )
 
-    def add_to_playlist(self, playlist_id: int, wallpaper_id: int) -> None:
-        self.playlists.add(playlist_id, wallpaper_id)
+    def update_playlist(self, playlist_id: int, **kwargs):
+        return self.playlists.update(playlist_id, **kwargs)
+
+    def rename_playlist(self, playlist_id: int, name: str):
+        return self.playlists.rename(playlist_id, name)
+
+    def delete_playlist(self, playlist_id: int) -> None:
+        self.playlists.delete(playlist_id)
+
+    def playlist_summary(self, playlist_id: int) -> dict:
+        return self.playlists.summary(playlist_id)
+
+    def add_to_playlist(self, playlist_id: int, wallpaper_id: int, *, weight: float = 1.0) -> None:
+        self.playlists.add(playlist_id, wallpaper_id, weight=weight)
+
+    def add_many_to_playlist(self, playlist_id: int, wallpaper_ids: list[int], *, weight: float = 1.0) -> int:
+        return self.playlists.add_many(playlist_id, wallpaper_ids, weight=weight)
+
+    def remove_from_playlist(self, playlist_id: int, wallpaper_id: int) -> None:
+        self.playlists.remove(playlist_id, wallpaper_id)
+
+    def reorder_playlist(self, playlist_id: int, wallpaper_ids: list[int]) -> None:
+        self.playlists.reorder(playlist_id, wallpaper_ids)
+
+    def move_playlist_item(self, playlist_id: int, wallpaper_id: int, new_index: int) -> list[int]:
+        return self.playlists.move_item(playlist_id, wallpaper_id, new_index)
+
+    def start_playlist_rotation(self, playlist_id: int, output: str) -> dict:
+        return self.client.rotation_start_playlist(output, playlist_id)
+
+    def start_global_rotation(self, scope: str, output: str, **options) -> dict:
+        return self.client.rotation_start_global(output, scope, **options)
+
+    def rotation_action(self, action: str, output: str) -> dict:
+        actions = {
+            "pause": lambda: self.client.rotation_pause(output),
+            "resume": lambda: self.client.rotation_resume(output),
+            "stop": lambda: self.client.rotation_stop(output),
+            "next": lambda: self.client.rotation_next(output),
+            "prev": lambda: self.client.rotation_prev(output),
+            "status": lambda: self.client.rotation_status(output),
+        }
+        if action not in actions:
+            raise ValueError(f"unsupported rotation action: {action}")
+        return actions[action]()
+
+    def rotation_status_all(self) -> dict:
+        try:
+            return self.client.rotation_status_all()
+        except (EngineIPCError, OSError, TimeoutError):
+            return {}
+
+    def transition_capabilities(self, output: str | None = None) -> dict:
+        from .transitions import detect_transition_capabilities
+        try:
+            return self.client.transitions_capabilities(output)
+        except (EngineIPCError, OSError, TimeoutError):
+            return detect_transition_capabilities(has_mpv_ipc=False)
+
+    def recover_missing_media(self) -> dict:
+        return self.library.recover_missing(self.library_roots)
+
+    def recovery_candidates(self, wallpaper_id: int) -> dict:
+        return self.library.find_recovery_candidates(wallpaper_id, self.library_roots)
+
+    def apply_media_recovery(self, wallpaper_id: int, new_path: Path | str) -> Wallpaper:
+        return self.library.apply_recovery(wallpaper_id, Path(new_path))
 
     def play_next(self, playlist_id: int, output: str, current_id: int | None = None):
         wallpaper = self.playlists.next(

@@ -55,6 +55,31 @@ class PlaylistMode(StringEnum):
     SMART = "smart"
 
 
+class VideoRepeatPolicy(StringEnum):
+    AUTO = "auto"
+    ONCE = "1"
+    TWICE = "2"
+    THRICE = "3"
+    FIVE = "5"
+
+
+class TransitionType(StringEnum):
+    NONE = "none"
+    FADE = "fade"
+    CROSSFADE = "crossfade"
+    DISSOLVE = "dissolve"
+    SLIDE = "slide"
+
+
+class RotationScope(StringEnum):
+    ALL_IMAGES = "all_images"
+    ALL_VIDEOS = "all_videos"
+    ALL_MEDIA = "all_media"
+    FAVORITES = "favorites"
+    CATEGORIES = "categories"
+    PLAYLIST = "playlist"
+
+
 class DownloadState(StringEnum):
     QUEUED = "queued"
     DOWNLOADING = "downloading"
@@ -173,6 +198,12 @@ class Playlist:
     interval_seconds: int | None = None
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
+    description: str = ""
+    image_duration_seconds: int = 600
+    video_repeat_policy: VideoRepeatPolicy = VideoRepeatPolicy.AUTO
+    transition_type: TransitionType = TransitionType.FADE
+    transition_duration_ms: int = 500
+    loop_playlist: bool = True
 
 
 @dataclass(slots=True)

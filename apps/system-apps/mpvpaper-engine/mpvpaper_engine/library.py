@@ -24,7 +24,7 @@ from .models import MediaType, Wallpaper
 from .paths import EnginePaths
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 SCHEMA = """
@@ -72,8 +72,14 @@ CREATE TABLE IF NOT EXISTS wallpaper_tags (
 CREATE TABLE IF NOT EXISTS playlists (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
     mode TEXT NOT NULL DEFAULT 'sequential',
     interval_seconds INTEGER,
+    image_duration_seconds INTEGER NOT NULL DEFAULT 600,
+    video_repeat_policy TEXT NOT NULL DEFAULT 'auto',
+    transition_type TEXT NOT NULL DEFAULT 'fade',
+    transition_duration_ms INTEGER NOT NULL DEFAULT 500,
+    loop_playlist INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -131,6 +137,7 @@ class Library:
         self.thumbnail_builder = thumbnail_builder
         self.trash_runner = trash_runner
         self._initialized = False
+        self.last_recovery_report: list[dict] = []
 
     def initialize(self) -> None:
         if self._initialized:
@@ -175,6 +182,21 @@ class Library:
                 connection.execute("ALTER TABLE wallpapers ADD COLUMN like_count INTEGER")
             if "license" not in columns:
                 connection.execute("ALTER TABLE wallpapers ADD COLUMN license TEXT")
+            playlist_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(playlists)")
+            }
+            if "description" not in playlist_columns:
+                connection.execute("ALTER TABLE playlists ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+            if "image_duration_seconds" not in playlist_columns:
+                connection.execute("ALTER TABLE playlists ADD COLUMN image_duration_seconds INTEGER NOT NULL DEFAULT 600")
+            if "video_repeat_policy" not in playlist_columns:
+                connection.execute("ALTER TABLE playlists ADD COLUMN video_repeat_policy TEXT NOT NULL DEFAULT 'auto'")
+            if "transition_type" not in playlist_columns:
+                connection.execute("ALTER TABLE playlists ADD COLUMN transition_type TEXT NOT NULL DEFAULT 'fade'")
+            if "transition_duration_ms" not in playlist_columns:
+                connection.execute("ALTER TABLE playlists ADD COLUMN transition_duration_ms INTEGER NOT NULL DEFAULT 500")
+            if "loop_playlist" not in playlist_columns:
+                connection.execute("ALTER TABLE playlists ADD COLUMN loop_playlist INTEGER NOT NULL DEFAULT 1")
             connection.execute(
                 "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
                 (SCHEMA_VERSION, _utc_text()),
@@ -348,9 +370,24 @@ class Library:
                   info.st_mtime_ns, scan_fingerprint(manifest), "local-project", _utc_text()))
         return self.get_by_path(project.path)
 
-    def scan(self, roots: Iterable[Path]) -> dict[str, int]:
+    def scan(self, roots: Iterable[Path], *, auto_recover: bool = True) -> dict[str, int | list[str]]:
         self.initialize()
         canonical_roots = [Path(root).expanduser().resolve() for root in roots]
+        accessible_roots: list[Path] = []
+        unavailable_roots: list[Path] = []
+        for root in canonical_roots:
+            if not root.exists() or not root.is_dir():
+                unavailable_roots.append(root)
+                continue
+            try:
+                if not os.access(root, os.R_OK | os.X_OK):
+                    unavailable_roots.append(root)
+                    continue
+                os.listdir(root)
+            except OSError:
+                unavailable_roots.append(root)
+                continue
+            accessible_roots.append(root)
         with self._connection() as connection:
             existing_files = {
                 row["path"]: (row["file_size"], row["mtime_ns"])
@@ -361,9 +398,8 @@ class Library:
         found = set()
         imported = 0
         unchanged = 0
-        for root in canonical_roots:
-            if not root.is_dir():
-                continue
+        discovered_files: list[Path] = []
+        for root in accessible_roots:
             for directory, subdirectories, filenames in os.walk(root):
                 current = Path(directory)
                 if "project.json" in filenames:
@@ -389,6 +425,7 @@ class Library:
                         continue
                     key = str(resolved)
                     found.add(key)
+                    discovered_files.append(resolved)
                     before = existing_files.get(key)
                     self.import_file(resolved)
                     if before and before == (info.st_size, info.st_mtime_ns):
@@ -401,8 +438,16 @@ class Library:
             rows = connection.execute("SELECT id, path, missing FROM wallpapers").fetchall()
             for row in rows:
                 path = Path(row["path"])
-                managed = any(path == root or root in path.parents for root in canonical_roots)
-                should_be_missing = managed and str(path) not in found
+                in_accessible = any(path == root or root in path.parents for root in accessible_roots)
+                in_unavailable = any(path == root or root in path.parents for root in unavailable_roots)
+                if in_unavailable and not in_accessible:
+                    # Never mark entries missing when their library root is unmounted or unreadable.
+                    continue
+                if in_accessible:
+                    should_be_missing = str(path) not in found
+                else:
+                    # Imported outside configured roots: only mark missing if parent dir is accessible.
+                    should_be_missing = path.parent.exists() and not path.exists()
                 if path.is_dir() and (path / "project.json").is_file():
                     should_be_missing = False
                 if should_be_missing and not row["missing"]:
@@ -410,7 +455,424 @@ class Library:
                         "UPDATE wallpapers SET missing = 1 WHERE id = ?", (row["id"],)
                     )
                     missing += 1
-        return {"imported": imported, "unchanged": unchanged, "missing": missing}
+        recovered = 0
+        ambiguous = 0
+        if auto_recover and accessible_roots and (missing > 0 or discovered_files):
+            recovery = self.recover_missing(accessible_roots, candidate_files=discovered_files)
+            recovered = len(recovery["recovered"])
+            ambiguous = len(recovery["ambiguous"])
+            missing = max(0, missing - recovered)
+        return {
+            "imported": imported,
+            "unchanged": unchanged,
+            "missing": missing,
+            "recovered": recovered,
+            "ambiguous": ambiguous,
+            "unavailable_roots": [str(r) for r in unavailable_roots],
+        }
+
+    def classify_path_status(self, wallpaper_id: int, library_roots: Iterable[Path] = ()) -> str:
+        """Distinguish accessible, missing, permission-denied and unavailable-root paths."""
+        wallpaper = self.get(wallpaper_id)
+        if wallpaper is None:
+            raise KeyError(wallpaper_id)
+        path = wallpaper.path
+        roots = [Path(r).expanduser().resolve() for r in library_roots]
+        matching_roots = [r for r in roots if path == r or r in path.parents]
+        for root in matching_roots:
+            if not root.exists() or not root.is_dir():
+                return "root_unavailable"
+            try:
+                if not os.access(root, os.R_OK | os.X_OK):
+                    return "permission_denied"
+            except OSError:
+                return "root_unavailable"
+        try:
+            if path.is_file() or (path.is_dir() and (path / "project.json").is_file()):
+                if not os.access(path, os.R_OK):
+                    return "permission_denied"
+                return "ok"
+            parent = path.parent
+            if parent.exists() and not os.access(parent, os.R_OK | os.X_OK):
+                return "permission_denied"
+        except PermissionError:
+            return "permission_denied"
+        except OSError:
+            return "root_unavailable"
+        return "missing"
+
+    def find_recovery_candidates(
+        self,
+        wallpaper_id: int,
+        library_roots: Iterable[Path],
+        *,
+        candidate_files: Iterable[Path] | None = None,
+    ) -> dict:
+        """Find ranked candidate replacements for a missing library entry."""
+        self.initialize()
+        wallpaper = self.get(wallpaper_id)
+        if wallpaper is None:
+            raise KeyError(wallpaper_id)
+        if wallpaper.media_type not in {MediaType.IMAGE, MediaType.VIDEO}:
+            return {
+                "wallpaper_id": wallpaper.id,
+                "old_path": str(wallpaper.path),
+                "status": "unsupported",
+                "candidates": [],
+                "reason": "project_recovery_unsupported",
+            }
+        accessible_roots: list[Path] = []
+        unavailable_roots: list[Path] = []
+        for raw_root in library_roots:
+            root = Path(raw_root).expanduser().resolve()
+            if not root.exists() or not root.is_dir() or not os.access(root, os.R_OK | os.X_OK):
+                unavailable_roots.append(root)
+                continue
+            accessible_roots.append(root)
+
+        if not accessible_roots:
+            return {
+                "wallpaper_id": wallpaper.id,
+                "old_path": str(wallpaper.path),
+                "status": "root_unavailable",
+                "candidates": [],
+                "reason": "no_accessible_roots",
+            }
+
+        if candidate_files is None:
+            files: list[Path] = []
+            for root in accessible_roots:
+                for directory, subdirectories, filenames in os.walk(root):
+                    if "project.json" in filenames:
+                        subdirectories.clear()
+                        continue
+                    current = Path(directory)
+                    for filename in filenames:
+                        candidate = current / filename
+                        if candidate.suffix.casefold() in MEDIA_EXTENSIONS:
+                            try:
+                                files.append(candidate.resolve())
+                            except OSError:
+                                continue
+        else:
+            files = [Path(p).expanduser().resolve() for p in candidate_files]
+
+        old_name = wallpaper.path.name.casefold()
+        old_size = wallpaper.file_size
+        old_sig = wallpaper.content_signature
+        old_type = wallpaper.media_type
+        seen: set[str] = set()
+        candidates: list[dict] = []
+
+        # Fast pre-filter: only hash files matching size (or exact name to detect content replacement).
+        for candidate in files:
+            key = str(candidate)
+            if key in seen or key == str(wallpaper.path):
+                continue
+            seen.add(key)
+            if not candidate.is_file():
+                continue
+            try:
+                info = candidate.stat()
+            except OSError:
+                continue
+            suffix = candidate.suffix.casefold()
+            cand_type = (
+                MediaType.IMAGE
+                if suffix in {".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"}
+                else MediaType.VIDEO
+            )
+            if cand_type != old_type:
+                continue
+            size_match = info.st_size == old_size
+            name_match = candidate.name.casefold() == old_name
+            if not size_match and not name_match:
+                continue
+
+            reasons: list[str] = []
+            score = 0.0
+            cand_sig: str | None = None
+            sig_match = False
+
+            if size_match:
+                score += 0.15
+                reasons.append("size_match")
+                if old_sig:
+                    try:
+                        cand_sig = content_signature(candidate)
+                    except OSError:
+                        cand_sig = None
+                    if cand_sig == old_sig:
+                        sig_match = True
+                        score += 0.65
+                        reasons.append("content_signature_match")
+                    elif cand_sig is not None:
+                        # Same size and/or name but different content: never auto-match.
+                        if name_match:
+                            reasons.append("content_mismatch")
+                        continue
+            elif name_match:
+                # Same filename, different size: content was replaced, do not reuse identity.
+                continue
+
+            score += 0.05
+            reasons.append("media_type_match")
+            if name_match:
+                score += 0.08
+                reasons.append("filename_match")
+
+            # Optional metadata verification when signature matched or candidate is strong.
+            if (wallpaper.width and wallpaper.height) or wallpaper.duration:
+                try:
+                    meta = self.probe(candidate)
+                except MetadataError:
+                    meta = None
+                if meta is not None:
+                    if (
+                        wallpaper.width
+                        and wallpaper.height
+                        and meta.width == wallpaper.width
+                        and meta.height == wallpaper.height
+                    ):
+                        score += 0.05
+                        reasons.append("dimensions_match")
+                    if (
+                        wallpaper.duration is not None
+                        and meta.duration is not None
+                        and abs(meta.duration - wallpaper.duration) <= 0.25
+                    ):
+                        score += 0.02
+                        reasons.append("duration_match")
+
+            confidence = round(min(1.0, score), 3)
+            if sig_match or confidence >= 0.8:
+                candidates.append({
+                    "path": str(candidate),
+                    "filename": candidate.name,
+                    "file_size": info.st_size,
+                    "media_type": cand_type.value,
+                    "content_signature": cand_sig,
+                    "confidence": confidence,
+                    "reasons": reasons,
+                })
+
+        candidates.sort(key=lambda c: (-c["confidence"], c["path"]))
+        if not candidates:
+            return {
+                "wallpaper_id": wallpaper.id,
+                "old_path": str(wallpaper.path),
+                "status": "not_found",
+                "candidates": [],
+                "reason": "no_matching_candidate",
+            }
+        top_score = candidates[0]["confidence"]
+        top_matches = [c for c in candidates if c["confidence"] >= top_score - 0.02]
+        if len(top_matches) > 1:
+            return {
+                "wallpaper_id": wallpaper.id,
+                "old_path": str(wallpaper.path),
+                "status": "ambiguous",
+                "candidates": candidates,
+                "reason": "multiple_matching_candidates",
+            }
+        return {
+            "wallpaper_id": wallpaper.id,
+            "old_path": str(wallpaper.path),
+            "status": "matched",
+            "candidates": candidates,
+            "reason": "+".join(candidates[0]["reasons"]),
+        }
+
+    def apply_recovery(
+        self,
+        wallpaper_id: int,
+        new_path: Path,
+        *,
+        expected_signature: str | None = None,
+    ) -> Wallpaper:
+        """Update an existing wallpaper row to a recovered path inside a transaction.
+
+        Preserves ID, favorites, playlists (position & weight), history, tags,
+        attribution, usage stats and valid thumbnails.
+        """
+        self.initialize()
+        target = Path(new_path).expanduser().resolve(strict=True)
+        if not target.is_file() or target.suffix.casefold() not in MEDIA_EXTENSIONS:
+            raise LibraryError("candidate file is missing or unsupported")
+        info = target.stat()
+        new_sig = content_signature(target)
+        new_fp = scan_fingerprint(target)
+
+        wallpaper = self.get(wallpaper_id)
+        if wallpaper is None:
+            raise KeyError(wallpaper_id)
+        ref_sig = expected_signature if expected_signature is not None else wallpaper.content_signature
+        if ref_sig is not None and new_sig != ref_sig:
+            raise LibraryError("candidate content signature does not match original media")
+
+        keep_thumb = (
+            wallpaper.thumbnail_path is not None and wallpaper.thumbnail_path.is_file()
+        )
+        old_path = str(wallpaper.path)
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            conflict = connection.execute(
+                "SELECT id FROM wallpapers WHERE path = ? AND id != ?",
+                (str(target), wallpaper_id),
+            ).fetchone()
+            if conflict is not None:
+                # If a duplicate row was freshly scanned at the new path with no history/playlists,
+                # refuse silently overwriting to preserve strict transactional safety.
+                raise LibraryError(
+                    f"destination path already belongs to wallpaper id={conflict['id']}"
+                )
+            connection.execute(
+                """
+                UPDATE wallpapers
+                SET path = ?,
+                    file_size = ?,
+                    mtime_ns = ?,
+                    fingerprint = ?,
+                    content_signature = ?,
+                    thumbnail_path = ?,
+                    missing = 0
+                WHERE id = ?
+                """,
+                (
+                    str(target),
+                    info.st_size,
+                    info.st_mtime_ns,
+                    new_fp,
+                    new_sig,
+                    str(wallpaper.thumbnail_path) if keep_thumb else None,
+                    wallpaper_id,
+                ),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+        entry = {
+            "wallpaper_id": wallpaper_id,
+            "old_name": Path(old_path).name,
+            "new_name": target.name,
+            "status": "recovered",
+            "reason": "content_signature_verified" if ref_sig else "path_updated",
+        }
+        self.last_recovery_report.append(entry)
+        logging.getLogger(__name__).info(
+            "Recovered wallpaper id=%s (%s -> %s)", wallpaper_id, entry["old_name"], entry["new_name"]
+        )
+        return self.get(wallpaper_id)
+
+    def recover_missing(
+        self,
+        library_roots: Iterable[Path],
+        *,
+        candidate_files: Iterable[Path] | None = None,
+    ) -> dict:
+        """Scan missing entries and auto-recover unambiguous high-confidence matches."""
+        self.initialize()
+        roots = [Path(r).expanduser().resolve() for r in library_roots]
+        missing_items = [w for w in self.list(include_missing=True) if w.missing]
+        if not missing_items:
+            return {"recovered": [], "ambiguous": [], "not_found": [], "root_unavailable": []}
+
+        if candidate_files is None:
+            files: list[Path] = []
+            for root in roots:
+                if not root.exists() or not root.is_dir() or not os.access(root, os.R_OK | os.X_OK):
+                    continue
+                for directory, subdirectories, filenames in os.walk(root):
+                    if "project.json" in filenames:
+                        subdirectories.clear()
+                        continue
+                    current = Path(directory)
+                    for filename in filenames:
+                        candidate = current / filename
+                        if candidate.suffix.casefold() in MEDIA_EXTENSIONS:
+                            try:
+                                files.append(candidate.resolve())
+                            except OSError:
+                                continue
+        else:
+            files = [Path(p).expanduser().resolve() for p in candidate_files]
+
+        recovered: list[dict] = []
+        ambiguous: list[dict] = []
+        not_found: list[dict] = []
+        unavailable: list[dict] = []
+
+        for item in missing_items:
+            result = self.find_recovery_candidates(item.id, roots, candidate_files=files)
+            status = result["status"]
+            if status == "matched" and result["candidates"]:
+                best = result["candidates"][0]
+                try:
+                    # If scan() already inserted a fresh unattached row for the relocated path,
+                    # remove that orphan duplicate before re-attaching the original entry.
+                    self._remove_unreferenced_duplicate(Path(best["path"]), keep_id=item.id)
+                    updated = self.apply_recovery(
+                        item.id,
+                        Path(best["path"]),
+                        expected_signature=item.content_signature,
+                    )
+                    recovered.append({
+                        "wallpaper_id": updated.id,
+                        "old_path": str(item.path),
+                        "new_path": str(updated.path),
+                        "confidence": best["confidence"],
+                        "reason": result["reason"],
+                    })
+                except LibraryError as error:
+                    ambiguous.append({
+                        **result,
+                        "reason": f"apply_conflict:{error}",
+                    })
+            elif status == "ambiguous":
+                ambiguous.append(result)
+            elif status == "root_unavailable":
+                unavailable.append(result)
+            else:
+                not_found.append(result)
+
+        self.last_recovery_report = list(recovered)
+        return {
+            "recovered": recovered,
+            "ambiguous": ambiguous,
+            "not_found": not_found,
+            "root_unavailable": unavailable,
+        }
+
+    def _remove_unreferenced_duplicate(self, path: Path, *, keep_id: int) -> None:
+        """Delete a freshly scanned duplicate row only if it has no user relations."""
+        resolved = str(Path(path).expanduser().resolve())
+        with self._connection() as connection:
+            dup = connection.execute(
+                "SELECT id, favorite, usage_count FROM wallpapers WHERE path = ? AND id != ?",
+                (resolved, keep_id),
+            ).fetchone()
+            if dup is None:
+                return
+            dup_id = dup["id"]
+            if dup["favorite"] or dup["usage_count"]:
+                return
+            in_playlist = connection.execute(
+                "SELECT 1 FROM playlist_items WHERE wallpaper_id = ? LIMIT 1", (dup_id,)
+            ).fetchone()
+            in_history = connection.execute(
+                "SELECT 1 FROM history WHERE wallpaper_id = ? LIMIT 1", (dup_id,)
+            ).fetchone()
+            in_tags = connection.execute(
+                "SELECT 1 FROM wallpaper_tags WHERE wallpaper_id = ? LIMIT 1", (dup_id,)
+            ).fetchone()
+            if in_playlist or in_history or in_tags:
+                return
+            connection.execute("DELETE FROM wallpapers WHERE id = ?", (dup_id,))
 
     def get(self, wallpaper_id: int) -> Wallpaper | None:
         self.initialize()
@@ -525,6 +987,84 @@ class Library:
             )
         return destination
 
+    def rename_wallpaper(
+        self,
+        wallpaper_id: int,
+        new_name: str,
+        *,
+        rename_file: bool = False,
+        library_roots: Iterable[Path] = (),
+    ) -> Wallpaper:
+        """Rename a media resource title and optionally its file on disk."""
+        if not isinstance(new_name, str) or not new_name.strip():
+            raise ValueError("Le nouveau nom ne peut pas être vide.")
+        cleaned = new_name.strip()[:500]
+        if any(sep in cleaned for sep in ("/", "\\", "\0")):
+            raise ValueError("Le nom ne doit pas contenir de séparateur de chemin.")
+
+        self.initialize()
+        wallpaper = self.get(wallpaper_id)
+        if wallpaper is None:
+            raise KeyError(wallpaper_id)
+
+        new_path = wallpaper.path
+        renamed_on_disk = False
+        if (
+            rename_file
+            and wallpaper.media_type in {MediaType.IMAGE, MediaType.VIDEO}
+            and wallpaper.path.is_file()
+        ):
+            roots = [Path(r).expanduser().resolve() for r in library_roots]
+            canonical = wallpaper.path.resolve(strict=True)
+            if roots and (canonical in roots or not any(r in canonical.parents for r in roots)):
+                raise LibraryError("Refus de renommer un fichier hors des racines gérées.")
+            suffix = canonical.suffix
+            stem = cleaned[: -len(suffix)] if suffix and cleaned.casefold().endswith(suffix.casefold()) else cleaned
+            if not stem.strip():
+                raise ValueError("Le nom du fichier ne peut pas être vide.")
+            target = canonical.with_name(f"{stem.strip()}{suffix}")
+            if target != canonical:
+                if target.exists():
+                    raise LibraryError(f"Un fichier nommé « {target.name} » existe déjà.")
+                canonical.rename(target)
+                new_path = target
+                renamed_on_disk = True
+
+        title_value = Path(new_path).stem if renamed_on_disk else cleaned
+        info = new_path.stat() if renamed_on_disk else None
+        new_fp = scan_fingerprint(new_path) if renamed_on_disk else wallpaper.fingerprint
+
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            if renamed_on_disk and info is not None:
+                connection.execute(
+                    """
+                    UPDATE wallpapers
+                    SET title = ?, path = ?, file_size = ?, mtime_ns = ?, fingerprint = ?
+                    WHERE id = ?
+                    """,
+                    (title_value, str(new_path), info.st_size, info.st_mtime_ns, new_fp, wallpaper_id),
+                )
+            else:
+                connection.execute(
+                    "UPDATE wallpapers SET title = ? WHERE id = ?",
+                    (title_value, wallpaper_id),
+                )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            if renamed_on_disk and new_path.exists() and not wallpaper.path.exists():
+                try:
+                    new_path.rename(wallpaper.path)
+                except OSError:
+                    pass
+            raise
+        finally:
+            connection.close()
+
+        return self.get(wallpaper_id)
+
     def delete_to_trash(
         self,
         wallpaper_id: int,
@@ -535,8 +1075,31 @@ class Library:
         wallpaper = self.get(wallpaper_id)
         if wallpaper is None:
             raise KeyError(wallpaper_id)
-        candidate = wallpaper.path.resolve(strict=True)
+        raw_path = wallpaper.path
         roots = [Path(root).expanduser().resolve() for root in library_roots]
+        # Reject symlinks that escape managed library roots.
+        if raw_path.is_symlink():
+            link_target = raw_path.resolve(strict=False)
+            if link_target in roots or not any(root in link_target.parents for root in roots):
+                raise LibraryError("Refus de supprimer un lien symbolique pointant hors de la bibliothèque gérée.")
+        try:
+            candidate = raw_path.resolve(strict=True)
+        except FileNotFoundError:
+            # File is absent at its recorded path: try automatic recovery first.
+            recovery = self.find_recovery_candidates(wallpaper_id, roots)
+            if recovery["status"] == "matched" and recovery["candidates"]:
+                recovered_path = Path(recovery["candidates"][0]["path"])
+                self._remove_unreferenced_duplicate(recovered_path, keep_id=wallpaper_id)
+                wallpaper = self.apply_recovery(
+                    wallpaper_id,
+                    recovered_path,
+                    expected_signature=wallpaper.content_signature,
+                )
+                candidate = wallpaper.path.resolve(strict=True)
+            else:
+                # File cannot be found on disk anymore: hide it from the library UI.
+                self.mark_missing(wallpaper_id, True)
+                return
         if candidate in roots or not any(root in candidate.parents for root in roots):
             raise LibraryError("wallpaper is outside managed Library roots")
         protected = {Path(path).expanduser().resolve() for path in protected_paths}

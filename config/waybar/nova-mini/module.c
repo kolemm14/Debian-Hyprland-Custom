@@ -448,6 +448,9 @@ static gboolean activity(GtkWidget *widget,GdkEvent *event,gpointer data) {
             gchar *cmd = g_strdup_printf("sh -c '\"%s/.config/waybar/deblestia-bar-island.sh\" toggle'", home);
             g_spawn_command_line_async(cmd, NULL);
             g_free(cmd);
+            if (is_bottom_dock()) {
+                return TRUE;
+            }
         }
         dragging=TRUE;
         request_target(2);

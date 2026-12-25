@@ -705,10 +705,8 @@ class HyprScape:
         LayerShell.set_layer(self.window, LayerShell.Layer.OVERLAY if self._dock_host_mode else LayerShell.Layer.TOP)
         LayerShell.set_anchor(self.window, LayerShell.Edge.TOP, True)
         LayerShell.set_anchor(self.window, LayerShell.Edge.LEFT, False)
-        LayerShell.set_anchor(self.window, LayerShell.Edge.RIGHT, bool(self._dock_host_mode))
-        if self._dock_host_mode:
-            LayerShell.set_margin(self.window, LayerShell.Edge.RIGHT, 16)
-        # In dock-host mode sit directly below the Deblestia Bar pill as one unified glass extension.
+        LayerShell.set_anchor(self.window, LayerShell.Edge.RIGHT, False)
+        # In dock-host mode sit centered directly below the Deblestia Bar pill as one unified glass extension.
         top_margin = 46 if self._dock_host_mode else int(self.config.get("top_margin", 0))
         LayerShell.set_margin(self.window, LayerShell.Edge.TOP, top_margin)
         LayerShell.set_keyboard_mode(self.window, LayerShell.KeyboardMode.NONE)

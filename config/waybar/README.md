@@ -82,7 +82,7 @@ opening the notification center, and toggling Do Not Disturb. The matching
 SwayNC theme and layout are in [`config/swaync`](../swaync/README.md); the
 Dynamic Island stays clear because notification banners appear at the top right.
 
-Deblestia Bar keeps a permanent centered bottom dock (`deblestia-dock`) and a single floating Nova Mini pill at the top. Clicking the top pill toggles the unified Dynamic Island (`config/waybar/deblestia-island/island.py`), migrated from the former standalone HyprScape desktop shell. The island opens right-aligned beneath the top edge with dynamic glass colors synced from `panel-colors.css` and automatically collapses after inactivity (iOS-style fade out). Nova 2 keeps its own top panel and floating Nova Mini overlay. Both reserve their panel space so windows stay clear of the bars.
+Deblestia Bar keeps a permanent centered bottom dock (`deblestia-dock`) and a single floating Nova Mini pill at the top. Clicking the top pill toggles the unified Dynamic Island (`config/waybar/deblestia-island/island.py`), migrated from the former standalone HyprScape desktop shell. The island opens centered beneath the top edge with dynamic glass colors synced from `panel-colors.css` and automatically collapses after inactivity (iOS-style fade out). Nova 2 keeps its own top panel and floating Nova Mini overlay. Both reserve their panel space so windows stay clear of the bars.
 
 Profile commands can depend on optional system tools. If a module is blank,
 check the executable named in its profile and inspect the Waybar log before

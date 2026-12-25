@@ -70,7 +70,6 @@ class ComponentCatalogTests(unittest.TestCase):
         ids = {component["id"] for component in catalog.load_catalog()["components"]}
         required = {
             "deblestia-bar",
-            "deblestia-nova-lite",
             "deblestia-nova-mini",
             "deblestia-nova",
             "nova2",
@@ -81,7 +80,6 @@ class ComponentCatalogTests(unittest.TestCase):
             "pericored",
             "mirrorbridge",
             "aurora-core",
-            "hyprscape",
             "custom-manager",
             "deblestia-installer",
         }
@@ -170,14 +168,14 @@ class ProfileCatalogTests(unittest.TestCase):
         balanced = profiles.find_profile("balanced")
         full = profiles.find_profile("full")
         lite_bars = set(lite["installed"] + lite["recommended"]) & {
-            "deblestia-bar", "deblestia-nova-lite", "nova2"
+            "deblestia-bar", "nova2"
         }
         balanced_bars = set(balanced["installed"] + balanced["recommended"]) & {
-            "deblestia-bar", "deblestia-nova-lite", "nova2"
+            "deblestia-bar", "nova2"
         }
-        self.assertEqual(lite_bars, {"deblestia-nova-lite"})
+        self.assertEqual(lite_bars, {"deblestia-bar"})
         self.assertEqual(balanced_bars, {"deblestia-bar"})
-        self.assertNotIn("deblestia-nova-lite", full["installed"] + full["recommended"])
+        self.assertNotIn("deblestia-bar", full["installed"] + full["recommended"])
         self.assertIn("deblestia-nova", full["installed"])
 
 

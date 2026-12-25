@@ -1,17 +1,21 @@
-@define-color glass rgba(14, 15, 22, 0.82);
-@define-color glass_hover rgba(52, 24, 38, 0.92);
-@define-color accent #e23864;
-@define-color accent_soft rgba(226, 56, 100, 0.48);
-@define-color text #f3edf2;
-@define-color muted #b8aeb8;
 @import url("panel-colors.css");
+@define-color dock-bg @glass;
+@define-color dock-line @accent_soft;
+@define-color dock-hover @glass_hover;
+@define-color nova_bg @glass;
+@define-color nova_bg_soft @glass;
+@define-color nova_hover @glass_hover;
+@define-color nova_accent @accent;
+@define-color nova_accent_strong @accent;
+@define-color nova_text @text;
+@define-color nova_muted @muted;
+@import url("theme-overrides.css");
 
 * {
   border: none;
-  border-radius: 0;
   min-height: 0;
   font-family: "JetBrainsMono Nerd Font", sans-serif;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -20,31 +24,73 @@ window#waybar {
   color: @text;
 }
 
-window#waybar > box {
-  background: rgba(8, 9, 14, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+window#waybar.deblestia-island-host,
+window#waybar.deblestia-island-host > box {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  color: @text;
+}
+
+window#waybar.deblestia-island-host #clock {
+  background-color: @glass;
+  background-image: linear-gradient(160deg, mix(@glass, @accent, 0.18), @glass);
+  border: 1px solid alpha(@accent, 0.55);
   border-radius: 22px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
-  padding: 6px 4px;
+  box-shadow: none;
+  color: @text;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  min-width: 96px;
+  margin-top: 5px;
+  padding: 6px 16px;
 }
 
-#custom-debian-menu, #custom-menu, #workspace-strip, #app-strip, #media-player,
-#session-strip, #clock, #custom-weather, #cpu, #memory, #temperature,
-#disk, #network, #bluetooth, #battery, #custom-wallpaper {
-  background: @glass;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 14px;
-  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.45);
-  margin: 2px 3px;
-  padding: 8px 5px;
+window#waybar.deblestia-dock > box {
+  background-color: shade(@glass, 0.86);
+  background-image: linear-gradient(180deg, mix(shade(@glass, 1.08), @accent, 0.08), shade(@glass, 0.78));
+  border: 1px solid alpha(@accent, 0.42);
+  border-radius: 26px;
+  box-shadow: none;
+  padding: 5px 12px;
 }
 
-#workspace-strip, #app-strip, #session-strip { padding: 4px 0; }
+/* macOS-style dock: clean aligned groups inside one sleek glass capsule. */
+#custom-debian-menu,
+#workspace-strip,
+#app-strip,
+#media-player,
+#custom-weather,
+#network,
+#bluetooth,
+#battery,
+#session-strip,
+#custom-wallpaper {
+  background: transparent;
+  border: none;
+  border-radius: 16px;
+  margin: 0 2px;
+  padding: 0 8px;
+  min-height: 36px;
+  color: @text;
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 150ms ease, color 150ms ease;
+}
 
-#media-player {
-  padding: 4px 0;
-  border-color: @accent_soft;
-  background: @glass;
+#workspace-strip,
+#app-strip,
+#media-player,
+#session-strip {
+  background-color: alpha(@text, 0.055);
+  border: 1px solid alpha(@accent, 0.18);
+  border-radius: 18px;
+  margin: 2px 4px;
+  padding: 2px 6px;
 }
 
 #workspace-strip #custom-workspace1,
@@ -52,151 +98,144 @@ window#waybar > box {
 #workspace-strip #custom-workspace3,
 #workspace-strip #custom-workspace4,
 #workspace-strip #custom-workspace5,
+#workspace-strip #custom-move-window,
 #app-strip #custom-terminal,
 #app-strip #custom-manager-cli,
 #app-strip #custom-files,
 #app-strip #custom-browser,
 #session-strip #tray,
 #session-strip #custom-restore-minimized,
-#session-strip #custom-notifications,
+#session-strip #custom-swaync,
 #session-strip #custom-overview,
-#session-strip #custom-power {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  margin: 1px 0;
-  padding: 8px 5px;
-}
-
-#mpris {
-  color: @text;
-  min-width: 18px;
-  padding: 8px 5px;
-}
-
-#mpris.playing { color: @accent; }
-#mpris.paused { color: @muted; }
-#custom-cava_mviz {
-  color: @accent;
-  padding: 8px 5px;
-  font-size: 14px;
-}
-
+#session-strip #custom-power,
 #custom-media-previous,
 #custom-media-play-pause,
 #custom-media-next {
-  color: @text;
   background: transparent;
-  min-width: 18px;
-  padding: 8px 5px;
+  border: 0;
+  box-shadow: none;
+  margin: 0 2px;
+  padding: 0 8px;
+  min-height: 32px;
+  min-width: 26px;
+  border-radius: 12px;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
-#custom-media-play-pause {
+#custom-debian-menu {
   color: @accent;
-  font-size: 15px;
-}
-
-#custom-media-previous:hover,
-#custom-media-play-pause:hover,
-#custom-media-next:hover {
-  color: @accent;
-  background: @accent_soft;
-  border-radius: 8px;
+  font-size: 20px;
+  min-width: 30px;
+  padding: 0 10px;
 }
 
 #custom-workspace1, #custom-workspace2, #custom-workspace3,
 #custom-workspace4, #custom-workspace5 {
-  min-width: 18px;
+  min-width: 24px;
+  color: @muted;
+  border-radius: 11px;
+  font-size: 13px;
 }
 
 #custom-workspace1.active, #custom-workspace2.active,
 #custom-workspace3.active, #custom-workspace4.active,
 #custom-workspace5.active {
   color: @text;
-  background: rgba(226, 56, 100, 0.28);
-  border: 1px solid @accent_soft;
-  border-radius: 7px;
+  background: alpha(@accent, 0.30);
+  border: 1px solid alpha(@accent, 0.58);
+  box-shadow: none;
 }
 
-#custom-debian-menu, #custom-menu {
-  color: @accent;
-  font-size: 18px;
-  border-color: @accent_soft;
-  padding: 9px 5px;
+#app-strip #custom-terminal,
+#app-strip #custom-files,
+#app-strip #custom-browser,
+#app-strip #custom-manager-cli {
+  min-width: 30px;
+  font-size: 19px;
+  padding: 0 7px;
 }
 
-#workspaces { padding: 2px 5px; }
-#workspaces button {
-  color: @muted;
-  background: transparent;
-  border-radius: 8px;
-  min-width: 18px;
-  margin: 1px;
-  padding: 2px 9px;
+#app-strip #custom-manager-cli {
+  background-image: url("icons/hyprdebian-cli.svg");
+  background-size: 24px 24px;
+  background-repeat: no-repeat;
+  background-position: center;
+  min-width: 32px;
+  padding: 0 6px;
 }
-#workspaces button.active {
-  color: @text;
-  background: rgba(226, 56, 100, 0.28);
-  border: 1px solid @accent_soft;
-}
-#workspaces button.urgent { color: white; background: @accent; }
 
-#custom-terminal,
-#custom-manager-cli, #custom-files, #custom-browser,
-#custom-notifications, #custom-overview, #custom-power { padding: 8px 5px; }
-#custom-power, #custom-notifications { color: #ff708f; }
-#custom-restore-minimized {
-  color: #f1fa8c;
-  border-color: rgba(241, 250, 140, 0.48);
-  padding: 8px 5px;
+#media-player { border-color: alpha(@accent, 0.28); }
+#mpris { min-width: 24px; padding: 0 6px; font-size: 15px; }
+#mpris.playing, #custom-media-play-pause { color: @accent; }
+#mpris.paused { color: @muted; }
+#custom-media-previous, #custom-media-play-pause, #custom-media-next {
+  min-width: 24px;
+  padding: 0 6px;
+  font-size: 14px;
 }
-#custom-wallpaper {
-  color: #ff708f;
-  border-color: @accent_soft;
-  padding: 7px 13px;
+
+#custom-weather, #network, #bluetooth, #battery,
+#custom-wallpaper, #custom-swaync, #custom-overview, #custom-dynamic-island, #custom-power {
+  min-width: 24px;
+  font-size: 14px;
 }
-#temperature.critical, #battery.critical { color: #ff4d6d; }
+
+#custom-wallpaper { color: @accent; }
+#custom-swaync { color: @accent; }
+#custom-power { color: @text; }
+#custom-power:hover {
+  color: #ff5c70;
+  background-color: alpha(#ff5c70, 0.16);
+}
+#custom-restore-minimized { color: #f2d58a; }
 #battery.charging { color: #8bd49c; }
+#battery.critical, #temperature.critical { color: #ff5c70; }
+#clock {
+  background-color: shade(@glass, 0.88);
+  background-image: linear-gradient(160deg, mix(@glass, @accent, 0.22), shade(@glass, 0.80));
+  border: 1px solid alpha(@accent, 0.56);
+  border-radius: 18px;
+  box-shadow: none;
+  color: @text;
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  min-width: 90px;
+  min-height: 32px;
+  margin: 2px 2px 2px 6px;
+  padding: 0 14px;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+#clock:hover {
+  background-color: mix(@glass, @accent, 0.22);
+  background-image: linear-gradient(160deg, mix(@glass, @accent, 0.30), @glass);
+  border-color: @accent;
+}
+#tray { padding: 6px 8px; }
 
-#custom-debian-menu:hover, #custom-menu:hover, #workspaces button:hover, #custom-terminal:hover,
- #custom-manager-cli:hover,
-#custom-files:hover, #custom-browser:hover, #clock:hover, #custom-weather:hover,
-#cpu:hover, #memory:hover, #temperature:hover, #disk:hover, #network:hover,
-#bluetooth:hover, #battery:hover, #custom-notifications:hover,
-#custom-overview:hover, #custom-power:hover,
-#custom-wallpaper:hover, #custom-restore-minimized:hover {
-  background: rgba(241, 250, 140, 0.18);
+#custom-debian-menu:hover,
+#workspace-strip label:hover,
+#custom-workspace1:hover, #custom-workspace2:hover,
+#custom-workspace3:hover, #custom-workspace4:hover,
+#custom-workspace5:hover, #custom-move-window:hover,
+#custom-terminal:hover, #custom-manager-cli:hover,
+#custom-files:hover, #custom-browser:hover,
+#custom-media-previous:hover, #custom-media-play-pause:hover,
+#custom-media-next:hover, #custom-weather:hover,
+#network:hover, #bluetooth:hover, #battery:hover,
+#custom-wallpaper:hover, #custom-swaync:hover,
+#custom-overview:hover, #custom-dynamic-island:hover, #custom-power:hover, #clock:hover,
+#custom-restore-minimized:hover {
+  background-color: @dock-hover;
+  border-radius: 13px;
 }
 
 tooltip {
-  background: rgba(12, 13, 19, 0.96);
-  border: 1px solid @accent_soft;
-  border-radius: 10px;
+  background-color: shade(@glass, 0.90);
+  background-image: linear-gradient(165deg, mix(@glass, @accent, 0.06), shade(@glass, 0.80));
+  border: 1px solid alpha(@accent, 0.45);
+  border-radius: 13px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.40);
 }
 tooltip label { color: @text; padding: 6px; }
-
-#clock {
-  color: @text;
-  font-size: 11px;
-  padding: 7px 4px;
-}
-
-#custom-weather, #network, #bluetooth, #battery {
-  min-width: 20px;
-  padding: 8px 4px;
-}
-
-#tray {
-  padding: 6px 3px;
-}
-
-/* CLI logo: keep the image visible with every wallpaper palette and on hover. */
-#custom-manager-cli, #custom-manager-cli:hover {
-  background-image: url("icons/hyprdebian-cli.svg");
-  background-size: 26px 26px;
-  background-repeat: no-repeat;
-  background-position: center;
-  min-width: 28px;
-  min-height: 28px;
-  padding: 0 8px;
-}

@@ -13,7 +13,12 @@
       "importance": "required",
       "dependencies": [],
       "conflicts": [],
-      "profiles": ["LEGACY", "LITE", "BALANCED", "FULL"],
+      "profiles": [
+        "LEGACY",
+        "LITE",
+        "BALANCED",
+        "FULL"
+      ],
       "commands": {
         "check": "./install.sh check",
         "install": "./install.sh",
@@ -36,37 +41,22 @@
       "version": null,
       "maturity": "beta",
       "importance": "recommended",
-      "dependencies": ["hyprland", "waybar"],
-      "conflicts": ["desktop-shell-owned-panels"],
-      "profiles": ["LEGACY", "LITE", "BALANCED", "FULL"],
+      "dependencies": [
+        "hyprland",
+        "waybar"
+      ],
+      "conflicts": [
+        "desktop-shell-owned-panels"
+      ],
+      "profiles": [
+        "LEGACY",
+        "LITE",
+        "BALANCED",
+        "FULL"
+      ],
       "commands": {
         "check": "./install-deblestia-bar.sh check",
         "install": "./install-deblestia-bar.sh install",
-        "update": "./update.sh",
-        "restore": "./uninstall.sh restore"
-      },
-      "installed_marker": "~/.config/waybar",
-      "independently_installable": true,
-      "manager_required": false,
-      "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
-      "documentation": "config/waybar/README.md"
-    },
-    {
-      "id": "deblestia-nova-lite",
-      "name": "Deblestia Nova Lite",
-      "description": "Light Nova Waybar experience for the Lite and Balanced profiles.",
-      "category": "desktop",
-      "type": "desktop-customization",
-      "canonical_location": "config/waybar/",
-      "version": null,
-      "maturity": "beta",
-      "importance": "recommended",
-      "dependencies": ["hyprland", "waybar"],
-      "conflicts": ["desktop-shell-owned-panels"],
-      "profiles": ["LITE", "BALANCED", "FULL"],
-      "commands": {
-        "check": "./install-deblestia-nova-lite.sh check",
-        "install": "./install-deblestia-nova-lite.sh install",
         "update": "./update.sh",
         "restore": "./uninstall.sh restore"
       },
@@ -86,12 +76,23 @@
       "version": null,
       "maturity": "beta",
       "importance": "optional",
-      "dependencies": ["hyprland", "waybar", "python3", "c"],
-      "conflicts": ["desktop-shell-owned-panels"],
-      "profiles": ["LITE", "BALANCED", "FULL"],
+      "dependencies": [
+        "hyprland",
+        "waybar",
+        "python3",
+        "c"
+      ],
+      "conflicts": [
+        "desktop-shell-owned-panels"
+      ],
+      "profiles": [
+        "LITE",
+        "BALANCED",
+        "FULL"
+      ],
       "commands": {
-        "check": "./install-deblestia-nova-lite.sh check",
-        "install": "./install-deblestia-nova-lite.sh install",
+        "check": "./install-deblestia-nova2.sh check",
+        "install": "./install-deblestia-nova2.sh install",
         "update": "./update.sh",
         "restore": "./uninstall.sh restore"
       },
@@ -111,9 +112,18 @@
       "version": null,
       "maturity": "beta",
       "importance": "optional",
-      "dependencies": ["hyprland", "qs", "python3"],
-      "conflicts": ["deblestia-shell", "aurora-core"],
-      "profiles": ["FULL"],
+      "dependencies": [
+        "hyprland",
+        "qs",
+        "python3"
+      ],
+      "conflicts": [
+        "deblestia-shell",
+        "aurora-core"
+      ],
+      "profiles": [
+        "FULL"
+      ],
       "commands": {
         "check": "./install-deblestia-nova.sh check",
         "install": "./install-deblestia-nova.sh install",
@@ -136,8 +146,13 @@
       "version": null,
       "maturity": "beta",
       "importance": "optional",
-      "dependencies": ["hyprland", "waybar"],
-      "conflicts": ["deblestia-bar", "deblestia-nova-lite"],
+      "dependencies": [
+        "hyprland",
+        "waybar"
+      ],
+      "conflicts": [
+        "deblestia-bar"
+      ],
       "profiles": [],
       "commands": {
         "check": "./install-deblestia-nova2.sh check",
@@ -161,9 +176,18 @@
       "version": null,
       "maturity": "beta",
       "importance": "optional",
-      "dependencies": ["hyprland", "qs", "caelestia"],
-      "conflicts": ["deblestia-nova", "aurora-core"],
-      "profiles": ["FULL"],
+      "dependencies": [
+        "hyprland",
+        "qs",
+        "caelestia"
+      ],
+      "conflicts": [
+        "deblestia-nova",
+        "aurora-core"
+      ],
+      "profiles": [
+        "FULL"
+      ],
       "commands": {
         "check": "./install-custom-debian-v2.sh check",
         "install": "./install-custom-debian-v2.sh install",
@@ -186,9 +210,18 @@
       "version": null,
       "maturity": "beta",
       "importance": "optional",
-      "dependencies": ["hyprland", "qs", "caelestia"],
-      "conflicts": ["deblestia-nova", "aurora-core"],
-      "profiles": ["FULL"],
+      "dependencies": [
+        "hyprland",
+        "qs",
+        "caelestia"
+      ],
+      "conflicts": [
+        "deblestia-nova",
+        "aurora-core"
+      ],
+      "profiles": [
+        "FULL"
+      ],
       "commands": {
         "check": "./install-deblestia-shell.sh check",
         "install": "./install-deblestia-shell.sh install",
@@ -211,10 +244,32 @@
       "version": "1.3.1",
       "maturity": "stable",
       "importance": "recommended",
-      "dependencies": ["ffmpeg", "ffmpegthumbnailer", "python3", "python3-gi", "gir1.2-gtk-4.0", "gir1.2-adw-1", "systemd", "mpvpaper", "hyprctl"],
-      "optional_dependencies": ["mpv", "qdbus6", "linux-wallpaperengine", "deno", "steamcmd", "gir1.2-webkit-6.0", "gir1.2-gtklayershell-0.1", "python3-gi-cairo"],
+      "dependencies": [
+        "ffmpeg",
+        "ffmpegthumbnailer",
+        "python3",
+        "python3-gi",
+        "gir1.2-gtk-4.0",
+        "gir1.2-adw-1",
+        "systemd",
+        "mpvpaper",
+        "hyprctl"
+      ],
+      "optional_dependencies": [
+        "mpv",
+        "qdbus6",
+        "linux-wallpaperengine",
+        "deno",
+        "steamcmd",
+        "gir1.2-webkit-6.0",
+        "gir1.2-gtklayershell-0.1",
+        "python3-gi-cairo"
+      ],
       "conflicts": [],
-      "profiles": ["BALANCED", "FULL"],
+      "profiles": [
+        "BALANCED",
+        "FULL"
+      ],
       "commands": {
         "check": "./install-mpvpaper-engine.sh check",
         "install": "./install-mpvpaper-engine.sh install",
@@ -237,9 +292,14 @@
       "version": null,
       "maturity": "prototype",
       "importance": "recommended",
-      "dependencies": ["pericored"],
+      "dependencies": [
+        "pericored"
+      ],
       "conflicts": [],
-      "profiles": ["BALANCED", "FULL"],
+      "profiles": [
+        "BALANCED",
+        "FULL"
+      ],
       "commands": {
         "check": "./install-periphx.sh check",
         "install": "./install-periphx.sh install",
@@ -262,9 +322,13 @@
       "version": "0.1.0",
       "maturity": "prototype",
       "importance": "optional",
-      "dependencies": ["adb"],
+      "dependencies": [
+        "adb"
+      ],
       "conflicts": [],
-      "profiles": ["FULL"],
+      "profiles": [
+        "FULL"
+      ],
       "commands": {
         "check": "./install-mirrorbridge.sh check",
         "install": "./install-mirrorbridge.sh install",
@@ -287,9 +351,16 @@
       "version": "0.1.0",
       "maturity": "prototype",
       "importance": "recommended",
-      "dependencies": ["rust", "cargo", "udev"],
+      "dependencies": [
+        "rust",
+        "cargo",
+        "udev"
+      ],
       "conflicts": [],
-      "profiles": ["BALANCED", "FULL"],
+      "profiles": [
+        "BALANCED",
+        "FULL"
+      ],
       "commands": {
         "check": "cd config/v3/pericored && cargo test --locked",
         "install": "./install-v3.sh install",
@@ -312,9 +383,15 @@
       "version": null,
       "maturity": "experimental",
       "importance": "optional",
-      "dependencies": ["node", "mpvpaper-engine"],
+      "dependencies": [
+        "node",
+        "mpvpaper-engine"
+      ],
       "conflicts": [],
-      "profiles": ["BALANCED", "FULL"],
+      "profiles": [
+        "BALANCED",
+        "FULL"
+      ],
       "commands": {
         "check": "cd mpvpaper-hub && npm test",
         "install": "cd mpvpaper-hub && npm run build",
@@ -328,31 +405,6 @@
       "documentation": "mpvpaper-hub/README.md"
     },
     {
-      "id": "hyprscape",
-      "name": "HyprScape",
-      "description": "Aurora nested notch and floating-system component for Hyprland.",
-      "category": "desktop",
-      "type": "desktop-component",
-      "canonical_location": "apps/workspaces/aurora/hyprscape/",
-      "version": null,
-      "maturity": "prototype",
-      "importance": "optional",
-      "dependencies": ["Hyprland", "gtk4"],
-      "conflicts": [],
-      "profiles": ["LITE", "BALANCED", "FULL"],
-      "commands": {
-        "check": "./install-hyprscape.sh check",
-        "install": "./install-hyprscape.sh install",
-        "update": "./update.sh",
-        "restore": "./uninstall-hyprscape.sh restore"
-      },
-      "installed_marker": "~/.local/lib/hyprscape",
-      "independently_installable": true,
-      "manager_required": false,
-      "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
-      "documentation": "apps/workspaces/aurora/hyprscape/README.md"
-    },
-    {
       "id": "aurora-core",
       "name": "Aurora Workspace",
       "description": "Imported native C++/Meson prototype retained for compatibility; the intended Deblestia Aurora evolves from Nova primarily with Quickshell/QML.",
@@ -362,9 +414,18 @@
       "version": "pre-alpha4",
       "maturity": "prototype",
       "importance": "optional",
-      "dependencies": ["Hyprland"],
-      "conflicts": ["deblestia-nova", "deblestia-shell"],
-      "profiles": ["LITE", "BALANCED", "FULL"],
+      "dependencies": [
+        "Hyprland"
+      ],
+      "conflicts": [
+        "deblestia-nova",
+        "deblestia-shell"
+      ],
+      "profiles": [
+        "LITE",
+        "BALANCED",
+        "FULL"
+      ],
       "commands": {
         "check": "./install-aurora.sh check",
         "install": "./install-aurora.sh install",
@@ -412,9 +473,16 @@
       "version": "0.1.0",
       "maturity": "experimental",
       "importance": "optional",
-      "dependencies": ["gtk4", "libadwaita"],
+      "dependencies": [
+        "gtk4",
+        "libadwaita"
+      ],
       "conflicts": [],
-      "profiles": ["LITE", "BALANCED", "FULL"],
+      "profiles": [
+        "LITE",
+        "BALANCED",
+        "FULL"
+      ],
       "commands": {
         "check": "cd installer && cargo test",
         "install": "cd installer && cargo build --release",

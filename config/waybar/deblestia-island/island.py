@@ -21,6 +21,7 @@ import json
 import math
 import os
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -51,10 +52,10 @@ DEFAULT_CONFIG = {
     "hover_detail_delay_ms": 550,
     "hover_peek": True,
     "two_stage_hover": True,
-    "auto_close_seconds": 0,
-    "panel_width": 526,
-    "panel_max_height": 417,
-    "panel_padding": 32,
+    "auto_close_seconds": 4,
+    "panel_width": 480,
+    "panel_max_height": 420,
+    "panel_padding": 22,
     "top_margin": 0,
     "shape": "notch",
     "weather": {
@@ -127,6 +128,58 @@ def icon_image(name: str, size: int = 20, color: str = "#ffffff") -> Gtk.Image:
     if pb:
         return Gtk.Image.new_from_pixbuf(pb)
     return Gtk.Image()
+
+
+def load_panel_theme() -> dict[str, tuple[float, float, float, float]]:
+    """Read Deblestia Bar's dynamic palette so the island matches the pill."""
+    defaults = {
+        "glass": (0.08, 0.09, 0.11, 0.88),
+        "accent": (0.61, 0.62, 0.66, 1.0),
+        "text": (0.95, 0.95, 0.96, 1.0),
+        "muted": (0.62, 0.62, 0.66, 1.0),
+    }
+    colors_file = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "waybar" / "panel-colors.css"
+    if not colors_file.is_file():
+        return defaults
+    try:
+        content = colors_file.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return defaults
+
+    def parse_color(raw: str):
+        raw = raw.strip()
+        m = re.match(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)", raw)
+        if m:
+            r, g, b = int(m.group(1)) / 255.0, int(m.group(2)) / 255.0, int(m.group(3)) / 255.0
+            a = float(m.group(4)) if m.group(4) is not None else 1.0
+            return (r, g, b, max(0.0, min(1.0, a)))
+        m = re.match(r"#([0-9a-fA-F]{6})", raw)
+        if m:
+            h = m.group(1)
+            return (int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0, 1.0)
+        return None
+
+    for key in tuple(defaults):
+        match = re.search(rf"@define-color\s+{key}\s+([^;]+);", content)
+        if match:
+            parsed = parse_color(match.group(1))
+            if parsed is not None:
+                defaults[key] = parsed
+    return defaults
+
+
+def draw_rounded_card(cr, w, h, radius=22, inset=1.0):
+    x = inset
+    y = inset
+    cw = max(1.0, w - inset * 2)
+    ch = max(1.0, h - inset * 2)
+    r = min(radius, cw / 2, ch / 2)
+    cr.new_sub_path()
+    cr.arc(x + cw - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + cw - r, y + ch - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + ch - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
 
 
 def draw_notch_contour(cr, w, h, radius=22, shoulder=16):
@@ -583,9 +636,10 @@ def save_config(config):
 
 
 class HyprScape:
-    def __init__(self, monitor=None):
+    def __init__(self, monitor=None, *, dock_host: bool = False):
         self.config = load_config()
         self.monitor = monitor
+        self._dock_host_mode = dock_host
         self.state = "glance"  # "glance", "peek", "expanded"
         self.current_tab = "media"
         self.pointer_inside = False
@@ -636,22 +690,27 @@ class HyprScape:
         # Timers
         self.hover_timer = None
         self.leave_timer = None
+        self._fade_source = None
 
         # Window Setup
+        self.panel_theme = load_panel_theme()
         self.window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-        self.window.set_title("HyprScape")
+        self.window.set_title("Deblestia Island")
         self.window.set_name("hyprscape")
         self.window.set_app_paintable(True)
         self.window.set_visual(self.window.get_screen().get_rgba_visual())
         
         LayerShell.init_for_window(self.window)
-        LayerShell.set_namespace(self.window, "hyprscape")
-        LayerShell.set_layer(self.window, LayerShell.Layer.TOP)
+        LayerShell.set_namespace(self.window, "deblestia-island" if self._dock_host_mode else "hyprscape")
+        LayerShell.set_layer(self.window, LayerShell.Layer.OVERLAY if self._dock_host_mode else LayerShell.Layer.TOP)
         LayerShell.set_anchor(self.window, LayerShell.Edge.TOP, True)
         LayerShell.set_anchor(self.window, LayerShell.Edge.LEFT, False)
-        LayerShell.set_anchor(self.window, LayerShell.Edge.RIGHT, False)
-        # Flush to screen top: margin 0!
-        LayerShell.set_margin(self.window, LayerShell.Edge.TOP, int(self.config.get("top_margin", 0)))
+        LayerShell.set_anchor(self.window, LayerShell.Edge.RIGHT, bool(self._dock_host_mode))
+        if self._dock_host_mode:
+            LayerShell.set_margin(self.window, LayerShell.Edge.RIGHT, 16)
+        # In dock-host mode sit directly below the Deblestia Bar pill as one unified glass extension.
+        top_margin = 46 if self._dock_host_mode else int(self.config.get("top_margin", 0))
+        LayerShell.set_margin(self.window, LayerShell.Edge.TOP, top_margin)
         LayerShell.set_keyboard_mode(self.window, LayerShell.KeyboardMode.NONE)
         LayerShell.set_exclusive_zone(self.window, -1)
         if monitor is not None:
@@ -688,7 +747,10 @@ class HyprScape:
         self.window.connect("scroll-event", self.on_scroll)
         self.window.connect("enter-notify-event", self.on_enter)
         self.window.connect("leave-notify-event", self.on_leave)
-        self.window.show_all()
+        if self._dock_host_mode:
+            self.window.hide()
+        else:
+            self.window.show_all()
         
         # Timers
         GLib.timeout_add(100, self.fast_tick)
@@ -696,6 +758,52 @@ class HyprScape:
         
         self.refresh_volume()
         self.fetch_weather()
+        self._init_control_socket()
+
+    def _control_socket_path(self) -> Path:
+        runtime = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "deblestia"
+        runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return runtime / "island.sock"
+
+    def _init_control_socket(self) -> None:
+        sock_path = self._control_socket_path()
+        try:
+            sock_path.unlink(missing_ok=True)
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(str(sock_path))
+            srv.listen(8)
+            srv.setblocking(False)
+            self._control_socket = srv
+            GLib.io_add_watch(srv.fileno(), GLib.IO_IN, self._on_control_socket)
+        except OSError:
+            self._control_socket = None
+
+    def _on_control_socket(self, _fd, _condition):
+        srv = getattr(self, "_control_socket", None)
+        if srv is None:
+            return False
+        try:
+            conn, _ = srv.accept()
+            with conn:
+                cmd = conn.recv(128).decode(errors="ignore").strip().lower()
+        except OSError:
+            return True
+        if cmd == "toggle":
+            self.transition_to("glance" if self.state == "expanded" else "expanded")
+        elif cmd in {"expand", "expanded"}:
+            self.transition_to("expanded")
+        elif cmd == "peek":
+            self.transition_to("peek")
+        elif cmd == "glance":
+            self.transition_to("glance")
+        elif cmd == "quit":
+            try:
+                self._control_socket_path().unlink(missing_ok=True)
+            except OSError:
+                pass
+            Gtk.main_quit()
+            return False
+        return True
 
     def open_settings(self, *_):
         existing = getattr(self, "settings_window", None)
@@ -1051,7 +1159,7 @@ class HyprScape:
             cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
             cr.set_font_size(11)
             cr.move_to(x + 66, 34)
-            cr.show_text("Small Hours")
+            cr.show_text("Aucune lecture")
             cr.set_source_rgb(0.55, 0.57, 0.62)
             cr.set_font_size(9)
             cr.move_to(x + 66, 49)
@@ -1140,7 +1248,30 @@ class HyprScape:
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
 
-        # Contour
+        theme = getattr(self, "panel_theme", None) or load_panel_theme()
+        gr, gg, gb, ga = theme["glass"]
+        ar, ag, ab, _aa = theme["accent"]
+
+        if self._dock_host_mode:
+            draw_rounded_card(cr, w, h, radius=24, inset=1.0)
+            # Match Deblestia Bar glass pill gradient seamlessly
+            grad = cairo.LinearGradient(0, 0, w * 0.4, h)
+            mix_r = gr * 0.80 + ar * 0.20
+            mix_g = gg * 0.80 + ag * 0.20
+            mix_b = gb * 0.80 + ab * 0.20
+            alpha_top = max(0.84, min(0.95, ga + 0.08))
+            alpha_bot = max(0.80, min(0.93, ga + 0.04))
+            grad.add_color_stop_rgba(0.0, mix_r, mix_g, mix_b, alpha_top)
+            grad.add_color_stop_rgba(1.0, gr * 0.85, gg * 0.85, gb * 0.85, alpha_bot)
+            cr.set_source(grad)
+            cr.fill_preserve()
+
+            cr.set_source_rgba(ar, ag, ab, 0.58)
+            cr.set_line_width(1.2)
+            cr.stroke()
+            return False
+
+        # Contour (standalone notch mode)
         if self.config.get("shape", "notch") == "pill":
             radius = h / 2
             cr.new_sub_path()
@@ -1150,15 +1281,14 @@ class HyprScape:
         else:
             draw_notch_contour(cr, w, h, radius=22, shoulder=16)
 
-        # Base obsidian gradient
+        # Base glass gradient
         grad = cairo.LinearGradient(0, 0, 0, h)
-        grad.add_color_stop_rgba(0.0, 0.005, 0.006, 0.009, 0.995)
-        grad.add_color_stop_rgba(1.0, 0.0, 0.0, 0.0, 1.0)
+        grad.add_color_stop_rgba(0.0, gr, gg, gb, max(0.90, ga))
+        grad.add_color_stop_rgba(1.0, gr * 0.5, gg * 0.5, gb * 0.5, 0.96)
         cr.set_source(grad)
         cr.fill_preserve()
 
-        # Daily Notch uses a clean black surface with a restrained hairline.
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.12)
+        cr.set_source_rgba(ar, ag, ab, 0.35)
         cr.set_line_width(1.0)
         cr.stroke()
         return False
@@ -1190,6 +1320,9 @@ class HyprScape:
     # --- INTERACTION & EVENTS ---
     def on_interaction(self, _widget, _event):
         self.last_interaction = time.monotonic()
+        if self.leave_timer:
+            GLib.source_remove(self.leave_timer)
+            self.leave_timer = None
         return False
 
     def on_scroll(self, _widget, event):
@@ -1223,6 +1356,17 @@ class HyprScape:
     def on_leave(self, _widget, _event):
         if _event.mode != Gdk.CrossingMode.NORMAL or _event.detail == Gdk.NotifyType.INFERIOR:
             return False
+        if self._dock_host_mode:
+            # On Wayland layer-shell, pointer.get_position() can return stale coords.
+            # Trust the crossing event and reset/cancel on any re-entry or interaction.
+            self.pointer_inside = False
+            if self.hover_timer:
+                GLib.source_remove(self.hover_timer)
+                self.hover_timer = None
+            if self.state in ("peek", "expanded") and not self.leave_timer:
+                delay_ms = 320 if self.state == "peek" else 1800
+                self.leave_timer = GLib.timeout_add(delay_ms, self._on_leave_timeout)
+            return False
         # Resizing/re-rendering a layer-shell surface can produce a leave
         # notification even when the pointer is still over its new bounds.
         self.pointer_inside = self._pointer_over_window()
@@ -1245,11 +1389,10 @@ class HyprScape:
 
     def _on_leave_timeout(self):
         self.leave_timer = None
-        # Trust the compositor's current pointer position, not a possibly
-        # stale leave event. This keeps the peek open while its controls are
-        # being used after a resize or page transition.
-        self.pointer_inside = self._pointer_over_window()
-        if not self.pointer_inside and self.state == "peek":
+        if not self._dock_host_mode:
+            self.pointer_inside = self._pointer_over_window()
+        settings_open = getattr(self, "settings_window", None) is not None and self.settings_window.get_visible()
+        if not self.pointer_inside and not settings_open and self.state in ("peek", "expanded"):
             self.transition_to("glance")
         return GLib.SOURCE_REMOVE
 
@@ -1405,22 +1548,62 @@ class HyprScape:
             self.promote_peek()
         return GLib.SOURCE_REMOVE
 
+    def _animate_visibility(self, show: bool) -> None:
+        if self._fade_source:
+            GLib.source_remove(self._fade_source)
+            self._fade_source = None
+        steps = 8
+        step = {"i": 0}
+        if show:
+            self.window.set_opacity(0.0)
+            self.window.show_all()
+            self.window.present()
+        start = self.window.get_opacity()
+        target = 1.0 if show else 0.0
+
+        def frame():
+            step["i"] += 1
+            t = step["i"] / steps
+            eased = t * t * (3.0 - 2.0 * t)
+            self.window.set_opacity(start + (target - start) * eased)
+            if step["i"] >= steps:
+                self._fade_source = None
+                if not show:
+                    self.window.hide()
+                    self.window.set_opacity(1.0)
+                return False
+            return True
+
+        self._fade_source = GLib.timeout_add(16, frame)
+
     def transition_to(self, new_state: str):
         if self.state == new_state:
             return
         self.state = new_state
         self.last_interaction = time.monotonic()
+        if self.leave_timer:
+            GLib.source_remove(self.leave_timer)
+            self.leave_timer = None
         if new_state == "glance":
             self._cancel_peek_detail()
             self.peek_detailed = False
+            self.pointer_inside = False
             LayerShell.set_keyboard_mode(self.window, LayerShell.KeyboardMode.NONE)
-            self.render_glance()
+            if self._dock_host_mode:
+                self._animate_visibility(False)
+            else:
+                self.render_glance()
         elif new_state == "peek":
             LayerShell.set_keyboard_mode(self.window, LayerShell.KeyboardMode.NONE)
             self.render_peek()
+            if self._dock_host_mode:
+                self._animate_visibility(True)
         elif new_state == "expanded":
+            self.panel_theme = load_panel_theme()
             LayerShell.set_keyboard_mode(self.window, LayerShell.KeyboardMode.ON_DEMAND)
             self.render_expanded()
+            if self._dock_host_mode:
+                self._animate_visibility(True)
         self.window.queue_draw()
 
     def wipe_root(self):
@@ -1498,12 +1681,12 @@ class HyprScape:
         
         info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         info.set_valign(Gtk.Align.CENTER)
-        self.peek_title_lbl = Gtk.Label(label=self.track_title or "Small Hours")
+        self.peek_title_lbl = Gtk.Label(label=self.track_title or "Aucune lecture")
         self.peek_title_lbl.set_halign(Gtk.Align.START)
         self.peek_title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
         self.peek_title_lbl.get_style_context().add_class("title")
         
-        self.peek_artist_lbl = Gtk.Label(label=self.track_artist or "HyprScape · session média")
+        self.peek_artist_lbl = Gtk.Label(label=self.track_artist or "Lecteur média prêt")
         self.peek_artist_lbl.set_halign(Gtk.Align.START)
         self.peek_artist_lbl.set_ellipsize(Pango.EllipsizeMode.END)
         self.peek_artist_lbl.get_style_context().add_class("muted")
@@ -1713,7 +1896,13 @@ class HyprScape:
             btn.connect("clicked", lambda _, k=key: self.select_tab(k))
             nav_row.pack_start(btn, False, False, 0)
             
-        # Far right: Settings icon
+        # Far right: Close + Settings icons
+        close_btn = Gtk.Button(label="×")
+        close_btn.get_style_context().add_class("nav-tab-btn")
+        close_btn.set_tooltip_text("Replier (Esc)")
+        close_btn.connect("clicked", lambda *_: self.transition_to("glance"))
+        nav_row.pack_end(close_btn, False, False, 0)
+
         settings_btn = Gtk.Button()
         settings_btn.get_style_context().add_class("nav-tab-btn")
         settings_btn.set_image(icon_image("settings", 17, "#8a8e99"))
@@ -1828,12 +2017,12 @@ class HyprScape:
         mid_row.pack_start(self.exp_art_img, False, False, 0)
         
         right_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.exp_title_lbl = Gtk.Label(label=self.track_title or "Small Hours")
+        self.exp_title_lbl = Gtk.Label(label=self.track_title or "Aucune lecture")
         self.exp_title_lbl.set_halign(Gtk.Align.START)
         self.exp_title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
         self.exp_title_lbl.get_style_context().add_class("title-big")
         
-        self.exp_artist_lbl = Gtk.Label(label=self.track_artist or "HyprScape · session média")
+        self.exp_artist_lbl = Gtk.Label(label=self.track_artist or "Lecteur média prêt")
         self.exp_artist_lbl.set_halign(Gtk.Align.START)
         self.exp_artist_lbl.set_ellipsize(Pango.EllipsizeMode.END)
         self.exp_artist_lbl.get_style_context().add_class("muted")
@@ -2389,15 +2578,15 @@ class HyprScape:
                 self.peek_progress.set_value(frac)
                 self.peek_elapsed_lbl.set_text(pos_str)
                 self.peek_duration_lbl.set_text(len_str)
-                self.peek_title_lbl.set_text(self.track_title or "Small Hours")
-                self.peek_artist_lbl.set_text(self.track_artist or "HyprScape · session média")
+                self.peek_title_lbl.set_text(self.track_title or "Aucune lecture")
+                self.peek_artist_lbl.set_text(self.track_artist or "Lecteur média prêt")
         elif self.state == "expanded" and self.current_tab == "media":
             if hasattr(self, "exp_progress"):
                 self.exp_progress.set_value(frac)
                 self.exp_elapsed_lbl.set_text(pos_str)
                 self.exp_duration_lbl.set_text(len_str)
-                self.exp_title_lbl.set_text(self.track_title or "Small Hours")
-                self.exp_artist_lbl.set_text(self.track_artist or "HyprScape · session média")
+                self.exp_title_lbl.set_text(self.track_title or "Aucune lecture")
+                self.exp_artist_lbl.set_text(self.track_artist or "Lecteur média prêt")
                 play_icon = "pause" if self.is_playing else "play"
                 self.exp_play_btn.set_image(icon_image(play_icon, 22, "#000000"))
 
@@ -2629,8 +2818,9 @@ class HyprScape:
                 self.refresh_media()
             elif self.current_tab == "system":
                 self.sample_system()
-            timeout = int(self.config.get("auto_close_seconds", 0))
-            settings_open = self.settings_window is not None and self.settings_window.get_visible()
+            configured = int(self.config.get("auto_close_seconds", 4) or 0)
+            timeout = max(2, configured) if self._dock_host_mode else configured
+            settings_open = getattr(self, "settings_window", None) is not None and self.settings_window.get_visible()
             if timeout > 0 and not settings_open and time.monotonic() - self.last_interaction >= timeout:
                 self.transition_to("glance")
         return GLib.SOURCE_CONTINUE
@@ -2638,8 +2828,10 @@ class HyprScape:
 
 def main():
     import argparse
-    parser = argparse.ArgumentParser(description="HyprScape Daily Notch desktop island")
+    parser = argparse.ArgumentParser(description="Deblestia Bar Dynamic Island (HyprScape)")
     parser.add_argument("--monitor", help="Hyprland output name")
+    parser.add_argument("--state", choices=("glance", "peek", "expanded"), default="glance")
+    parser.add_argument("--dock-host", action="store_true", help="Hide collapsed glance behind Deblestia Bar pill")
     args = parser.parse_args()
     
     cfg = load_config()
@@ -2652,7 +2844,9 @@ def main():
             if candidate.get_connector() == monitor_name:
                 monitor = candidate
                 break
-    app = HyprScape(monitor)
+    app = HyprScape(monitor, dock_host=args.dock_host)
+    if args.state != "glance":
+        GLib.idle_add(lambda: (app.transition_to(args.state), False)[1])
     Gtk.main()
 
 

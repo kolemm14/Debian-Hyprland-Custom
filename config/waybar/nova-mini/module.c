@@ -26,7 +26,7 @@ static int appearance=380,expansion=450,collapse_ms=400,retraction=350,stagger=1
 static int fps=60,overshoot=4;
 static char *panel_socket;
 static int panel_fd=-1;
-static gboolean inside_full,inside_mini,always,fullscreen,auto_fullscreen,manual_fullscreen=TRUE;
+static gboolean inside_full,inside_mini,always,compact_always,fullscreen,auto_fullscreen,manual_fullscreen=TRUE;
 static gboolean edge_enabled=TRUE,accent_auto=TRUE,adaptive;
 static double render_cost_us;
 static int expensive_frames;
@@ -46,6 +46,11 @@ static void panel_state(void) {
         char message[96];g_snprintf(message,sizeof(message),"state %s %.4f",liquid_names[state],spread.x);
         sendto(panel_fd,message,strlen(message),MSG_DONTWAIT,(struct sockaddr*)&address,sizeof(address));
     }
+}
+static gboolean is_bottom_dock(void) {
+    return full &&
+        gtk_layer_get_anchor(GTK_WINDOW(full), GTK_LAYER_SHELL_EDGE_BOTTOM) &&
+        !gtk_layer_get_anchor(GTK_WINDOW(full), GTK_LAYER_SHELL_EDGE_TOP);
 }
 static gboolean held(void) {
     return always||inside_full||inside_mini||dragging||key_focus||
@@ -119,22 +124,22 @@ static void fill_glass(cairo_t *cr,GdkRGBA c) {
     } else { cairo_set_source_rgba(cr,c.red,c.green,c.blue,c.alpha); cairo_fill_preserve(cr); }
     /* Thin spectral rim, independent of theme opacity. No screen-wide line. */
     double x1,y1,x2,y2;cairo_path_extents(cr,&x1,&y1,&x2,&y2);
+    GdkRGBA edge=accent;
+    if (dynamic&&accent_auto&&full) gtk_style_context_lookup_color(gtk_widget_get_style_context(full),"nova_accent",&edge);
     if (glass) {
         cairo_save(cr);cairo_clip_preserve(cr);
         cairo_pattern_t *shine=cairo_pattern_create_radial(x2-8,y2-2,0,x2-8,y2-2,MAX(12,(x2-x1)*.35));
-        cairo_pattern_add_color_stop_rgba(shine,0,1,.28,.38,.40);
-        cairo_pattern_add_color_stop_rgba(shine,1,.7,.2,.5,0);
+        cairo_pattern_add_color_stop_rgba(shine,0,edge.red,edge.green,edge.blue,.36);
+        cairo_pattern_add_color_stop_rgba(shine,1,edge.red,edge.green,edge.blue,0);
         cairo_set_source(cr,shine);cairo_paint(cr);cairo_pattern_destroy(shine);cairo_restore(cr);
     }
-    GdkRGBA edge=accent;
-    if (dynamic&&accent_auto&&full) gtk_style_context_lookup_color(gtk_widget_get_style_context(full),"nova_accent",&edge);
+    double rhi=MIN(1,edge.red+.28),ghi=MIN(1,edge.green+.28),bhi=MIN(1,edge.blue+.28);
     cairo_pattern_t *rim=cairo_pattern_create_linear(x1,y1,x2,y2);
-    cairo_pattern_add_color_stop_rgba(rim,0,.94,.91,1,.8);
-    cairo_pattern_add_color_stop_rgba(rim,.42,edge.red,edge.green,edge.blue,.38);
-    cairo_pattern_add_color_stop_rgba(rim,.8,.87,.55,.9,.65);
-    cairo_pattern_add_color_stop_rgba(rim,1,1,.65,.64,.85);
+    cairo_pattern_add_color_stop_rgba(rim,0,rhi,ghi,bhi,.78);
+    cairo_pattern_add_color_stop_rgba(rim,.45,edge.red,edge.green,edge.blue,.46);
+    cairo_pattern_add_color_stop_rgba(rim,1,rhi,ghi,bhi,.68);
     cairo_set_source(cr,rim);cairo_pattern_destroy(rim);
-    cairo_set_line_width(cr,.8); cairo_stroke(cr);
+    cairo_set_line_width(cr,.9); cairo_stroke(cr);
 }
 static void collect(GtkWidget *widget,gpointer data) {
     if (!widget) return;
@@ -177,7 +182,7 @@ static void capsule(cairo_t *cr,double x,double y,double w,double h) {
 static gboolean draw_full(GtkWidget *widget,cairo_t *cr,gpointer data) {
     cairo_set_operator(cr,CAIRO_OPERATOR_SOURCE); cairo_set_source_rgba(cr,0,0,0,0); cairo_paint(cr);
     cairo_set_operator(cr,CAIRO_OPERATOR_OVER);
-    if (state==NOVA_FULL || always) return FALSE; /* Original widgets and all native events. */
+    if (state==NOVA_FULL || always || is_bottom_dock()) return FALSE; /* Original widgets and all native events. */
     if (!islands || (state!=NOVA_EXPANDING&&state!=NOVA_COLLAPSING)) return TRUE;
     double center=gtk_widget_get_allocated_width(full)/2.; GdkRGBA color=background();
     /* Fill the union once: overlapping necks must not accumulate dark alpha
@@ -267,7 +272,7 @@ static GtkWidget *named(GtkWidget *widget,const char *name) {
 static gboolean draw(GtkWidget *widget,cairo_t *cr,gpointer data) {
     cairo_set_operator(cr,CAIRO_OPERATOR_SOURCE); cairo_set_source_rgba(cr,0,0,0,0); cairo_paint(cr);
     cairo_set_operator(cr,CAIRO_OPERATOR_OVER);
-    if (visibility()<=0||always||state==NOVA_FULL) return TRUE;
+    if (visibility()<=0||always||(state==NOVA_FULL && !is_bottom_dock())) return TRUE;
     cairo_push_group(cr); path(cr,gtk_widget_get_allocated_width(widget)); fill_glass(cr,background());
     cairo_pop_group_to_source(cr); double fade=CLAMP((expansion_value()-.48)/.48,0.,1.);
     cairo_paint_with_alpha(cr,clock_label?1:1-fade*fade*(3-2*fade));
@@ -284,10 +289,13 @@ static gboolean draw(GtkWidget *widget,cairo_t *cr,gpointer data) {
     if (state!=NOVA_EXPANDING&&state!=NOVA_COLLAPSING&&state!=NOVA_FULL) {
         double cx=gtk_widget_get_allocated_width(widget)/2.,cy=2+depth/2.;
         cairo_save(cr);path(cr,gtk_widget_get_allocated_width(widget));cairo_clip(cr);
+        GdkRGBA dot_c=accent;
+        if (dynamic&&accent_auto&&full) gtk_style_context_lookup_color(gtk_widget_get_style_context(full),"nova_accent",&dot_c);
+        double dr=MIN(1,dot_c.red+.28),dg=MIN(1,dot_c.green+.28),db=MIN(1,dot_c.blue+.28);
         cairo_pattern_t *dot=cairo_pattern_create_radial(cx-notch/2.+22,cy,1,cx-notch/2.+22,cy,9);
-        cairo_pattern_add_color_stop_rgba(dot,0,1,.15,.32,emerge);
-        cairo_pattern_add_color_stop_rgba(dot,.55,.96,.1,.25,.9*emerge);
-        cairo_pattern_add_color_stop_rgba(dot,1,1,.1,.25,0);
+        cairo_pattern_add_color_stop_rgba(dot,0,dr,dg,db,emerge);
+        cairo_pattern_add_color_stop_rgba(dot,.55,dot_c.red,dot_c.green,dot_c.blue,.9*emerge);
+        cairo_pattern_add_color_stop_rgba(dot,1,dot_c.red,dot_c.green,dot_c.blue,0);
         cairo_set_source(cr,dot);cairo_paint(cr);cairo_pattern_destroy(dot);
         if (compact_count<=1) {
             clock_paint(cr,cx,cy+(1-emerge)*6,16,emerge);
@@ -323,23 +331,21 @@ static cairo_region_t *input_region(int width,gboolean expanded,gboolean pinned)
     }
     cairo_destroy(cr); cairo_surface_destroy(surface); return region;
 }
-/* Nova is an overlay: neither surface reserves workspace or window geometry. */
+/* Nova Mini stays a floating overlay; keep the host Waybar's policy untouched. */
 static void reserve_space(void) {
     if (!mini||!full) return;
     if (gtk_layer_get_exclusive_zone(GTK_WINDOW(mini))!=-1)
         gtk_layer_set_exclusive_zone(GTK_WINDOW(mini),-1);
-    if (gtk_layer_get_exclusive_zone(GTK_WINDOW(full))!=-1)
-        gtk_layer_set_exclusive_zone(GTK_WINDOW(full),-1);
 }
 static void shape_input(void) {
     if (!mini||!full) return;
     reserve_space();
     if (compact_box) gtk_widget_set_sensitive(compact_box,state==MINI_BAR);
     if (state!=NOVA_FULL&&!always) inside_full=FALSE;
-    cairo_region_t *r=input_region(gtk_widget_get_allocated_width(mini),state==NOVA_FULL,always);
+    cairo_region_t *r=input_region(gtk_widget_get_allocated_width(mini),state==NOVA_FULL && !is_bottom_dock(),always);
     gtk_widget_input_shape_combine_region(mini,r); cairo_region_destroy(r);
     r=cairo_region_create();
-    if (state==NOVA_FULL||always) {
+    if (state==NOVA_FULL||always||is_bottom_dock()) {
         for (guint k=0;k<islands->len;k++) {
             Island *i=g_ptr_array_index(islands,k);
             if (!gtk_widget_get_visible(i->widget)) continue;
@@ -376,12 +382,12 @@ static gboolean tick(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
 }
 static void request_target(int next) {
     if (!mini) return;
-    /* Reassert priority before the first appearance/expansion frame, including
-     * after Waybar reloads its layer configuration. Do not take keyboard focus. */
+    /* Reassert the Nova Mini overlay before appearing. The host Waybar retains
+     * the layer and reservation from its own configuration. */
     gtk_layer_set_layer(GTK_WINDOW(mini),GTK_LAYER_SHELL_LAYER_OVERLAY);
-    gtk_layer_set_layer(GTK_WINDOW(full),GTK_LAYER_SHELL_LAYER_OVERLAY);
     cancel(&deadline); cancel(&hide_deadline); cancel(&trigger);
     if (always) next=2;
+    else if (compact_always && next==0 && !fullscreen) next=1;
     if (next==target && (frame || state==NOVA_FULL || state==MINI_BAR || state==HIDDEN)) {
         reserve_space();
         schedule_close(); return;
@@ -409,7 +415,7 @@ static void schedule_close(void) {
     cancel(&deadline); cancel(&hide_deadline);
     if (held()||frame) return;
     if (target==2) deadline=g_timeout_add(delay,collapse,NULL);
-    else if (target==1) hide_deadline=g_timeout_add(hide_delay,hide_mini,NULL);
+    else if (target==1 && !compact_always) hide_deadline=g_timeout_add(hide_delay,hide_mini,NULL);
 }
 static gboolean activate_edge(gpointer data) {
     trigger=0; if (inside_mini&&(!fullscreen||auto_fullscreen)) request_target(MAX(target,1));
@@ -436,7 +442,16 @@ static gboolean activity(GtkWidget *widget,GdkEvent *event,gpointer data) {
          event->key.keyval==GDK_KEY_Left||event->key.keyval==GDK_KEY_Right)) {
         key_focus=TRUE;cancel(&deadline);cancel(&hide_deadline);return FALSE;
     }
-    if (event->type==GDK_BUTTON_PRESS||event->type==GDK_TOUCH_BEGIN||event->type==GDK_DRAG_ENTER||event->type==GDK_DRAG_MOTION) { dragging=TRUE; request_target(2); }
+    if (event->type==GDK_BUTTON_PRESS||event->type==GDK_TOUCH_BEGIN||event->type==GDK_DRAG_ENTER||event->type==GDK_DRAG_MOTION) {
+        if (widget==mini && event->type==GDK_BUTTON_PRESS) {
+            const char *home = g_get_home_dir();
+            gchar *cmd = g_strdup_printf("sh -c '\"%s/.config/waybar/deblestia-bar-island.sh\" toggle'", home);
+            g_spawn_command_line_async(cmd, NULL);
+            g_free(cmd);
+        }
+        dragging=TRUE;
+        request_target(2);
+    }
     else if (event->type==GDK_BUTTON_RELEASE||event->type==GDK_TOUCH_END||event->type==GDK_TOUCH_CANCEL||event->type==GDK_DRAG_LEAVE||event->type==GDK_DROP_FINISHED) { dragging=FALSE; schedule_close(); }
     else if (event->type==GDK_KEY_PRESS||event->type==GDK_SCROLL) {
         if (event->type==GDK_KEY_PRESS&&event->key.keyval==GDK_KEY_Escape) { key_focus=FALSE; request_target(1); }
@@ -464,13 +479,11 @@ static gboolean setup(gpointer data) {
     gtk_layer_init_for_window(GTK_WINDOW(mini)); gtk_layer_set_namespace(GTK_WINDOW(mini),"nova-mini");
     gtk_layer_set_monitor(GTK_WINDOW(mini),gtk_layer_get_monitor(GTK_WINDOW(full)));
     gtk_layer_set_layer(GTK_WINDOW(mini),GTK_LAYER_SHELL_LAYER_OVERLAY);
-    gtk_layer_set_layer(GTK_WINDOW(full),GTK_LAYER_SHELL_LAYER_OVERLAY);
     gtk_layer_set_keyboard_mode(GTK_WINDOW(mini),GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
-    gtk_layer_set_keyboard_mode(GTK_WINDOW(full),GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
     gtk_layer_set_anchor(GTK_WINDOW(mini),GTK_LAYER_SHELL_EDGE_TOP,TRUE);
     gtk_layer_set_anchor(GTK_WINDOW(mini),GTK_LAYER_SHELL_EDGE_LEFT,TRUE);
     gtk_layer_set_anchor(GTK_WINDOW(mini),GTK_LAYER_SHELL_EDGE_RIGHT,TRUE);
-    gtk_layer_set_exclusive_zone(GTK_WINDOW(mini),-1); gtk_layer_set_exclusive_zone(GTK_WINDOW(full),-1);
+    gtk_layer_set_exclusive_zone(GTK_WINDOW(mini),-1);
     gtk_widget_set_size_request(mini,-1,MAX(band+depth,gtk_widget_get_allocated_height(full)+gtk_layer_get_margin(GTK_WINDOW(full),GTK_LAYER_SHELL_EDGE_TOP)));
     gtk_widget_add_events(mini,GDK_ENTER_NOTIFY_MASK|GDK_LEAVE_NOTIFY_MASK|GDK_BUTTON_PRESS_MASK|GDK_BUTTON_RELEASE_MASK|GDK_KEY_PRESS_MASK|GDK_FOCUS_CHANGE_MASK);
     g_signal_connect(mini,"draw",G_CALLBACK(draw),NULL);
@@ -482,6 +495,7 @@ static gboolean setup(gpointer data) {
     if (clock_label) g_signal_connect(clock_label,"draw",G_CALLBACK(clock_label_draw),NULL);
     clock_start();compact_build();gtk_widget_show_all(mini); geometry(); shape_input();
     if (always) request_target(2);
+    else if (compact_always) request_target(1);
     return G_SOURCE_REMOVE;
 }
 static gboolean after_ungrab(gpointer data) { schedule_close(); return G_SOURCE_REMOVE; }
@@ -524,7 +538,7 @@ static gboolean control(gint fd,GIOCondition condition,gpointer data) {
     else if (!strcmp(buf,"collapse")) { always=FALSE; request_target(1); }
     else if (!strcmp(buf,"always")) { always=TRUE; request_target(2); }
     else if (!strcmp(buf,"mini")) { always=FALSE; if (full) gtk_layer_set_exclusive_zone(GTK_WINDOW(full),-1); schedule_close(); shape_input(); }
-    else if (g_str_has_prefix(buf,"fullscreen ")) { fullscreen=atoi(buf+11)!=0; if (fullscreen&&!auto_fullscreen) { cancel(&trigger); always=FALSE; request_target(0); } shape_input(); }
+    else if (g_str_has_prefix(buf,"fullscreen ")) { fullscreen=atoi(buf+11)!=0; if (fullscreen&&!auto_fullscreen) { cancel(&trigger); always=FALSE; request_target(0); } else if (!fullscreen&&compact_always) request_target(1); shape_input(); }
     else if (!strcmp(buf,"notify")) { if (!fullscreen) request_target(MAX(1,target)); }
     else if (g_str_has_prefix(buf,"hold ")) { g_hash_table_add(holds,g_strdup(buf+5)); request_target(2); }
     else if (g_str_has_prefix(buf,"release ")) { g_hash_table_remove(holds,buf+8); schedule_close(); }
@@ -566,6 +580,7 @@ G_MODULE_EXPORT void gtk_module_init(gint *argc,gchar ***argv) {
     gboolean animations=TRUE; g_object_get(gtk_settings_get_default(),"gtk-enable-animations",&animations,NULL);
     reduced=setting("NOVA_LIQUID_REDUCED",!animations,0,1);
     always=setting("NOVA_MINI_ALWAYS",0,0,1);
+    compact_always=setting("NOVA_MINI_COMPACT_ALWAYS",0,0,1);
     panel_socket=g_strdup(g_getenv("NOVA_PANEL_SOCKET"));
     control_fd=socket(AF_UNIX,SOCK_DGRAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0);
     struct sockaddr_un addr={.sun_family=AF_UNIX};

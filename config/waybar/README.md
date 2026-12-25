@@ -9,8 +9,7 @@ before starting a Waybar and stores the selections in separate state files.
 
 | Profile | Layout and purpose | Config/style |
 | --- | --- | --- |
-| **Deblestia Bar** | Vertical panel with workspace, app, media, session, and system groups. | `[Deblestia] Bar` / `[Deblestia] Bar.css` |
-| **Deblestia Nova Lite** | Nova compact profile; the Nova and Nova Lite compatibility installers use the shared Nova configuration. | `[Deblestia] Nova` / `[Deblestia] Nova.css` |
+| **Deblestia Bar** | Bottom macOS-inspired dock with a persistent compact Dynamic Island that expands on interaction; the exclusive dock zone keeps windows clear. | `[Deblestia] Bar` / `[Deblestia] Bar.css` |
 | **Deblestia Nova 2** | Horizontal multi-output profile with Nova Mini controller/module. | `[Deblestia] Nova 2` / `[Deblestia] Nova 2.css` |
 
 The profile files are under `configs/` and `styles/`. Nova Mini's controller,
@@ -21,9 +20,6 @@ settings file is `nova-mini/settings.json`. Screenshots:
   [launcher](../../docs/images/deblestia-bar-launcher.png).
 - [Nova 2 multi-monitor desktop](../../docs/images/deblestia-nova2-desktop.png).
 
-The Nova configuration has a Caelestia dashboard action guarded by
-`active_desktop`; it only calls the dashboard while Custom Debian V2 is the
-selected shell. Waybar profiles do not install or select Caelestia themselves.
 
 ## Install and dependencies
 
@@ -32,14 +28,12 @@ Run from the repository root. The wrappers select their matching profile:
 ```bash
 ./install-deblestia-bar.sh check
 ./install-deblestia-bar.sh install
-./install-deblestia-nova-lite.sh check
-./install-deblestia-nova-lite.sh install
 ./install-deblestia-nova2.sh check
 ./install-deblestia-nova2.sh install
 ```
 
 The installer checks for Waybar, `playerctl`, Cava, `jq`, Python 3, GTK 3
-bindings, Cairo, and GTK Layer Shell. Nova 2 additionally requires a C compiler,
+bindings, Cairo, and GTK Layer Shell. Deblestia Bar and Nova 2 require a C compiler,
 `pkg-config`, and the development files checked by its installer. Hyprland and
 the commands used by enabled modules must also be available in the session.
 Optional modules may use `brightnessctl`, `cliphist`, `grim`, `hyprpicker`,
@@ -50,7 +44,7 @@ Debian 13 with Hyprland; other compositors are not claimed.
 ## Select, stop, and session startup
 
 The manager installed at `~/.config/waybar/deblestia-waybar-switch.sh` supports
-profile names `bar`, `nova`, `nova2`, and `none`, as well as `--menu`, `--start`,
+profile names `bar`, `nova2`, and `none`, as well as `--menu`, `--start`,
 `--session-start`, `--stop`, `--reload`, and `--status`. Examples:
 
 ```bash
@@ -78,6 +72,17 @@ style. Shared custom modules live in `Modules`, `ModulesCustom`, and
 local edits before reinstalling or updating. Customize Nova Mini through
 `nova-mini/settings.json` and its controller settings rather than replacing it
 with a generated default.
+
+Each Waybar profile includes a window move button alongside its workspace
+controls. It opens a destination menu for the focused Hyprland window and moves
+that window without switching away from the current workspace.
+
+Both profiles use the shared SwayNC module for notification count/status,
+opening the notification center, and toggling Do Not Disturb. The matching
+SwayNC theme and layout are in [`config/swaync`](../swaync/README.md); the
+Dynamic Island stays clear because notification banners appear at the top right.
+
+Deblestia Bar keeps a permanent centered bottom dock (`deblestia-dock`) and a single floating Nova Mini pill at the top. Clicking the top pill toggles the unified Dynamic Island (`config/waybar/deblestia-island/island.py`), migrated from the former standalone HyprScape desktop shell. The island opens right-aligned beneath the top edge with dynamic glass colors synced from `panel-colors.css` and automatically collapses after inactivity (iOS-style fade out). Nova 2 keeps its own top panel and floating Nova Mini overlay. Both reserve their panel space so windows stay clear of the bars.
 
 Profile commands can depend on optional system tools. If a module is blank,
 check the executable named in its profile and inspect the Waybar log before

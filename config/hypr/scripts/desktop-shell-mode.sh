@@ -23,7 +23,7 @@ explicit_selection=0
 if [ "$mode" = menu ] || [ -z "$mode" ]; then
     if [ "$mode" = menu ]; then
         mode="$(printf '%s\n' 'Aucun Desktop Shell' 'Custom Debian V2 · Caelestia' \
-            'Nova Shell Custom Debian · Quickshell' 'HyprScape · Dynamic Island' |
+            'Nova Shell Custom Debian · Quickshell' |
             rofi -dmenu -i -p 'Desktop Shell' -theme "$config_home/rofi/DebianGlass.rasi")"
         [ -n "$mode" ] || exit 0
     else
@@ -37,8 +37,6 @@ fi
 v2_layout="[CUSTOM] Debian Glass V2 - Immersive"
 caelestia_launcher="$hypr_scripts/caelestia-v2-launch.sh"
 nova_launcher="$hypr_scripts/deblestia-nova-shell-launch.sh"
-hyprscape_launcher="$HOME/.local/bin/hyprscape"
-hyprscape_script="$HOME/.local/lib/hyprscape/shell.qml"
 
 set_hypr_keyword() {
     hyprctl keyword "$1" "$2" >/dev/null 2>&1 || true
@@ -177,18 +175,16 @@ resume_previous() {
 case "$mode" in
     debian-v2|'[CUSTOM] Debian Glass V2 - Immersive') mode="$v2_layout" ;;
     nova-shell) mode='nova-shell' ;;
-    hyprscape) mode='hyprscape' ;;
-    ''|none|off|'no panel'|nova2|bar|nova-lite|'[Deblestia] Nova 2') mode='none' ;;
+    ''|none|off|'no panel'|nova2|bar|'[Deblestia] Nova 2'|hyprscape|'HyprScape · Dynamic Island') mode='none' ;;
     'Aucun Desktop Shell') mode='none' ;;
     'Custom Debian V2 · Caelestia') mode="$v2_layout" ;;
     'Nova Shell Custom Debian · Quickshell') mode='nova-shell' ;;
-    'HyprScape · Dynamic Island') mode='hyprscape' ;;
     *) printf 'Desktop Shell inconnu : %s\n' "$mode" >&2; exit 2 ;;
 esac
 
 case "$mode" in
     "$v2_layout") canonical_mode=debian-v2 ;;
-    nova-shell|hyprscape|none) canonical_mode="$mode" ;;
+    nova-shell|none) canonical_mode="$mode" ;;
     *) canonical_mode=none ;;
 esac
 previous_mode="$(cat "$state_file" 2>/dev/null || cat "$legacy_state_file" 2>/dev/null || true)"
@@ -196,7 +192,6 @@ previous_waybar="$(cat "$state_dir/active_waybar" 2>/dev/null || true)"
 case "$previous_mode" in
     debian-v2|immersive|'[CUSTOM] Debian Glass V2 - Immersive'|'Custom Debian V2 · Caelestia') previous_mode=debian-v2 ;;
     nova-shell|'Nova Shell Custom Debian · Quickshell') previous_mode=nova-shell ;;
-    hyprscape|'HyprScape · Dynamic Island') previous_mode=hyprscape ;;
     *) previous_mode=none ;;
 esac
 
@@ -231,9 +226,6 @@ if [ -z "${1:-}" ]; then
         nova-shell)
             if nova_running && [ "$(desktop_instance_count /deblestia-nova/shell.qml)" -eq 1 ]; then exit 0; fi
             ;;
-        hyprscape)
-            if hyprscape_running && [ "$(desktop_instance_count "$hyprscape_script")" -eq 1 ]; then exit 0; fi
-            ;;
     esac
 fi
 if [ -z "${1:-}" ] && [ "$mode" = none ]; then
@@ -241,13 +233,6 @@ if [ -z "${1:-}" ] && [ "$mode" = none ]; then
         exit 0
     fi
     # Continue once to close the legacy shell and commit its migrated state.
-fi
-if [ "$mode" = hyprscape ] && [ ! -x "$hyprscape_launcher" ]; then
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send "Deblestia UI" \
-            "Installez HyprScape depuis Debian Custom Manager avant de le sélectionner." || true
-    fi
-    exit 1
 fi
 
 if [ "$mode" = "$v2_layout" ] && [ ! -x "$caelestia_launcher" ]; then
@@ -281,10 +266,7 @@ if [ "$mode" != none ]; then
     fi
 fi
 
-# HyprScape est une interface à part entière : ferme toute ancienne instance
-# avant d'arrêter le shell actuellement sélectionné.
 stop_auxiliary_panels
-stop_hyprscape
 
 if [ "$mode" = nova-shell ]; then
     stop_caelestia
@@ -305,22 +287,6 @@ fi
 
 # Tous les autres profils retirent ensemble la barre, l'horloge et le dock Nova.
 stop_nova
-
-if [ "$mode" = hyprscape ]; then
-    stop_caelestia
-    restore_debian_windows
-    sleep 0.20
-    hyprctl dispatch exec "\"$hyprscape_launcher\"" 8>&- >/dev/null 2>&1 || \
-        setsid -f "$hyprscape_launcher" 8>&-
-    sleep 0.3
-    if ! hyprscape_running; then
-        printf "HyprScape n'a pas confirme son demarrage.\n" >&2
-        rollback_previous 1
-        exit $?
-    fi
-    [ "$persist_state" -eq 0 ] || save_state "$canonical_mode"
-    exit 0
-fi
 
 if [ "$mode" = "$v2_layout" ]; then
     apply_caelestia_windows

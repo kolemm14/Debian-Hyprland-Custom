@@ -1,2 +1,0 @@
-module HyprScape.Services
-singleton StorageService 1.0 StorageService.qml

@@ -43,7 +43,6 @@ flock -x 9
 profile_paths() {
     case "$1" in
         bar) config_name='[Deblestia] Bar'; style_name='[Deblestia] Bar.css' ;;
-        nova|nova-lite) config_name='[Deblestia] Nova'; style_name='[Deblestia] Nova.css' ;;
         nova2) config_name='[Deblestia] Nova 2'; style_name='[Deblestia] Nova 2.css' ;;
         *) return 1 ;;
     esac
@@ -76,6 +75,10 @@ waybar_process_count() {
     printf '%s\n' "${count//[[:space:]]/}"
 }
 
+managed_waybar_count() {
+    python3 "$controller" status 2>/dev/null | jq 'length' 2>/dev/null || printf '0\n'
+}
+
 owner_valid() {
     local pid profile expected actual cmd
     [ -r "$owner_file" ] || return 1
@@ -85,7 +88,7 @@ owner_valid() {
     actual="$(start_time "$pid" 2>/dev/null || true)"
     [ -n "$actual" ] && [ "$actual" = "$expected" ] || return 1
     cmd="$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)"
-    if [ "$profile" = nova2 ]; then
+    if [[ "$profile" == nova2 || "$profile" == bar ]]; then
         [[ "$cmd" == *"$controller run --module"* ]]
     else
         [[ "$cmd" == *"waybar -c $waybar_dir/configs/"*" -s $waybar_dir/styles/"* ]]
@@ -101,23 +104,28 @@ write_owner() {
 }
 
 adopt_nova2_controller() {
-    local pid cmd started
+    local pid cmd started profile
     while read -r pid cmd; do
         [ -n "$pid" ] || continue
         cmd="$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)"
         [[ "$cmd" == *"$controller run --module"* ]] || continue
+        profile=nova2
+        [[ "$cmd" != *"--profile bar"* ]] || profile=bar
         started="$(start_time "$pid" 2>/dev/null || true)"
         [ -n "$started" ] || continue
-        write_owner "$pid" nova2 && return 0
+        write_owner "$pid" "$profile" && return 0
     done < <(ps -C python3 -o pid=,comm= 2>/dev/null)
     return 1
 }
 
 stop_owned() {
     local pid profile expected
+    if [ -x "$waybar_dir/deblestia-bar-island.sh" ]; then
+        "$waybar_dir/deblestia-bar-island.sh" quit >/dev/null 2>&1 || true
+    fi
     if ! owner_valid; then rm -f "$owner_file"; return 0; fi
     read -r pid profile expected <"$owner_file"
-    if [ "$profile" = nova2 ]; then
+    if [[ "$profile" == nova2 || "$profile" == bar ]]; then
         if command -v python3 >/dev/null 2>&1; then
             python3 "$controller" stop >/dev/null 2>&1 || true
         fi
@@ -130,7 +138,7 @@ stop_owned() {
     done
     if process_running "$pid" && owner_valid; then
         read -r pid profile expected <"$owner_file"
-        if [ "$profile" = nova2 ]; then
+        if [[ "$profile" == nova2 || "$profile" == bar ]]; then
             printf "Le controleur Nova Mini %s ne repond pas a la demande d'arret; aucun enfant n'est tue.\n" \
                 "$pid" >&2
             return 1
@@ -156,6 +164,7 @@ save_state() {
 
 start_profile() {
     local profile="$1" rollback="${2:-0}" pid started='' previous_profile owned_profile
+    local local_processes managed_processes
     local previous_desktop='' desktop_manager="$config_home/hypr/scripts/desktop-shell-mode.sh"
     if [ "$profile" = none ]; then stop_owned; save_state none; return 0; fi
     profile_paths "$profile" || { printf 'Profil Waybar inconnu : %s\n' "$profile" >&2; return 2; }
@@ -165,11 +174,11 @@ start_profile() {
     jq -e . "$config_path" >/dev/null 2>&1 || {
         printf 'Configuration JSON invalide : %s\n' "$config_path" >&2; return 1;
     }
-    if [ "$profile" = nova2 ] && { [ ! -x "$mini_launcher" ] || [ ! -f "$controller" ]; }; then
+    if [[ "$profile" == nova2 || "$profile" == bar ]] && { [ ! -x "$mini_launcher" ] || [ ! -f "$controller" ]; }; then
         printf 'Lanceur Nova Mini incomplet : %s\n' "$mini_launcher" >&2; return 1
     fi
     if pgrep -u "$UID" -x waybar >/dev/null 2>&1 && ! owner_valid; then
-        if [ "$profile" != nova2 ] || ! adopt_nova2_controller; then
+        if [[ "$profile" != nova2 && "$profile" != bar ]] || ! adopt_nova2_controller; then
             printf 'Une Waybar non gérée est déjà active ; elle est laissée intacte.\n' >&2
             return 1
         fi
@@ -189,7 +198,12 @@ start_profile() {
         read -r _ owned_profile _ <"$owner_file"
         previous_profile="$owned_profile"
         if [ "$owned_profile" = "$profile" ]; then
-            if [ "$(waybar_process_count)" -gt 1 ]; then
+            local_processes="$(waybar_process_count)"
+            managed_processes=1
+            if [[ "$profile" == nova2 || "$profile" == bar ]]; then
+                managed_processes="$(managed_waybar_count)"
+            fi
+            if [ "$local_processes" -gt "$managed_processes" ]; then
                 stop_owned || return 1
                 save_state none
                 printf 'Plusieurs Waybar étaient actives; seule l’instance gérée a été arrêtée. Fermez les autres avant de relancer le profil.\n' >&2
@@ -200,7 +214,7 @@ start_profile() {
         fi
         stop_owned || return 1
     fi
-    if [ "$profile" = nova2 ] && adopt_nova2_controller; then
+    if [[ "$profile" == nova2 || "$profile" == bar ]] && adopt_nova2_controller; then
         save_state "$profile"
         return 0
     fi
@@ -208,17 +222,21 @@ start_profile() {
         printf 'Une Waybar non gérée est déjà active ; elle est laissée intacte.\n' >&2
         return 1
     fi
-    if [ "$profile" = nova2 ]; then
-        "$mini_launcher" 8>&- 9>&- >/dev/null 2>&1 &
+    if [[ "$profile" == nova2 || "$profile" == bar ]]; then
+        if [ "$profile" = bar ]; then
+            setsid "$mini_launcher" --profile bar 8>&- 9>&- >>"$runtime_root/bar-controller.log" 2>&1 &
+        else
+            setsid "$mini_launcher" --profile nova2 8>&- 9>&- >>"$runtime_root/nova2-controller.log" 2>&1 &
+        fi
     else
         waybar -c "$config_path" -s "$style_path" 8>&- 9>&- >/dev/null 2>&1 &
     fi
     pid=$!
     for _ in {1..30}; do
-        if [ "$profile" = nova2 ]; then
+        if [[ "$profile" == nova2 || "$profile" == bar ]]; then
             while read -r candidate; do
                 cmd="$(tr '\0' ' ' <"/proc/$candidate/cmdline" 2>/dev/null || true)"
-                if [[ "$cmd" == *"$controller run --module"* ]] && write_owner "$candidate" nova2; then
+                if [[ "$cmd" == *"$controller run --module"* ]] && write_owner "$candidate" "$profile"; then
                     pid="$candidate"
                     started="$(start_time "$pid" 2>/dev/null || true)"
                     break
@@ -251,7 +269,6 @@ case "$selected" in
         else
             case "$(basename "$(readlink -f "$waybar_dir/config" 2>/dev/null || true)")" in
                 '[Deblestia] Bar') selected=bar ;;
-                '[Deblestia] Nova') selected=nova ;;
                 '[Deblestia] Nova 2') selected=nova2 ;;
                 *) selected=none ;;
             esac
@@ -261,7 +278,6 @@ case "$selected" in
         fi
         case "$selected" in
             nova2|'[Deblestia] Nova 2') selected=nova2 ;;
-            nova|nova-lite|'[Deblestia] Nova') selected=nova ;;
             bar|'[Deblestia] Bar') selected=bar ;;
             *) selected=none ;;
         esac
@@ -271,7 +287,7 @@ case "$selected" in
     --reload)
         if owner_valid; then
             read -r pid profile _ <"$owner_file"
-            if [ "$profile" = nova2 ]; then
+            if [[ "$profile" == nova2 || "$profile" == bar ]]; then
                 python3 "$controller" status 2>/dev/null | jq -r '.[].pid // empty' |
                     while read -r pid; do
                         if [[ "$pid" =~ ^[0-9]+$ ]]; then kill -USR2 "$pid" 2>/dev/null || true; fi
@@ -283,11 +299,10 @@ case "$selected" in
         ;;
     --status) if owner_valid; then cat "$owner_file"; else printf 'none\n'; fi ;;
     ''|--menu)
-        selected="$(printf '%s\n' 'Deblestia Bar — Waybar' 'Deblestia Nova — Waybar' \
+        selected="$(printf '%s\n' 'Deblestia Bar — Dock + Dynamic Island' \
             'Nova 2 — Waybar + Mini' 'Aucune Waybar' | rofi -dmenu -i -p 'Profil Waybar uniquement')"
         case "$selected" in
-            'Deblestia Bar — Waybar') selected=bar ;;
-            'Deblestia Nova — Waybar') selected=nova ;;
+            'Deblestia Bar — Dock + Dynamic Island') selected=bar ;;
             'Nova 2 — Waybar + Mini') selected=nova2 ;;
             'Aucune Waybar') selected=none ;;
             *) exit 0 ;;
@@ -295,7 +310,7 @@ case "$selected" in
         start_profile "$selected"
         ;;
     *)
-        case "$selected" in bar|nova|nova-lite|nova2|none|off) [ "$selected" != off ] || selected=none ;;
+        case "$selected" in bar|nova2|none|off) [ "$selected" != off ] || selected=none ;;
             *) printf 'Usage: %s [--start|--stop|--reload|--status|--menu|bar|nova|nova2|none]\n' "$0" >&2; exit 2 ;;
         esac
         start_profile "$selected"

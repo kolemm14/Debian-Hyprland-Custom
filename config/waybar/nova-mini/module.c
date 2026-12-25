@@ -382,6 +382,8 @@ static gboolean tick(GtkWidget *widget,GdkFrameClock *clock,gpointer data) {
 }
 static void request_target(int next) {
     if (!mini) return;
+    /* Bottom dock (Deblestia Bar) keeps the top pill compact and never morphs into the bottom bar. */
+    if (is_bottom_dock() && next == 2) next = 1;
     /* Reassert the Nova Mini overlay before appearing. The host Waybar retains
      * the layer and reservation from its own configuration. */
     gtk_layer_set_layer(GTK_WINDOW(mini),GTK_LAYER_SHELL_LAYER_OVERLAY);

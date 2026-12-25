@@ -80,7 +80,7 @@ static GtkWidget *compact_action_target(GtkWidget *button) {
  * No shell command is copied or reconstructed, and no Waybar private ABI. */
 static void compact_activate(GtkWidget *button,gpointer data) {
     GtkWidget *source=compact_action_target(button);
-    request_target(2);
+    if (!is_bottom_dock()) request_target(2);
     if (!source) return;
     forwarding_compact=TRUE;
     if (GTK_IS_BUTTON(source)) gtk_button_clicked(GTK_BUTTON(source));

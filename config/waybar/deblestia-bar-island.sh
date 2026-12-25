@@ -6,7 +6,11 @@ waybar_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 island_script="$waybar_dir/deblestia-island/island.py"
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}/deblestia"
 sock="$runtime_dir/island.sock"
+lock="$runtime_dir/island.lock"
 mkdir -p "$runtime_dir"
+
+exec 9>"$lock"
+flock -n 9 || exit 0
 
 send_cmd() {
     python3 - "$sock" "$1" <<'PY' 2>/dev/null

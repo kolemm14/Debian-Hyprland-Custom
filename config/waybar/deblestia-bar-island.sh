@@ -9,9 +9,6 @@ sock="$runtime_dir/island.sock"
 lock="$runtime_dir/island.lock"
 mkdir -p "$runtime_dir"
 
-exec 9>"$lock"
-flock -n 9 || exit 0
-
 send_cmd() {
     python3 - "$sock" "$1" <<'PY' 2>/dev/null
 import socket, sys
@@ -34,9 +31,16 @@ if [ -S "$sock" ] && send_cmd "$action"; then
     exit 0
 fi
 
+exec 9>"$lock"
+flock -n 9 || exit 0
+
+if [ -S "$sock" ] && send_cmd "$action"; then
+    exit 0
+fi
+
 [ -f "$island_script" ] || { printf 'Dynamic Island introuvable : %s\n' "$island_script" >&2; exit 1; }
 initial_state="expanded"
 [ "$action" = "glance" ] && initial_state="glance"
 [ "$action" = "peek" ] && initial_state="peek"
 
-setsid python3 "$island_script" --dock-host --state "$initial_state" >/dev/null 2>&1 &
+setsid python3 "$island_script" --dock-host --state "$initial_state" 9>&- >/dev/null 2>&1 &

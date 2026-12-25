@@ -3522,6 +3522,7 @@ class EngineWindow(Adw.ApplicationWindow):
         self.theme_mode = Gtk.DropDown.new_from_strings([tr("Désactivé"), tr("À l’application"), tr("Toujours")])
         mode = self.backend.config.theme_sync.get("mode", "on_apply")
         self.theme_mode.set_selected(("off", "on_apply", "always").index(mode) if mode in {"off", "on_apply", "always"} else 1)
+        self.theme_mode.connect("notify::selected", self._theme_sync_mode_changed)
         box.append(self._section("Synchronisation du thème", self.theme_mode))
         self.saturation = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -100, 100, 1)
         self.saturation.connect("change-value", self._color_changed)
@@ -3883,6 +3884,7 @@ class EngineWindow(Adw.ApplicationWindow):
                 getattr(self, "_refresh_decoding_status", lambda: None)(),
                 self._update_applied_summary(item, output),
                 self._apply_dynamic_theme_css(),
+                GLib.timeout_add(900, lambda: (self._apply_dynamic_theme_css(), False)[1]),
             ),
         )
 
@@ -4381,6 +4383,30 @@ class EngineWindow(Adw.ApplicationWindow):
 
     def _switch_changed(self, switch, _param, action):
         self._playback_action(action, switch.get_active())
+
+    def _theme_sync_mode_changed(self, dropdown, _pspec=None):
+        modes = ("off", "on_apply", "always")
+        idx = dropdown.get_selected()
+        mode = modes[idx] if 0 <= idx < len(modes) else "on_apply"
+        from .config import load_config, save_config
+        try:
+            cfg = load_config(self.backend.paths)
+            cfg.theme_sync["mode"] = mode
+            save_config(cfg, self.backend.paths)
+            self.backend.config = cfg
+        except OSError:
+            return
+        if mode != "off":
+            active = self.selected.path if self.selected is not None else None
+            if active is None:
+                out_wp = self.backend.config.outputs.get(self._output(), {}).get("wallpaper")
+                active = Path(out_wp) if out_wp else None
+            if active is not None and active.is_file():
+                self.tasks.run(
+                    lambda: self.backend.theme_sync.apply(active, mode=mode, force=True),
+                    lambda _res: (self._apply_dynamic_theme_css(), False)[1],
+                    self._failed,
+                )
 
     def _profile_changed(self, dropdown, _param):
         values = ("auto", "eco", "balanced", "performance", "ultra", "quality")

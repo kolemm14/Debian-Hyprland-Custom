@@ -601,6 +601,7 @@ class EngineService:
         )
         if result.backend == "swww":
             if apply_swww_transition(str(wallpaper.path), output, result.applied, result.duration_ms):
+                self._schedule_theme_path(Path(wallpaper.path), output)
                 return result.as_dict()
         if result.backend == "mpv-brightness" and mpv_client is not None:
             run_mpv_brightness_fade(
@@ -1075,9 +1076,25 @@ class EngineService:
         self._monitor_thread = threading.Thread(target=self._monitor_events, name="mpvpaper-monitors", daemon=True)
         self._monitor_thread.start()
 
+    def _schedule_theme_path(self, wallpaper_path: Path, output: str = "*") -> None:
+        cfg = load_config(self.paths)
+        mode = cfg.theme_sync.get("mode")
+        if mode not in {"off", "on_apply", "always"}:
+            mode = cfg.outputs.get(output, {}).get("theme_sync", "off")
+        if mode == "off":
+            return
+        with self._theme_lock:
+            self._theme_pending = (Path(wallpaper_path), mode)
+            if self._theme_thread is None or not self._theme_thread.is_alive():
+                self._theme_thread = threading.Thread(target=self._theme_worker, name="wallpaper-palette", daemon=True)
+                self._theme_thread.start()
+
     def _schedule_theme(self, output):
         # One global desktop palette: selected output, or focused screen at restore.
-        mode = load_config(self.paths).theme_sync.get("mode", "off")
+        cfg = load_config(self.paths)
+        mode = cfg.theme_sync.get("mode")
+        if mode not in {"off", "on_apply", "always"}:
+            mode = cfg.outputs.get(output, {}).get("theme_sync", "off")
         if mode == "off":
             return
         if output == "*":
@@ -1091,11 +1108,7 @@ class EngineService:
         record = self.runtimes.records.get(output, {})
         if record.get("project_type") not in {"video", "image"}:
             return
-        with self._theme_lock:
-            self._theme_pending = (Path(record["wallpaper"]), mode)
-            if self._theme_thread is None or not self._theme_thread.is_alive():
-                self._theme_thread = threading.Thread(target=self._theme_worker, name="wallpaper-palette", daemon=True)
-                self._theme_thread.start()
+        self._schedule_theme_path(Path(record["wallpaper"]), output)
 
     def _theme_worker(self):
         while not self._stop_event.is_set():

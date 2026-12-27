@@ -931,7 +931,7 @@ class DeviceCenter(Adw.ApplicationWindow):
             saved = save_gameperf_profile(
                 str(app_id),
                 mode=modes[selected],
-                worker_threads=thread_count or None,
+                worker_threads=thread_count,
             )
             self.gameperf_status.set_text(
                 f"Profil {app_id} enregistré · mode {saved['mode']} · "

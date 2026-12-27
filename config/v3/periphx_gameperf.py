@@ -39,6 +39,12 @@ RELATIVE_RUNTIME_DIRS = (
     "Engine/Binaries/ThirdParty/PhysX",
     "Engine/Binaries/ThirdParty/PhysX3", "PhysXLocal",
 )
+RELATIVE_PREFIX_PHYSX_DIRS = (
+    "drive_c/Windows/System32",
+    "drive_c/Windows/SysWOW64",
+    "drive_c/Program Files/NVIDIA Corporation/PhysX/Common",
+    "drive_c/Program Files (x86)/NVIDIA Corporation/PhysX/Common",
+)
 
 
 def vdf_value(text: str, key: str) -> str | None:
@@ -162,21 +168,47 @@ def _file_metadata(path: Path):
         return None
 
 
-def find_physx_files(game_dir: Path):
-    found = {}
-    for directory in _runtime_directories(game_dir):
+def find_physx_files(game_dir: Path, proton_prefix: Path | None = None):
+    found = []
+    seen_paths = set()
+    directories = [(path, "game_directory") for path in _runtime_directories(game_dir)]
+    if proton_prefix is not None:
+        for relative in RELATIVE_PREFIX_PHYSX_DIRS:
+            path = proton_prefix
+            for part in relative.split("/"):
+                path = _child(path, part)
+                if path is None:
+                    break
+            if path is not None and path.is_dir():
+                directories.append((path, "proton_runtime"))
+    for directory, scope in directories:
         try:
-            entries = list(os.scandir(directory))
+            entries = sorted(os.scandir(directory), key=lambda item: item.name.casefold())
         except OSError:
             continue
         for entry in entries:
             kind = PHYSX_NAMES.get(entry.name.casefold())
-            if not kind or kind in found:
+            if not kind:
                 continue
-            metadata = _file_metadata(Path(entry.path))
-            if metadata is not None:
-                found[kind] = {"name": entry.name, "path": entry.path, **metadata}
-    return [found[key] for key in sorted(found)]
+            path = Path(entry.path)
+            try:
+                key = os.path.normcase(str(path.resolve()))
+            except (OSError, RuntimeError):
+                continue
+            if key in seen_paths:
+                continue
+            metadata = _file_metadata(path)
+            if metadata is None:
+                continue
+            seen_paths.add(key)
+            found.append({
+                "type": kind,
+                "scope": scope,
+                "name": entry.name,
+                "path": str(path),
+                **metadata,
+            })
+    return sorted(found, key=lambda item: (item["scope"], item["type"], item["path"].casefold()))
 
 
 def proton_prefix_for(library: Path, app_id: str):
@@ -214,8 +246,10 @@ def scan_steam_games(steam_roots=None):
                 game_dir = game_dir.resolve()
             except (OSError, RuntimeError):
                 continue
-            physx_files = find_physx_files(game_dir)
             prefix = proton_prefix_for(library, app_id)
+            physx_files = find_physx_files(
+                game_dir, Path(prefix) if prefix else None
+            )
             catalogue_name = KNOWN_STEAM_GAMES.get(app_id)
             if not catalogue_name and not physx_files:
                 continue
@@ -241,7 +275,7 @@ def scan_steam_games(steam_roots=None):
 
 def profile_directory(environ=None):
     environ = os.environ if environ is None else environ
-    config_home = Path(environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+    config_home = Path(environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
     if not config_home.is_absolute():
         raise ValueError("XDG_CONFIG_HOME doit être un chemin absolu")
     return config_home / "periphx/gameperf"

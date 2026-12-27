@@ -3,16 +3,11 @@ import importlib.util
 import io
 import json
 import pathlib
-import tempfile
-import unittest
 import sys
+import tempfile
 import types
+import unittest
 from unittest import mock
-from unittest import mock
-
-
-MODULE_PATH = pathlib.Path(__file__).parents[1] / "periphx.py"
-SPEC = importlib.util.spec_from_file_location("periphx_cli", MODULE_PATH)
 PERIPHX = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PERIPHX)
 

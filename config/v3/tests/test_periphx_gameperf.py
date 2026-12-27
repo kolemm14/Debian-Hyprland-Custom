@@ -80,6 +80,10 @@ class GamePerfTests(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             self.assertEqual(profile["application_status"], "not_applied_no_linux_adapter")
             self.assertEqual(GAMEPERF.load_profiles(env)["profiles"]["49520"], profile)
+            automatic = GAMEPERF.set_profile(
+                "49520", worker_threads=0, environ=env
+            )
+            self.assertIsNone(automatic["worker_threads"])
 
     def test_invalid_modes_and_threads_are_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

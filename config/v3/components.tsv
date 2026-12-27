@@ -11,3 +11,4 @@ wallpaper-engine	option	disponible	mpvpaper-enginectl	fonds fixes et vidéo
 profiles	automation	planifie	-	profils portable, bureau et écran externe
 bluetooth	connectivity	prototype	bluetoothctl	appareils Bluetooth via BlueZ
 input-tools	runtime	recommandé	libinput|evtest	détection clavier, souris et manettes
+periphx-gameperf	tool	prototype	periphx-cli gameperf scan	inventaire PhysX Steam/Proton et profils de jeu non appliqués

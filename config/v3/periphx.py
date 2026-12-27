@@ -250,8 +250,15 @@ def main():
     remove_driver = driver_actions.add_parser("remove", help="retire un manifest local")
     remove_driver.add_argument("name")
     subparsers.add_parser("capabilities", help="affiche les capacités du daemon")
+    gameperf = subparsers.add_parser(
+        "gameperf", help="inventaire PhysX et profils de performances des jeux Steam/Proton"
+    )
+    gameperf.add_argument("gameperf_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     try:
+        if args.command == "gameperf":
+            from periphx_gameperf import main as gameperf_main
+            return gameperf_main(args.gameperf_args)
         if args.command == "list":
             print_json(request("list_devices"))
         elif args.command == "ping":

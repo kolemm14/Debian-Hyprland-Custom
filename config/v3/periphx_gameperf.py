@@ -86,8 +86,11 @@ def steam_libraries(steam_roots=None):
             text = manifest.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for match in re.finditer(r'"(?:\d+)"\s*\{([^{}]*)\}', text):
-            path = vdf_value(match.group(1), "path")
+        # libraryfolders.vdf can contain nested "apps" maps inside each
+        # library object. Extract only the "path" scalar keys instead of using
+        # a non-nesting brace expression that silently misses modern libraries.
+        for match in re.finditer(r'"path"\s*"((?:\\.|[^"\\])*)"', text, flags=re.IGNORECASE):
+            path = match.group(1).replace(r"\\", "\\").replace(r'\"', '"')
             if path:
                 libraries.append(Path(path))
     return _unique_paths(libraries)
@@ -106,12 +109,12 @@ def _child(parent: Path, name: str):
     if not parent.is_dir():
         return None
     exact = parent / name
-    if exact.exists():
+    if exact.exists() and not exact.is_symlink():
         return exact
     try:
         wanted = name.casefold()
         for entry in os.scandir(parent):
-            if entry.name.casefold() == wanted:
+            if entry.name.casefold() == wanted and not entry.is_symlink():
                 return Path(entry.path)
     except OSError:
         pass
@@ -223,6 +226,7 @@ def scan_steam_games(steam_roots=None):
                 "steam_name": name,
                 "catalogue_name": catalogue_name,
                 "catalogued_by_unhobblex_0_0_2": catalogue_name is not None,
+                "compatibility_status": "game_catalogued_runtime_build_unverified" if catalogue_name else "unknown_game_runtime_unverified",
                 "library": str(library),
                 "game_dir": str(game_dir),
                 "proton_prefix": prefix,

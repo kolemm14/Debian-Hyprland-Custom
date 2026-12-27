@@ -13,6 +13,13 @@ from pathlib import Path
 
 import gi
 
+from periphx_gameperf import (
+    build_report as build_gameperf_report,
+    load_profiles as load_gameperf_profiles,
+    scan_steam_games,
+    set_profile as save_gameperf_profile,
+)
+
 gi.require_version("Adw", "1")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, GLib, Gtk
@@ -586,6 +593,7 @@ class DeviceCenter(Adw.ApplicationWindow):
         self.stack.add_titled(self.build_devices(), "devices", "Périphériques")
         self.stack.add_titled(self.build_input_test(), "input-test", "Test des touches")
         self.stack.add_titled(self.build_drivers(), "drivers", "Pilotes")
+        self.stack.add_titled(self.build_gameperf(), "gameperf", "Jeux PhysX")
         self.stack.add_titled(self.build_display_link(), "display", "Affichage")
         self.stack.add_titled(self.build_capabilities(), "capabilities", "Capacités")
         switcher = Gtk.StackSwitcher(stack=self.stack)
@@ -777,6 +785,160 @@ class DeviceCenter(Adw.ApplicationWindow):
         scroll.set_child(content)
         GLib.idle_add(self.refresh_driver_manifests)
         return scroll
+
+
+
+    def build_gameperf(self):
+        content = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=14,
+            margin_top=24, margin_bottom=24, margin_start=28, margin_end=28,
+        )
+        content.append(self.section(
+            "Performances PhysX des jeux",
+            "Détecte les jeux Steam, les préfixes Proton et les bibliothèques PhysX. "
+            "L'analyse ne modifie aucun jeu ni préfixe Proton.",
+        ))
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        scan_button = Gtk.Button(
+            label="Analyser les jeux",
+            css_classes=["suggested-action"],
+        )
+        scan_button.connect("clicked", self.scan_gameperf)
+        actions.append(scan_button)
+        content.append(actions)
+        self.gameperf_status = Gtk.Label(
+            label="Aucune analyse lancée.", xalign=0, wrap=True,
+            css_classes=["dim-label"],
+        )
+        content.append(self.gameperf_status)
+        self.gameperf_rows = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=12,
+        )
+        content.append(self.gameperf_rows)
+        warning = Gtk.Label(
+            label=(
+                "Les profils enregistrés sont des préférences locales uniquement. "
+                "Aucune optimisation PhysX n'est appliquée sous Wine/Proton à ce stade."
+            ),
+            xalign=0, wrap=True, selectable=True,
+            css_classes=["dim-label"],
+        )
+        content.append(warning)
+        scroll = Gtk.ScrolledWindow(vexpand=True)
+        scroll.set_child(content)
+        return scroll
+
+    def scan_gameperf(self, _button):
+        if not hasattr(self, "gameperf_status"):
+            return
+        self.gameperf_status.set_text("Analyse Steam/Proton et empreintes PhysX en cours…")
+
+        def worker():
+            try:
+                games = scan_steam_games()
+                profiles = load_gameperf_profiles()
+                report = build_gameperf_report(games, profiles)
+                GLib.idle_add(self.render_gameperf, report, None)
+            except (OSError, RuntimeError, ValueError) as error:
+                GLib.idle_add(self.render_gameperf, None, str(error))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def render_gameperf(self, report, error):
+        if error:
+            self.gameperf_status.set_text(f"Analyse impossible : {error}")
+            self.clear(self.gameperf_rows)
+            return False
+        self.clear(self.gameperf_rows)
+        games = report.get("games") or []
+        self.gameperf_status.set_text(
+            f"{len(games)} jeu(x) trouvé(s) · analyse en lecture seule · "
+            "adaptateur Wine/Proton non installé"
+        )
+        if not games:
+            self.gameperf_rows.append(self.info_row(
+                "Aucun jeu PhysX détecté",
+                "Vérifiez vos bibliothèques Steam ou ajoutez une bibliothèque Steam valide.",
+                "dialog-information-symbolic",
+            ))
+            return False
+        for game in games:
+            card = Gtk.Box(
+                orientation=Gtk.Orientation.VERTICAL, spacing=8,
+                margin_top=12, margin_bottom=12, margin_start=14, margin_end=14,
+                css_classes=["card"],
+            )
+            heading = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True)
+            titles.append(Gtk.Label(
+                label=f"{game.get('name', 'Jeu')} · {game.get('app_id', '')}",
+                xalign=0, wrap=True, css_classes=["title-3"],
+            ))
+            prefix = "Proton détecté" if game.get("proton_prefix") else "Préfixe Proton non détecté"
+            titles.append(Gtk.Label(
+                label=f"{prefix} · {game.get('physx_file_count', 0)} DLL PhysX",
+                xalign=0, wrap=True, css_classes=["dim-label"],
+            ))
+            heading.append(titles)
+            card.append(heading)
+            for library in game.get("physx_files") or []:
+                details = (
+                    f"{library.get('size_bytes', 0)} octets · "
+                    f"SHA-256 {library.get('sha256', '')}"
+                )
+                card.append(self.detail_row(
+                    library.get("name", "Bibliothèque PhysX"),
+                    details,
+                    "application-x-executable-symbolic",
+                ))
+            profile = game.get("profile") or {}
+            controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            modes = ["original", "exact", "enhanced", "max"]
+            mode_selector = Gtk.DropDown.new_from_strings(modes)
+            selected_mode = profile.get("mode", "original")
+            mode_selector.set_selected(modes.index(selected_mode) if selected_mode in modes else 0)
+            mode_selector.set_hexpand(True)
+            threads = Gtk.SpinButton.new_with_range(0, 32, 1)
+            threads.set_value(profile.get("worker_threads") or 0)
+            threads.set_tooltip_text("0 = automatique ; 1 à 32 = nombre de threads préféré")
+            save_button = Gtk.Button(label="Enregistrer le profil")
+            save_button.connect(
+                "clicked", self.save_gameperf_profile,
+                game.get("app_id"), mode_selector, threads,
+            )
+            controls.append(mode_selector)
+            controls.append(threads)
+            controls.append(save_button)
+            card.append(controls)
+            card.append(Gtk.Label(
+                label="Profil local non appliqué · nécessite un adaptateur Wine/Proton",
+                xalign=0, wrap=True, css_classes=["dim-label"],
+            ))
+            self.gameperf_rows.append(card)
+        return False
+
+    def save_gameperf_profile(self, _button, app_id, mode_selector, threads):
+        if not app_id:
+            self.gameperf_status.set_text("Identifiant Steam absent : profil non enregistré.")
+            return
+        modes = ["original", "exact", "enhanced", "max"]
+        selected = mode_selector.get_selected()
+        if selected >= len(modes):
+            self.gameperf_status.set_text("Mode PhysX invalide.")
+            return
+        thread_count = threads.get_value_as_int()
+        try:
+            saved = save_gameperf_profile(
+                str(app_id),
+                mode=modes[selected],
+                worker_threads=thread_count or None,
+            )
+            self.gameperf_status.set_text(
+                f"Profil {app_id} enregistré · mode {saved['mode']} · "
+                f"{saved['worker_threads'] or 'automatique'} threads · non appliqué"
+            )
+        except (OSError, RuntimeError, ValueError) as error:
+            self.gameperf_status.set_text(f"Échec de l'enregistrement du profil : {error}")
 
     def choose_driver_manifest(self, _button, action):
         chooser = Gtk.FileChooserNative(

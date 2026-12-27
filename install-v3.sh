@@ -10,6 +10,7 @@ history_file="$state_dir/history.log"
 manifest="$repo_dir/config/v3/components.tsv"
 app_source="$repo_dir/config/v3/device-center.py"
 cli_source="$repo_dir/config/v3/periphx.py"
+gameperf_source="$repo_dir/config/v3/periphx_gameperf.py"
 desktop_source="$repo_dir/config/v3/io.github.kebemouhamet08.DebianNextV3Devices.desktop"
 service_source="$repo_dir/config/v3/pericored/pericored.service"
 install_dir="$HOME/.local/lib/debian-next-v3"
@@ -17,6 +18,7 @@ bin_dir="$HOME/.local/bin"
 desktop_dir="$HOME/.local/share/applications"
 app_target="$install_dir/device-center.py"
 cli_target="$install_dir/periphx.py"
+gameperf_target="$install_dir/periphx_gameperf.py"
 app_command="$bin_dir/periphx"
 launcher_target="$install_dir/periphx-launcher"
 legacy_command="$bin_dir/debian-next-v3-devices"
@@ -70,7 +72,7 @@ check_v3() {
         printf 'MANQUANT manifeste : %s\n' "$manifest" >&2
         failed=1
     fi
-    for source in "$app_source" "$cli_source" "$desktop_source" "$service_source"; do
+    for source in "$app_source" "$cli_source" "$gameperf_source" "$desktop_source" "$service_source"; do
         if [ -f "$source" ]; then
             printf 'OK       %s\n' "$(basename "$source")"
         else
@@ -97,6 +99,7 @@ install_v3() {
         log_action "mkdir -p $state_dir"
         log_action "installer $app_source vers $app_target"
         log_action "installer $cli_source vers $cli_target"
+        log_action "installer $gameperf_source vers $gameperf_target"
         log_action "installer le lanceur $app_command"
         log_action "installer $desktop_source vers $desktop_target"
         log_action "compiler pericored avec cargo"
@@ -110,6 +113,7 @@ install_v3() {
     build_pericored
     install -m 0755 "$app_source" "$app_target"
     install -m 0755 "$cli_source" "$cli_target"
+    install -m 0644 "$gameperf_source" "$gameperf_target"
     write_launcher
     ln -sfn "$launcher_target" "$app_command"
     ln -sfn "$launcher_target" "$legacy_command"
@@ -139,6 +143,7 @@ dev_v3() {
     ln -sfn "$launcher_target" "$app_command"
     ln -sfn "$launcher_target" "$legacy_command"
     install -m 0755 "$cli_source" "$cli_target"
+    install -m 0644 "$gameperf_source" "$gameperf_target"
     ln -sfn "$cli_target" "$bin_dir/periphx-cli"
     build_pericored
     install -m 0644 "$service_source" "$service_target"
@@ -234,7 +239,7 @@ restore_v3() {
         sed -i '/^# PeriphX V3$/{N;/export PATH="\$HOME\/\.local\/bin:\$PATH"/d;}' "$shell_config"
     fi
     rm -f "$app_command" "$legacy_command" "$desktop_target" "$app_target" \
-        "$cli_target" "$bin_dir/periphx-cli" "$launcher_target" "$pericore_command" \
+        "$cli_target" "$gameperf_target" "$bin_dir/periphx-cli" "$launcher_target" "$pericore_command" \
         "$pericore_target" "$pericore_target.new" "$service_target"
     rm -rf "$state_dir"
     printf 'PeriphX supprimé. Les interfaces Deblestia n ont pas été touchées.\n'

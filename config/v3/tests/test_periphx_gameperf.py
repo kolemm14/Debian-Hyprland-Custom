@@ -20,7 +20,13 @@ class GamePerfTests(unittest.TestCase):
             secondary = root / "Games" / "SteamLibrary"
             (steam / "steamapps").mkdir(parents=True)
             (secondary / "steamapps").mkdir(parents=True)
-            text = '"libraryfolders" { "0" { "path" "' + str(steam).replace("\\", "\\\\") + '" } "1" { "path" "' + str(secondary).replace("\\", "\\\\") + '" } }'
+            text = (
+                '"libraryfolders" { '
+                '"0" { "path" "' + str(steam).replace("\\", "\\\\") + '" '
+                '"apps" { "49520" "123" } } '
+                '"1" { "path" "' + str(secondary).replace("\\", "\\\\") + '" '
+                '"apps" { "17410" "456" } } }'
+            )
             (steam / "steamapps/libraryfolders.vdf").write_text(text, encoding="utf-8")
             self.assertIn(secondary.resolve(), GAMEPERF.steam_libraries([steam]))
 
@@ -38,12 +44,19 @@ class GamePerfTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (game / "Binaries/Win32/PhysXCore.dll").write_bytes(b"physx-test-core")
+            prefix_runtime = prefix / "drive_c/Windows/System32"
+            prefix_runtime.mkdir(parents=True)
+            (prefix_runtime / "PhysXLoader.dll").write_bytes(b"prefix-loader")
             result = GAMEPERF.scan_steam_games([steam])
             self.assertEqual(len(result), 1)
             self.assertEqual(result[0]["app_id"], "49520")
             self.assertEqual(result[0]["proton_prefix"], str(prefix.resolve()))
-            self.assertEqual(result[0]["physx_file_count"], 1)
-            self.assertEqual(len(result[0]["physx_files"][0]["sha256"]), 64)
+            self.assertEqual(result[0]["physx_file_count"], 2)
+            self.assertEqual(
+                {item["scope"] for item in result[0]["physx_files"]},
+                {"game_directory", "proton_runtime"},
+            )
+            self.assertTrue(all(len(item["sha256"]) == 64 for item in result[0]["physx_files"]))
 
     def test_unknown_game_requires_physx_file(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -359,9 +359,9 @@ def set_profile(app_id, mode=None, worker_threads=None, enabled=None, environ=No
             raise ValueError("mode PhysX invalide")
         profile["mode"] = mode
     if worker_threads is not None:
-        if type(worker_threads) is not int or not 1 <= worker_threads <= 32:
-            raise ValueError("worker_threads doit être compris entre 1 et 32")
-        profile["worker_threads"] = worker_threads
+        if type(worker_threads) is not int or not 0 <= worker_threads <= 32:
+            raise ValueError("worker_threads doit être compris entre 0 (auto) et 32")
+        profile["worker_threads"] = worker_threads or None
     if enabled is not None:
         if type(enabled) is not bool:
             raise ValueError("enabled doit être booléen")

@@ -5,6 +5,9 @@ import json
 import pathlib
 import tempfile
 import unittest
+import sys
+import types
+from unittest import mock
 from unittest import mock
 
 
@@ -179,6 +182,15 @@ class PeriphxCliTests(unittest.TestCase):
             link.symlink_to(source)
             with self.assertRaises(ValueError):
                 PERIPHX.load_driver_manifest(link)
+
+
+    def test_gameperf_command_delegates_to_dedicated_module(self):
+        module = types.ModuleType("periphx_gameperf")
+        module.main = mock.Mock(return_value=0)
+        with mock.patch.dict(sys.modules, {"periphx_gameperf": module}):
+            with mock.patch.object(sys, "argv", ["periphx-cli", "gameperf", "scan", "--json"]):
+                self.assertEqual(PERIPHX.main(), 0)
+        module.main.assert_called_once_with(["scan", "--json"])
 
 
 if __name__ == "__main__":

@@ -25,10 +25,12 @@ Linux.
     periphx-cli gameperf scan
     periphx-cli gameperf scan --json
     periphx-cli gameperf profile list
-    periphx-cli gameperf profile set 49520 --mode exact --threads 8 --enable
+    periphx-cli gameperf profile set 49520 --mode exact --threads 8
+    periphx-cli gameperf profile set 49520 --threads 0
     periphx-cli gameperf profile remove 49520
 
 Les modes original, exact, enhanced et max sont des préférences enregistrées.
+Le nombre de threads accepte 0 pour automatique, ou 1 à 32 pour une préférence explicite.
 **Ils ne sont pas encore appliqués aux jeux.** Chaque profil porte l'état
 not_applied_no_linux_adapter et le rapport indique que l'accélération PhysX est
 inactive.
@@ -75,3 +77,8 @@ et de sa version, pas seulement du nom du jeu.
 Projet de référence : https://github.com/villevu/UnhobbleX (licence MIT).
 Ce module est une implémentation nouvelle de la couche d'inventaire et de profils ;
 il n'intègre pas le code natif du chargeur UnhobbleX.
+
+L'onglet **Jeux PhysX** du centre de contrôle GTK4 présente les jeux trouvés, les
+bibliothèques PhysX et permet d'enregistrer le mode et la préférence de threads.
+Le bouton d'enregistrement ne modifie pas le jeu : le profil reste explicitement
+marqué comme non appliqué.

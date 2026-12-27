@@ -143,7 +143,7 @@ dev_v3() {
     ln -sfn "$launcher_target" "$app_command"
     ln -sfn "$launcher_target" "$legacy_command"
     install -m 0755 "$cli_source" "$cli_target"
-    install -m 0644 "$gameperf_source" "$gameperf_target"
+    ln -sfn "$gameperf_source" "$gameperf_target"
     ln -sfn "$cli_target" "$bin_dir/periphx-cli"
     build_pericored
     install -m 0644 "$service_source" "$service_target"

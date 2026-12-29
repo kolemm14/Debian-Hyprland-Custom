@@ -1,0 +1,404 @@
+/* PeriphX Official Theme — Obsidian & Neon Red (derived from official mockup) */
+
+window,
+.periphx-window {
+    background: linear-gradient(135deg, #13090b 0%, #0b0b0d 34%, #0b0b0d 100%);
+    color: #f2f2f5;
+}
+
+.periphx-header {
+    background-color: rgba(11, 11, 13, 0.96);
+    border-bottom: 1px solid #24242b;
+    box-shadow: none;
+    min-height: 54px;
+    padding: 0 12px;
+}
+
+.periphx-header-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #f5f5f7;
+}
+
+.periphx-header-subtitle {
+    font-size: 11px;
+    color: #9b9ba6;
+}
+
+.periphx-sidebar {
+    background: linear-gradient(180deg, #18090c 0%, #101013 190px, #0d0d10 100%);
+    border-right: 1px solid #292027;
+}
+
+.periphx-brand-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: #f5f5f7;
+    letter-spacing: -0.02em;
+}
+
+.periphx-brand-accent {
+    color: #ff2a38;
+}
+
+.periphx-nav {
+    background: transparent;
+}
+
+.periphx-nav row {
+    background: transparent;
+    border-radius: 8px;
+    margin: 3px 9px;
+    padding: 2px 0;
+    color: #a8a8b3;
+    border-left: 3px solid transparent;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.periphx-nav row:hover {
+    background-color: rgba(255, 255, 255, 0.05);
+    color: #f2f2f5;
+}
+
+.periphx-nav row:selected {
+    background: linear-gradient(90deg, rgba(229, 36, 48, 0.32) 0%, rgba(229, 36, 48, 0.08) 100%);
+    color: #ffffff;
+    border-left: 3px solid #ff2a38;
+    box-shadow: inset 0 0 18px rgba(229, 36, 48, 0.06);
+}
+
+.periphx-nav row:selected label {
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.periphx-sidebar-footer {
+    border-top: 1px solid #1e1e24;
+    padding: 10px 14px;
+    color: #8b8b96;
+    font-size: 12px;
+}
+
+.periphx-page-title {
+    font-size: 26px;
+    font-weight: 800;
+    color: #f5f5f7;
+    letter-spacing: -0.02em;
+}
+
+.periphx-page-subtitle {
+    font-size: 13px;
+    color: #a6a6b0;
+}
+
+.periphx-section-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #f2f2f5;
+}
+
+.periphx-card {
+    background: linear-gradient(145deg, #17171b 0%, #121215 100%);
+    border: 1px solid #292930;
+    border-radius: 13px;
+    padding: 16px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.periphx-kpi-card {
+    background: linear-gradient(145deg, #18181c 0%, #121215 100%);
+    border: 1px solid #292930;
+    border-radius: 11px;
+    padding: 13px 15px;
+}
+
+.periphx-kpi-value {
+    font-size: 20px;
+    font-weight: 800;
+    color: #f5f5f7;
+}
+
+.periphx-kpi-label {
+    font-size: 11px;
+    color: #9b9ba6;
+    font-weight: 600;
+}
+
+.periphx-hero-scrim {
+    background: linear-gradient(90deg, rgba(11, 11, 13, 0.94) 0%, rgba(11, 11, 13, 0.70) 52%, rgba(11, 11, 13, 0.12) 100%);
+    border-radius: 14px;
+}
+
+.periphx-card-hover:hover {
+    border-color: rgba(229, 36, 48, 0.65);
+    background-color: #17171c;
+}
+
+.periphx-hero {
+    background-color: #0e0e11;
+    border: 1px solid #3b1d22;
+    border-radius: 14px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+}
+
+.periphx-hero-title {
+    font-size: 20px;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.periphx-hero-subtitle {
+    font-size: 13px;
+    color: #c8c8d2;
+}
+
+.periphx-mode-pill {
+    background: rgba(31, 184, 90, 0.16);
+    border: 1px solid rgba(31, 184, 90, 0.45);
+    color: #5ee691;
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.periphx-badge-ok {
+    background: rgba(31, 184, 90, 0.18);
+    border: 1px solid rgba(31, 184, 90, 0.40);
+    color: #4ade80;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.periphx-badge-warn {
+    background: rgba(230, 162, 26, 0.18);
+    border: 1px solid rgba(230, 162, 26, 0.40);
+    color: #fbbf24;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.periphx-badge-error {
+    background: rgba(229, 36, 48, 0.20);
+    border: 1px solid rgba(229, 36, 48, 0.48);
+    color: #ff6b74;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.periphx-badge-muted {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid #2a2a33;
+    color: #a8a8b3;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+button.periphx-primary {
+    background: linear-gradient(180deg, #ef2b37 0%, #cc1b26 100%);
+    color: #ffffff;
+    border: 1px solid #ff424e;
+    border-radius: 9px;
+    font-weight: 700;
+    padding: 7px 16px;
+}
+
+button.periphx-primary:hover {
+    background: linear-gradient(180deg, #ff3d49 0%, #dc222e 100%);
+}
+
+button.periphx-secondary {
+    background-color: #1c1c22;
+    color: #e8e8ee;
+    border: 1px solid #2e2e38;
+    border-radius: 9px;
+    font-weight: 600;
+    padding: 6px 12px;
+}
+
+button.periphx-secondary:hover {
+    border-color: #e52430;
+    background-color: #221c1f;
+}
+
+button.periphx-tab {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: #9b9ba6;
+    font-weight: 600;
+    padding: 8px 14px;
+}
+
+button.periphx-tab:hover {
+    color: #f2f2f5;
+}
+
+button.periphx-tab-active {
+    color: #ffffff;
+    border-bottom: 2px solid #ff2a38;
+}
+
+button.periphx-effect-tile {
+    background-color: #16161b;
+    border: 1px solid #26262f;
+    border-radius: 10px;
+    padding: 12px 10px;
+    color: #d4d4dc;
+}
+
+button.periphx-effect-tile:hover {
+    border-color: rgba(229, 36, 48, 0.65);
+}
+
+button.periphx-effect-tile-active {
+    background: linear-gradient(180deg, rgba(229, 36, 48, 0.24) 0%, rgba(229, 36, 48, 0.08) 100%);
+    border: 1px solid #ff2a38;
+    color: #ffffff;
+}
+
+label.periphx-keycap {
+    background: linear-gradient(180deg, #202026 0%, #151519 100%);
+    border: 1px solid #35353e;
+    border-radius: 6px;
+    color: #eeeeF2;
+    font-size: 11px;
+    font-weight: 700;
+    min-height: 36px;
+    padding: 2px 3px;
+}
+
+label.periphx-keycap-active {
+    background: linear-gradient(180deg, #ef2b37 0%, #a91420 100%);
+    border-color: #ff5962;
+    color: #ffffff;
+    box-shadow: 0 0 12px rgba(229, 36, 48, 0.35);
+}
+
+.periphx-button-tile,
+.periphx-device-chip {
+    background-color: #17171b;
+    border: 1px solid #2b2b33;
+    border-radius: 9px;
+    padding: 8px 12px;
+}
+
+.periphx-button-marker {
+    color: #ff4651;
+    font-weight: 800;
+    min-width: 28px;
+}
+
+button.periphx-profile-row {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: #eeeeF2;
+    padding: 10px;
+}
+
+button.periphx-profile-row:hover,
+button.periphx-profile-row:focus {
+    background-color: rgba(229, 36, 48, 0.12);
+    border-color: rgba(229, 36, 48, 0.38);
+}
+
+scale trough {
+    background-color: #25252e;
+    border-radius: 999px;
+    min-height: 6px;
+}
+
+scale highlight {
+    background-color: #e52430;
+    border-radius: 999px;
+}
+
+scale slider {
+    background-color: #ff2a38;
+    border: 2px solid #ffffff;
+    border-radius: 999px;
+    min-width: 14px;
+    min-height: 14px;
+}
+
+.periphx-metric-value {
+    font-size: 16px;
+    font-weight: 800;
+    color: #f5f5f7;
+}
+
+.periphx-dim {
+    color: #9b9ba6;
+}
+
+.periphx-mono {
+    font-family: monospace;
+    font-size: 12px;
+}
+
+.periphx-boxed-row {
+    border-bottom: 1px solid #1f1f26;
+    padding: 10px 6px;
+}
+
+.periphx-boxed-row:last-child {
+    border-bottom: none;
+}
+
+entry.periphx-entry {
+    background-color: #111115;
+    border: 1px solid #2a2a33;
+    border-radius: 8px;
+    color: #f2f2f5;
+    padding: 6px 10px;
+}
+
+entry.periphx-entry:focus {
+    border-color: #e52430;
+}
+
+/* Shared control polish keeps the GTK pages consistent with the mockup. */
+button:focus-visible,
+entry:focus-visible,
+dropdown:focus-visible,
+combobox:focus-visible {
+    outline: 2px solid rgba(255, 66, 78, 0.88);
+    outline-offset: 2px;
+}
+
+popover contents,
+menu {
+    background-color: #17171b;
+    border: 1px solid #303038;
+    border-radius: 10px;
+}
+
+textview,
+list,
+treeview {
+    background-color: #111114;
+    color: #eeeeF2;
+}
+
+separator {
+    background-color: #28282f;
+}
+
+scrollbar slider {
+    background-color: #44444d;
+    border-radius: 999px;
+}
+
+scrollbar slider:hover {
+    background-color: #686872;
+}

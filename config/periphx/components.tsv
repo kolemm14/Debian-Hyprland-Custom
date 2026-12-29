@@ -1,0 +1,17 @@
+# identifiant	type	statut	commande	role
+hyprland	runtime	requis	Hyprland|hyprctl	compositeur Wayland
+periphx	interface	actif	periphx	centre GTK4/Libadwaita (13 vues, rafraîchissement asynchrone) et client CLI
+pericored	service	actif	pericored	daemon Rust udev, inventaire lecture seule, IPC Unix; remappage/macro uniquement sur action explicite via uinput
+periphx-cli	interface	actif	periphx list|info|inspect|events|diagnostics|displays|bluetooth|rgb|profiles|macros	client CLI de l API pericored; macros run/start restent au premier plan
+driver-api	service	actif	generic-hid	registre de drivers et capabilities read-only
+device-inspector	interface	actif	periphx inspect --export	inspection HID sans écriture propriétaire et export JSON
+shell-v3	interface	planifie	-	interface principale V3
+theme-engine	service	planifie	-	activation atomique des thèmes
+wallpaper-engine	option	disponible	mpvpaper-enginectl	fonds fixes et vidéo
+profiles	automation	actif	periphx profiles	profils matériels JSON versionnés et atomiques
+macro-studio	automation	actif	periphx Macro Studio	bibliothèque JSON privée, éditeur d actions et client IPC du moteur Rust pericored
+bluetooth	connectivity	actif	BlueZ D-Bus|bluetoothctl	gestion Bluetooth via D-Bus avec repli bluetoothctl
+displays	display	actif	hyprctl|ddcutil	topologie moniteurs Hyprland et détection DDC/CI optionnelle
+rgb	lighting	option	openrgb	client SDK OpenRGB TCP optionnel (lecture des contrôleurs)
+diagnostics	diagnostics	actif	periphx diagnostics	contrôle read-only daemon, outils et permissions
+input-tools	runtime	recommandé	libinput|evtest	détection clavier, souris et manettes

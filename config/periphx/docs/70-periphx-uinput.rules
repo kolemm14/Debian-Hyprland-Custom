@@ -1,0 +1,8 @@
+# Opt-in udev rule for PeriphX Input Studio (/dev/uinput).
+# DO NOT install automatically. Review risks in UINPUT-PERMISSIONS.md first.
+# Manual install:
+#   sudo install -m 0644 70-periphx-uinput.rules /etc/udev/rules.d/
+#   sudo modprobe uinput
+#   sudo udevadm control --reload-rules
+#   sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

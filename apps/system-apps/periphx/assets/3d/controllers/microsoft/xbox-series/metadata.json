@@ -1,0 +1,17 @@
+{
+  "id": "microsoft/xbox-series",
+  "manufacturer": "Microsoft (modèle communautaire)",
+  "model": "Xbox Wireless / Series Controller",
+  "origin": "community",
+  "license": "CC BY 4.0 (Attribution requise — Laser Design)",
+  "author": "Laser Design",
+  "vid_pids": [
+    "045e:0b12",
+    "045e:0b13"
+  ],
+  "triangles": 40000,
+  "vertices": 22155,
+  "gyro_supported": false,
+  "status": "available",
+  "source_url": "https://sketchfab.com/3d-models/none-a3279a520f2d4143863c118f50b23a2d"
+}

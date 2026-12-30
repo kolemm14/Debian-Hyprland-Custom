@@ -1,0 +1,4 @@
+https://tevy.dev/models/game-controller
+https://tevy.dev/models/game-controller/v1/lod0.glb
+https://tevy.dev/models/game-controller/v1/lod1.glb
+https://tevy.dev/models/game-controller/v1/lod2.glb

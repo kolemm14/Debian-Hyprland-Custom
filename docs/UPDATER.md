@@ -48,7 +48,7 @@ installés.
 | Installateur | Destinations réellement utilisées | Traitement de l’updater |
 |---|---|---|
 | `install.sh`, `core/setup.sh` | État `deblestia/setup`, profil et composants choisis | Réutilisés, jamais réinitialisés |
-| `install-nova2.sh` et wrappers Bar/Nova Lite/Nova 2 | `$XDG_CONFIG_HOME/waybar`, `hypr/scripts`, `hypr/UserScripts`, includes Hyprland ; sélection dans `deblestia/ui-mode` | Scripts/assets suivis, configs protégées, sélection active conservée |
+| `install-nova2.sh` et wrappers Bar/Nova 2 | `$XDG_CONFIG_HOME/waybar`, `hypr/scripts`, `hypr/UserScripts`, includes Hyprland ; sélection dans `deblestia/ui-mode` | Scripts/assets suivis, configs protégées, sélection active conservée |
 | `install-v2.sh` / Deblestia Shell | `caelestia/shell.json`, includes/scripts Hyprland, état `debian-immersive-v2`, thèmes téléchargés | Les sept fichiers copiés sont suivis ; thèmes, profil et réglages restent personnels |
 | `install-nova-shell.sh` | `quickshell/deblestia-nova`, includes/scripts, `illogical-impulse/config.json`, backups Nova | Wrappers et réglages locaux suivis ; patches QML reconstruits sur le HEAD amont déjà installé |
 | `install-mpvpaper-engine.sh` | Sources dans `apps/system-apps/mpvpaper-engine/`; installation historique sous `~/.local/lib/mpvpaper-engine`, liens dans `~/.local/bin`, `.desktop` et unités utilisateur | Programme/modules/launchers/unités mis à jour, tests inclus ; configuration et bibliothèques exclues |
@@ -196,7 +196,7 @@ bash -n update.sh
 bash -n install.sh
 ./contribute.sh test
 python3 -m unittest discover -s apps/system-apps/mpvpaper-engine/tests -v
-python3 -m unittest discover -s config/v3/tests -v
+python3 -m unittest discover -s config/periphx/tests -v
 ```
 
 Les tests updater utilisent de vrais dépôts Git temporaires et un HOME isolé.

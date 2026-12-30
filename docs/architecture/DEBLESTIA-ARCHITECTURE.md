@@ -85,9 +85,9 @@ Independent application sources exist at:
 
 - `apps/system-apps/mpvpaper-engine/` for MPVpaper Engine.
 - `apps/system-apps/mirrorbridge/` for MirrorBridge.
-- `config/v3/` for PeriphX and Pericored. PeriphX includes prototype and
+- `config/periphx/` for PeriphX and Pericored. PeriphX includes prototype and
   planned interfaces; only implemented interfaces may be called stable.
-- `config/waybar/` for Deblestia Bar and Nova/Nova 2 variants.
+- `config/waybar/` for the Deblestia Bar dock and Nova 2 variants.
 - `mpvpaper-hub/` is a separate web integration and must not become a mandatory
   dependency of MPVpaper Engine.
 
@@ -149,7 +149,7 @@ Canonical paths should describe ownership, not merely move files:
   while component sources are under application directories.
 - `manager/` remains canonical until an independent tools location is introduced.
 - `config/waybar/`, `config/hypr/`, `config/nova-shell/`,
-  `config/caelestia/`, `config/v2/`, and `config/v3/` remain canonical for
+  `config/caelestia/`, `config/v2/`, and `config/periphx/` remain canonical for
   historical implementations until their complete consumers are migrated.
 
 ## Migration constraints
@@ -173,7 +173,7 @@ release qualification. Engine still depends on repository lifecycle scripts.
 MirrorBridge's lifecycle also consumes the repository updater; Aurora remains
 an imported pre-alpha prototype despite its build and unit-test results.
 PeriphX and Pericored remain tied to the V3 source and installer. Deblestia
-Bars and Nova variants share repository configuration; MPVpaper Hub is private
+Deblestia Bar and Nova 2 share repository configuration; MPVpaper Hub is private
 and experimental; Manager is optional and lacks a complete app-local manifest.
 No component is cleared for an independent release by this audit. Keep GitHub
 Releases as the future archive/package asset surface; a Debian APT repository

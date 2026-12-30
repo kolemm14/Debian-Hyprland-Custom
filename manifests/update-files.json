@@ -190,8 +190,7 @@
         "configs/[CUSTOM] Debian Glass",
         "styles/[CUSTOM] Debian Glass.css",
         "debian-glass-spotify.css",
-        "deblestia-bar-stats.sh",
-        "workspace-label.sh"
+        "deblestia-bar-stats.sh"
       ],
       "script_mode": true
     },
@@ -252,75 +251,25 @@
       "mode": "0644"
     },
     {
-      "component": "deblestia-nova-lite",
-      "source": "config/waybar/**/*",
-      "destination": "config:waybar/{relative}",
-      "policy": "config",
-      "strip": "config/waybar/",
-      "exclude": [
-        "configs/[CUSTOM] Debian Glass",
-        "styles/[CUSTOM] Debian Glass.css",
-        "debian-glass-spotify.css",
-        "deblestia-bar-stats.sh",
-        "workspace-label.sh"
-      ],
-      "script_mode": true
-    },
-    {
-      "component": "deblestia-nova-lite",
-      "source": "config/hypr/scripts/*",
-      "destination": "config:hypr/scripts/{name}",
+      "component": "deblestia-bar",
+      "source": "config/swaync/deblestia.css",
+      "destination": "config:swaync/deblestia.css",
       "policy": "managed",
-      "mode": "0755"
-    },
-    {
-      "component": "deblestia-nova-lite",
-      "source": "config/hypr/UserScripts/WaybarWallpaperSync.sh",
-      "destination": "config:hypr/UserScripts/WaybarWallpaperSync.sh",
-      "policy": "managed",
-      "mode": "0755"
-    },
-    {
-      "component": "deblestia-nova-lite",
-      "source": "config/hypr/UserScripts/MinimizeWindow.sh",
-      "destination": "config:hypr/UserScripts/MinimizeWindow.sh",
-      "policy": "managed",
-      "mode": "0755"
-    },
-    {
-      "component": "deblestia-nova-lite",
-      "source": "config/hypr/UserScripts/RestoreMinimizedWindow.sh",
-      "destination": "config:hypr/UserScripts/RestoreMinimizedWindow.sh",
-      "policy": "managed",
-      "mode": "0755"
-    },
-    {
-      "component": "deblestia-nova-lite",
-      "source": "config/hypr/UserScripts/DeblestiaSystemThemeSync.sh",
-      "destination": "config:hypr/UserScripts/DeblestiaSystemThemeSync.sh",
-      "policy": "managed",
-      "mode": "0755"
-    },
-    {
-      "component": "deblestia-nova-lite",
-      "source": "config/hypr/deblestia-ui.conf",
-      "destination": "config:hypr/deblestia-ui.conf",
-      "policy": "config",
       "mode": "0644"
     },
     {
-      "component": "deblestia-nova-lite",
-      "source": "config/hypr/deblestia-input.conf",
-      "destination": "config:hypr/deblestia-input.conf",
-      "policy": "config",
+      "component": "deblestia-bar",
+      "source": "config/swaync/style.css",
+      "destination": "config:swaync/style.css",
+      "policy": "managed",
       "mode": "0644"
     },
     {
-      "component": "deblestia-nova-lite",
-      "source": "config/hypr/deblestia-workspaces.conf",
-      "destination": "config:hypr/deblestia-workspaces.conf",
-      "policy": "config",
-      "mode": "0644"
+      "component": "deblestia-bar",
+      "source": "config/swaync/apply-layout.py",
+      "destination": "config:swaync/apply-layout.py",
+      "policy": "managed",
+      "mode": "0755"
     },
     {
       "component": "nova2",
@@ -332,8 +281,7 @@
         "configs/[CUSTOM] Debian Glass",
         "styles/[CUSTOM] Debian Glass.css",
         "debian-glass-spotify.css",
-        "deblestia-bar-stats.sh",
-        "workspace-label.sh"
+        "deblestia-bar-stats.sh"
       ],
       "script_mode": true
     },
@@ -392,6 +340,27 @@
       "destination": "config:hypr/deblestia-workspaces.conf",
       "policy": "config",
       "mode": "0644"
+    },
+    {
+      "component": "nova2",
+      "source": "config/swaync/deblestia.css",
+      "destination": "config:swaync/deblestia.css",
+      "policy": "managed",
+      "mode": "0644"
+    },
+    {
+      "component": "nova2",
+      "source": "config/swaync/style.css",
+      "destination": "config:swaync/style.css",
+      "policy": "managed",
+      "mode": "0644"
+    },
+    {
+      "component": "nova2",
+      "source": "config/swaync/apply-layout.py",
+      "destination": "config:swaync/apply-layout.py",
+      "policy": "managed",
+      "mode": "0755"
     },
     {
       "component": "deblestia-shell",
@@ -507,63 +476,63 @@
     },
     {
       "component": "periphx",
-      "source": "config/v3/device-center.py",
+      "source": "config/periphx/device-center.py",
       "destination": "home:.local/lib/debian-next-v3/device-center.py",
       "policy": "managed",
       "mode": "0755"
     },
     {
       "component": "periphx",
-      "source": "config/v3/periphx.py",
+      "source": "config/periphx/periphx.py",
       "destination": "home:.local/lib/debian-next-v3/periphx.py",
       "policy": "managed",
       "mode": "0755"
     },
     {
       "component": "periphx",
-      "source": "config/v3/io.github.kebemouhamet08.DebianNextV3Devices.desktop",
+      "source": "config/periphx/io.github.kebemouhamet08.DebianNextV3Devices.desktop",
       "destination": "home:.local/share/applications/io.github.kebemouhamet08.PeriphX.desktop",
       "policy": "managed",
       "mode": "0644"
     },
     {
       "component": "periphx",
-      "source": "config/v3/pericored/pericored.service",
+      "source": "config/periphx/pericored/pericored.service",
       "destination": "config:systemd/user/pericored.service",
       "policy": "managed",
       "mode": "0644"
     },
     {
       "component": "periphx",
-      "source": "config/v3/periphx.py",
+      "source": "config/periphx/periphx.py",
       "destination": "home:.local/bin/periphx",
       "policy": "managed",
       "link": "home:.local/lib/debian-next-v3/periphx-launcher"
     },
     {
       "component": "periphx",
-      "source": "config/v3/periphx.py",
+      "source": "config/periphx/periphx.py",
       "destination": "home:.local/bin/debian-next-v3-devices",
       "policy": "managed",
       "link": "home:.local/lib/debian-next-v3/periphx-launcher"
     },
     {
       "component": "periphx",
-      "source": "config/v3/periphx.py",
+      "source": "config/periphx/periphx.py",
       "destination": "home:.local/bin/periphx-cli",
       "policy": "managed",
       "link": "home:.local/lib/debian-next-v3/periphx.py"
     },
     {
       "component": "periphx",
-      "source": "config/v3/periphx.py",
+      "source": "config/periphx/periphx.py",
       "destination": "home:.local/bin/pericored",
       "policy": "managed",
       "link": "home:.local/lib/debian-next-v3/pericored"
     },
     {
       "component": "periphx",
-      "source": "config/v3/periphx.py",
+      "source": "config/periphx/periphx.py",
       "destination": "home:.local/lib/debian-next-v3/periphx-launcher",
       "policy": "managed",
       "generate": "periphx-launcher",
@@ -571,10 +540,10 @@
     },
     {
       "component": "periphx",
-      "source": "config/v3/pericored/Cargo.toml",
+      "source": "config/periphx/pericored/Cargo.toml",
       "destination": "home:.local/lib/debian-next-v3/pericored",
       "policy": "managed",
-      "build": "config/v3/pericored",
+      "build": "config/periphx/pericored",
       "binary": "pericored",
       "mode": "0755"
     },

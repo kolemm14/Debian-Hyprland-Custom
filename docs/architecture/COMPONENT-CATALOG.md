@@ -15,7 +15,7 @@ The repository currently has multiple catalog formats:
 | `manager/data/components.ini` | C Manager | Optional presentation, detection, and lifecycle entry points |
 | `apps/*/manifest.yaml` | `scripts/apps/registry.py` | Migrated app-local name, version, dependencies, and lifecycle metadata |
 | `config/v2/components.tsv` | V2 installer | Caelestia/V2 runtime requirements |
-| `config/v3/components.tsv` | V3/PeriphX installer and docs | PeriphX feature maturity and runtime inventory |
+| `config/periphx/components.tsv` | V3/PeriphX installer and docs | PeriphX feature maturity and runtime inventory |
 
 The JSON registries are the current central metadata/profile sources. The shell
 TSV remains a separate installer-execution adapter, app manifests own
@@ -59,7 +59,6 @@ the Balanced profile.
 | --- | --- | --- | --- | --- |
 | `core` | Shared setup, registry, hardware, state, and updater infrastructure | `core/`, `install.sh`, `update.sh` | beta; no independent release version/API contract is established | Required infrastructure |
 | `deblestia-bar` | Deblestia Waybar configurations, styles, and shared modules | `config/waybar/` | beta | Required in Balanced; alternative panel in other profiles |
-| `deblestia-nova-lite` | Lite Nova Waybar variant | `config/waybar/` | beta | Recommended and selected in Lite |
 | `deblestia-nova-mini` | Compact Nova Mini controller and Waybar integration | `config/waybar/nova-mini/` | beta | Optional; not selected by profile plans |
 | `deblestia-nova` | Quickshell/QML Nova shell | `config/nova-shell/`, `config/hypr/` | beta | Required shell in Full; not installed with competing panels |
 | `nova2` | Horizontal, multi-monitor Nova 2 Waybar variant | `config/waybar/` | beta | Optional panel alternative; not selected by profile plans |
@@ -67,15 +66,15 @@ the Balanced profile.
 | `caelestia-v2` | Caelestia V2/Quickshell integration entry | `config/caelestia/`, `config/v2/` | beta | Optional alternative; distinct registry ID, overlapping source/lifecycle |
 | `aurora-core` | Imported native C++/Meson Aurora prototype (not the intended Quickshell/QML product direction) | `apps/workspaces/aurora/` | prototype (`pre-alpha4`) | Optional; never preselected; preserve its compatibility installer pending a separate migration decision |
 | `mpvpaper-engine` | Image/video wallpaper playback, library, and automation | `apps/system-apps/mpvpaper-engine/` | beta (`1.0.0`) | Recommended and selected in Balanced and Full |
-| `periphx` | GTK device center, CLI, and capability inspection | `config/v3/` | prototype; catalog version is `null` | Recommended and selected in Balanced and Full |
-| `pericored` | Read-only Rust udev/IPC service used by PeriphX | `config/v3/pericored/` | prototype (`0.1.0`) | Supporting PeriphX service; not independently installable |
+| `periphx` | GTK device center, CLI, and capability inspection | `config/periphx/` | prototype; catalog version is `null` | Recommended and selected in Balanced and Full |
+| `pericored` | Read-only Rust udev/IPC service used by PeriphX | `config/periphx/pericored/` | prototype (`0.1.0`) | Supporting PeriphX service; not independently installable |
 | `mirrorbridge` | GTK Android/iPhone mirroring frontend | `apps/system-apps/mirrorbridge/` | prototype (`0.1.0`) | Optional in Full; not selected automatically |
 | `mpvpaper-hub` | Optional local/web discovery UI for Engine | `mpvpaper-hub/` | experimental; no verified release version | Not selected by profiles; package is private and not an npm release |
 | `custom-manager` | Optional C/GTK management and diagnostics tool | `manager/` | beta (`0.1.0`) | Never required or selected by profiles |
 | `deblestia-installer` | Experimental Rust/GTK installer UI | `installer/` | experimental (`0.1.0`) | Optional; not the functional setup engine |
 | `hyprscape` | Aurora nested notch/workspace component | `apps/workspaces/aurora/hyprscape/` | prototype; no verified version | Optional |
 
-`deblestia-bar`, `deblestia-nova-lite`, `deblestia-nova-mini`, and `nova2`
+`deblestia-bar`, `deblestia-nova-mini`, and `nova2`
 are separate component IDs but share Waybar files and compatibility scripts;
 their `version: null` values are intentional because no independent component
 version is verifiable. Nova and Caelestia remain distinct interface options;
@@ -90,9 +89,9 @@ panel alternatives together without an explicit compatibility plan.
 | MPVpaper Engine | `apps/system-apps/mpvpaper-engine/manifest.yaml` | README, tests, root check/install/restore, repository updater and user services | 546 automated tests passed; the user reports a Debian 13 VM smoke test of install, MPVpaper backend, GUI, services, preloading, and commands. Not independently release-qualified: exact tested version/environment and update/restore evidence are unprovided, and lifecycle still uses repository scripts |
 | MirrorBridge | `apps/system-apps/mirrorbridge/manifest.yaml` | README, locked Cargo build/tests, root check/build/install/restore, repository updater | Best conditional archive candidate, but not yet a self-contained release artifact or Debian package |
 | Aurora | `apps/workspaces/aurora/manifest.yaml` | README, Meson project/tests, root check/build/install/restore | Out-of-tree build and all 11 Meson tests pass; still `pre-alpha4` and lifecycle is rooted in the monorepo, so not cleared as an independent release |
-| PeriphX | `config/v3/components.tsv` and root installer | check/install wrappers, CLI tests, Pericored Rust service, repository update/restore | Dependent on main repository; no app-local manifest or separately versioned release |
-| Pericored | `config/v3/pericored/Cargo.toml` and service unit | Cargo project and service definition; installed through V3 lifecycle | Dependent on PeriphX and root installer; no independent install/update/uninstall contract |
-| Deblestia Bars/Nova variants | no app-local manifest | shared Waybar files, README and root compatibility installers | Main-repository distribution only; no independently versioned package |
+| PeriphX | `config/periphx/components.tsv` and root installer | check/install wrappers, CLI tests, Pericored Rust service, repository update/restore | Dependent on main repository; no app-local manifest or separately versioned release |
+| Pericored | `config/periphx/pericored/Cargo.toml` and service unit | Cargo project and service definition; installed through V3 lifecycle | Dependent on PeriphX and root installer; no independent install/update/uninstall contract |
+| Deblestia Bar / Nova 2 | no app-local manifest | shared Waybar files, README and root compatibility installers | Main-repository distribution only; no independently versioned package |
 | MPVpaper Hub | `mpvpaper-hub/package.json` (`private: true`) | Node project tests/build scripts; Engine integration is separate | No npm publication or autonomous install lifecycle |
 | Deblestia Manager | `manager/VERSION` only | README and manager build/install/uninstall scripts | Optional tool; separate distribution requires a verified manifest and lifecycle contract |
 
@@ -123,9 +122,9 @@ They were superseded in part by the later Mission 5 test fixes and Mission 6
 user-reported VM smoke test; they are retained as a record, not as the current
 Engine test result.
 
-The observed profile plans select Nova Lite in Lite; Deblestia Bar, MPVpaper
-Engine, and PeriphX in Balanced; and Nova, MPVpaper Engine, and PeriphX in
-Full. MirrorBridge, MPVpaper Hub, and Manager are not selected automatically.
+The current profile plans select Deblestia Bar in Lite and Balanced, plus
+MPVpaper Engine and PeriphX in Balanced; Full selects the Nova shell with
+MPVpaper Engine and PeriphX. MirrorBridge, MPVpaper Hub, and Manager are not selected automatically.
 All three profile plans are dry runs; no installation or restoration was run.
 
 No component is cleared for an independent first release by this audit.

@@ -1,0 +1,4 @@
+https://sketchfab.com/3d-models/none-a3279a520f2d4143863c118f50b23a2d
+Author: Laser Design
+License: CC BY
+Optimization: Scan 3D communautaire. Textures redimensionnées à 512 px max via @gltf-transform/cli.

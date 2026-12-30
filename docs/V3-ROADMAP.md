@@ -28,7 +28,7 @@ réglages, sauvegardes, manifeste et installateur.
 - aperçu avant application ;
 - application atomique et annulation immédiate.
 
-État : le centre de contrôle matériel existe dans `config/v3/device-center.py`.
+État : le centre de contrôle matériel existe dans `config/periphx/device-center.py`.
 Il consomme en priorité l’inventaire physique agrégé par `pericored`, sépare les
 interfaces externes de clavier, souris et manette, puis conserve les outils Debian
 comme repli. L’onglet Affichage ouvre MPVpaper Engine. Les commandes propriétaires
@@ -61,6 +61,9 @@ ne sont jamais envoyées sans backend et protocole identifiés.
 - [x] capture bornée des reports entrants avec ouverture `O_RDONLY` uniquement ;
 - [x] manifests de pilotes custom stricts, atomiques et limités à la lecture ;
 - [x] socket utilisateur privé, requêtes IPC bornées et service systemd durci ;
+- [x] boucle udev événementielle (`poll`), nettoyage des nœuds/interfaces déconnectés, lecture batterie `power_supply`, historique d’événements borné (`get_events`, `get_diagnostics`, `get_drivers`) ;
+- [x] backends modulaires `config/periphx/backends/` (écrans Hyprland/DDC/CI, Bluetooth BlueZ D-Bus, OpenRGB SDK TCP, profils JSON atomiques, diagnostics read-only) ;
+- [x] interface GTK4/Libadwaita asynchrone à barre latérale (11 vues) et export JSON ;
 - [ ] premier driver matériel avec opérations d’écriture validées.
 
 ### 4. Thèmes et couleurs

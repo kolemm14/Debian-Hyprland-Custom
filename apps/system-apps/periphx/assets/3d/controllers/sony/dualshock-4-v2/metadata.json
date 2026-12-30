@@ -1,0 +1,16 @@
+{
+  "id": "sony/dualshock-4-v2",
+  "manufacturer": "Sony (modèle communautaire)",
+  "model": "DualShock 4 V2 (CUH-ZCT2x)",
+  "origin": "community",
+  "license": "CC BY 4.0 (Attribution requise — albertduranll)",
+  "author": "albertduranll",
+  "vid_pids": [
+    "054c:09cc"
+  ],
+  "triangles": 3300,
+  "vertices": 2629,
+  "gyro_supported": true,
+  "status": "available",
+  "source_url": "https://sketchfab.com/3d-models/none-c10e207b60ec451fabde91c17d4cb2ac"
+}

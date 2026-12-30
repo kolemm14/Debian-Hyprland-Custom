@@ -1,0 +1,6 @@
+Modèle communautaire — NOT an official manufacturer asset.
+Modèle : Xbox Wireless / Series Controller
+Auteur : Laser Design
+Licence : Creative Commons Attribution (CC BY)
+Source : https://sketchfab.com/3d-models/none-a3279a520f2d4143863c118f50b23a2d
+Note : Scan 3D communautaire. Textures redimensionnées à 512 px max via @gltf-transform/cli.

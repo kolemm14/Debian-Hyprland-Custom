@@ -23,16 +23,12 @@ le dépôt actuel. Une migration prévue n’implique pas que le composant ait d
 | ![Bureau Deblestia Bar](docs/images/deblestia-bar-desktop.png) | ![Bureau Nova 2 multi-écran](docs/images/deblestia-nova2-desktop.png) |
 | ![Lanceur Deblestia Bar](docs/images/deblestia-bar-launcher.png) | ![Menu de session Nova 2](docs/images/deblestia-nova2-session.png) |
 
-| Deblestia Nova Lite — tableau de bord | Deblestia Nova Lite — centre de contrôle |
-| --- | --- |
-| ![Tableau de bord Nova Lite](docs/images/deblestia-nova-lite-dashboard.png) | ![Centre de contrôle Nova Lite](docs/images/deblestia-nova-lite-control-center.png) |
-
 La démonstration de MPVpaper Engine est disponible dans son
 [guide dédié](apps/system-apps/mpvpaper-engine/README.md#démonstration).
 
 ## Fonctionnalités
 
-- **Waybars** : profils verticaux, compacts et multi-écrans configurés pour Hyprland.
+- **Waybars** : dock Deblestia Bar avec îlot dynamique, et Nova 2 pour les configurations multi-écrans Hyprland.
 - **Desktop Shells et Workspaces** : intégrations Caelestia et Nova Shell, ainsi
   qu’un prototype Aurora clairement séparé de l’architecture cible.
 - **Applications système** : fonds d’écran avec MPVpaper Engine et recopie
@@ -46,20 +42,19 @@ La démonstration de MPVpaper Engine est disponible dans son
 
 | Composant | Catégorie | Répertoire actuel | Documentation |
 | --- | --- | --- | --- |
-| Deblestia Bar, Nova, Nova Lite, Nova 2 / Nova Mini | Waybar | [`config/waybar/`](config/waybar/) | [Guide Waybar](config/waybar/README.md) |
+| Deblestia Bar, Nova 2 / Nova Mini | Waybar | [`config/waybar/`](config/waybar/) | [Guide Waybar](config/waybar/README.md) |
 | Custom Debian V2 Immersive | Desktop Shell | [`config/v2/`](config/v2/) | [Guide V2](config/v2/README.md) |
 | Caelestia | Shell du profil V2 | [`config/caelestia/`](config/caelestia/) | [Guide Caelestia](config/caelestia/README.md) |
 | Nova Shell Custom Debian | Desktop Shell | [`config/nova-shell/`](config/nova-shell/) | [Guide Nova Shell](config/nova-shell/README.md) |
 | Aurora / HyprScape | Workspace prototype importé | [`apps/workspaces/aurora/`](apps/workspaces/aurora/) | [Guide d’intégration](apps/workspaces/aurora/AURORA.md) |
 | MPVpaper Engine | Application système | [`apps/system-apps/mpvpaper-engine/`](apps/system-apps/mpvpaper-engine/) | [Guide Engine](apps/system-apps/mpvpaper-engine/README.md) |
 | MirrorBridge | Application système | [`apps/system-apps/mirrorbridge/`](apps/system-apps/mirrorbridge/) | [Guide MirrorBridge](apps/system-apps/mirrorbridge/README.md) |
-| MPVpaper Hub | Application web | [`mpvpaper-hub/`](mpvpaper-hub/) | [Guide Hub](mpvpaper-hub/README.md) |
-| PeriphX | Outil matériel, prototype | [`config/v3/`](config/v3/) | [Guide PeriphX](config/v3/README.md) |
+| PeriphX | Outil matériel, prototype | [`apps/system-apps/periphx/`](apps/system-apps/periphx/) | [Guide PeriphX](apps/system-apps/periphx/README.md) |
 | Custom Manager | Gestionnaire optionnel | [`manager/`](manager/) | [Guide Manager](manager/README.md) |
 | Configuration Aurora historique | Configuration | [`config/aurora/`](config/aurora/) | [Guide de configuration](config/aurora/README.md) |
 
-La migration vers `apps/` est progressive. MPVpaper Engine et MirrorBridge y
-sont installés ; PeriphX, Hub et Manager restent à leurs chemins actuels.
+La migration vers `apps/` est progressive. MPVpaper Engine, MirrorBridge et PeriphX y
+sont installés ; Manager reste à son chemin actuel.
 `apps/workspaces/aurora/` contient un prototype natif importé, et ne représente
 pas l’architecture cible Aurora basée principalement sur Quickshell/QML.
 Voir aussi le [catalogue des applications](apps/README.md) et le

@@ -1,0 +1,16 @@
+{
+  "id": "sony/dualsense",
+  "manufacturer": "Sony (modèle communautaire)",
+  "model": "DualSense",
+  "origin": "community",
+  "license": "CC BY 4.0 (Attribution requise — Fred Drabble)",
+  "author": "Fred Drabble",
+  "vid_pids": [
+    "054c:0ce6"
+  ],
+  "triangles": 2752,
+  "vertices": 2740,
+  "gyro_supported": true,
+  "status": "available",
+  "source_url": "https://sketchfab.com/3d-models/none-f75caead1dc1474195eb32a7f4c71117"
+}

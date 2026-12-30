@@ -1,0 +1,12 @@
+{
+  "id": "generic",
+  "manufacturer": "Generic",
+  "model": "Generic Game Controller (LOD2)",
+  "origin": "cc0_library",
+  "license": "CC0-1.0",
+  "vid_pids": [],
+  "triangles": 3342,
+  "gyro_supported": false,
+  "status": "installed",
+  "source_url": "https://tevy.dev/models/game-controller"
+}

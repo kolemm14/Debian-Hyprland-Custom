@@ -6,7 +6,7 @@
 | MPVpaper Engine | System application | `apps/system-apps/mpvpaper-engine/` | Migrated; root install/update/restore facades retained |
 | MPVpaper Hub | System application/web app | `mpvpaper-hub/` | Legacy location; distinct from Engine |
 | MirrorBridge | System application | `apps/system-apps/mirrorbridge/` | Pilot migrated |
-| PeriphX | System application | `config/v3/` | Legacy location |
+| PeriphX | System application | `config/periphx/` | Legacy location |
 | Nova 2 Waybar | Waybar | `config/waybar/` | Legacy location; Nova Mini remains part of it |
 | Aurora | Desktop shell direction | `config/nova-shell/` and Quickshell/QML integrations | Intended as an evolution of Nova, primarily Quickshell/QML; implementation is not yet a separate, independently versioned app |
 | Imported Aurora prototype | Workspace | `apps/workspaces/aurora/` | Native C++/Meson import with compatibility installer; experimental prototype, not the canonical Deblestia Aurora architecture; HyprScape is nested under this prototype |

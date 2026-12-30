@@ -75,7 +75,6 @@ class ComponentCatalogTests(unittest.TestCase):
             "nova2",
             "caelestia-v2",
             "mpvpaper-engine",
-            "mpvpaper-hub",
             "periphx",
             "pericored",
             "mirrorbridge",

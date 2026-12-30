@@ -1,0 +1,6 @@
+Modèle communautaire — NOT an official manufacturer asset.
+Modèle : DualShock 4 V2 (CUH-ZCT2x)
+Auteur : albertduranll
+Licence : Creative Commons Attribution (CC BY)
+Source : https://sketchfab.com/3d-models/none-c10e207b60ec451fabde91c17d4cb2ac
+Note : Textures redimensionnées à 512 px max via @gltf-transform/cli.

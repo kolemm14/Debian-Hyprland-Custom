@@ -1,0 +1,16 @@
+{
+  "id": "sony/dualshock-3",
+  "manufacturer": "Sony (modèle communautaire)",
+  "model": "DualShock 3 / Sixaxis",
+  "origin": "community",
+  "license": "CC BY 4.0 (Attribution requise — NPC)",
+  "author": "NPC",
+  "vid_pids": [
+    "054c:0268"
+  ],
+  "triangles": 1576,
+  "vertices": 1298,
+  "gyro_supported": true,
+  "status": "available",
+  "source_url": "https://sketchfab.com/3d-models/none-a7c82b41d2524ffeba28798b357daebd"
+}

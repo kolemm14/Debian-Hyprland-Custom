@@ -1,0 +1,16 @@
+{
+  "id": "nintendo/switch-pro",
+  "manufacturer": "Nintendo (modèle communautaire)",
+  "model": "Switch Pro Controller",
+  "origin": "community",
+  "license": "CC BY 4.0 (Attribution requise — ikergomezgimenez)",
+  "author": "ikergomezgimenez",
+  "vid_pids": [
+    "057e:2009"
+  ],
+  "triangles": 4744,
+  "vertices": 4374,
+  "gyro_supported": true,
+  "status": "available",
+  "source_url": "https://sketchfab.com/3d-models/none-42c991b68d3b421bba7bb04700e005e4"
+}

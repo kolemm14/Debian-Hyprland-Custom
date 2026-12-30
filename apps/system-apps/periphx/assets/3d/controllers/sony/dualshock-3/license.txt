@@ -1,0 +1,6 @@
+Modèle communautaire — NOT an official manufacturer asset.
+Modèle : DualShock 3 / Sixaxis
+Auteur : NPC
+Licence : Creative Commons Attribution (CC BY)
+Source : https://sketchfab.com/3d-models/none-a7c82b41d2524ffeba28798b357daebd
+Note : Textures redimensionnées à 512 px max via @gltf-transform/cli (55 Mo -> 1.3 Mo).

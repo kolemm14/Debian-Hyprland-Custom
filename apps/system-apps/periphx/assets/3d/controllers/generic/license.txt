@@ -1,0 +1,9 @@
+Source: https://tevy.dev/models/game-controller
+Direct downloads:
+  - controller-lod0.glb: https://tevy.dev/models/game-controller/v1/lod0.glb (15,704 triangles, 326,964 bytes)
+  - controller-lod1.glb: https://tevy.dev/models/game-controller/v1/lod1.glb (8,184 triangles, 137,476 bytes)
+  - controller-lod2.glb: https://tevy.dev/models/game-controller/v1/lod2.glb (3,342 triangles, 56,888 bytes)
+
+License: CC0 1.0 Universal (Public Domain Dedication)
+No trademarked manufacturer logos.
+Downloaded locally for offline rendering in PeriphX Gyroscope Studio 3D.

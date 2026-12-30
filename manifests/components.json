@@ -288,7 +288,7 @@
       "description": "GTK device center, CLI, Pericored IPC service, and hardware capability inspection.",
       "category": "component",
       "type": "system-application",
-      "canonical_location": "config/v3/",
+      "canonical_location": "apps/system-apps/periphx/",
       "version": null,
       "maturity": "prototype",
       "importance": "recommended",
@@ -310,7 +310,7 @@
       "independently_installable": true,
       "manager_required": false,
       "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
-      "documentation": "config/v3/README.md"
+      "documentation": "apps/system-apps/periphx/README.md"
     },
     {
       "id": "mirrorbridge",
@@ -347,7 +347,7 @@
       "description": "Read-only Rust udev and IPC service used by PeriphX.",
       "category": "component",
       "type": "system-service",
-      "canonical_location": "config/v3/pericored/",
+      "canonical_location": "config/periphx/pericored/",
       "version": "0.1.0",
       "maturity": "prototype",
       "importance": "recommended",
@@ -362,7 +362,7 @@
         "FULL"
       ],
       "commands": {
-        "check": "cd config/v3/pericored && cargo test --locked",
+        "check": "cd config/periphx/pericored && cargo test --locked",
         "install": "./install-v3.sh install",
         "update": "./update.sh",
         "restore": "./uninstall.sh restore"
@@ -371,38 +371,7 @@
       "independently_installable": false,
       "manager_required": false,
       "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
-      "documentation": "config/v3/README.md"
-    },
-    {
-      "id": "mpvpaper-hub",
-      "name": "MPVpaper Hub",
-      "description": "Optional local/web discovery and integration UI for MPVpaper Engine.",
-      "category": "component",
-      "type": "system-application",
-      "canonical_location": "mpvpaper-hub/",
-      "version": null,
-      "maturity": "experimental",
-      "importance": "optional",
-      "dependencies": [
-        "node",
-        "mpvpaper-engine"
-      ],
-      "conflicts": [],
-      "profiles": [
-        "BALANCED",
-        "FULL"
-      ],
-      "commands": {
-        "check": "cd mpvpaper-hub && npm test",
-        "install": "cd mpvpaper-hub && npm run build",
-        "update": "./update.sh",
-        "restore": "./uninstall.sh restore"
-      },
-      "installed_marker": "~/.local/lib/mpvpaper-engine/hub",
-      "independently_installable": false,
-      "manager_required": false,
-      "project_url": "https://github.com/kolemm14/Debian-Hyprland-Custom",
-      "documentation": "mpvpaper-hub/README.md"
+      "documentation": "apps/system-apps/periphx/README.md"
     },
     {
       "id": "aurora-core",

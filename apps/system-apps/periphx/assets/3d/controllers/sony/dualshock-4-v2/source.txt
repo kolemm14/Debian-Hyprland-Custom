@@ -1,0 +1,4 @@
+https://sketchfab.com/3d-models/none-c10e207b60ec451fabde91c17d4cb2ac
+Author: albertduranll
+License: CC BY
+Optimization: Textures redimensionnées à 512 px max via @gltf-transform/cli.

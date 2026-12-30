@@ -14,7 +14,7 @@ Observed facts:
 - `apps/workspaces/aurora/` is an imported native C++/Meson prototype retained
   for compatibility, not the intended Deblestia Aurora architecture; the
   intended product direction is a Nova-derived Quickshell/QML shell;
-- PeriphX is in `config/v3/`;
+- PeriphX is in `config/periphx/`;
 - MPVpaper Engine and MirrorBridge are in `apps/system-apps/`;
 - Manager is at `manager/`;
 - the updater manifest uses existing repository source paths;
@@ -119,7 +119,7 @@ release:
   Debian 13 environment; an isolated out-of-tree build completed and all 11
   Meson tests passed after compiler temporary files were redirected away from
   the small `/tmp` filesystem. It remains `pre-alpha4` and is not release-cleared.
-- PeriphX/Pericored, Bars/Nova variants, Hub, and Manager remain tied to the
+- PeriphX/Pericored, Deblestia Bar/Nova 2, Hub, and Manager remain tied to the
   main repository or lack an independent packaging/lifecycle contract. Hub is
   marked private in its npm package metadata and must not be published there.
 

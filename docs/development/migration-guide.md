@@ -15,7 +15,7 @@ After each slice, run the app tests/build, relevant shell/Python/Rust checks, re
 | `config/mirrorbridge/{Cargo.toml,Cargo.lock,src/,*.desktop}` | `apps/system-apps/mirrorbridge/` | Pilot; preserve Rust crate root; retain root installer and updater component ID. Exclude ignored `target/`. |
 | `config/mpvpaper-engine/` | `apps/system-apps/mpvpaper-engine/` | Migrated as a dedicated slice; root installers, updater mapping, Manager details, sparse-checkout recipes, and test discovery now target the new source path. Installed user paths remain unchanged. |
 | `mpvpaper-hub/` | `apps/system-apps/mpvpaper-hub/` | 133 tracked files, web build tooling; distinct application and lockfile. Exclude ignored dependencies/build output. |
-| `config/v3/pericored/`, `config/v3/periphx.py` and adjacent PeriphX resources | `apps/system-apps/periphx/` | Rust/Python split, shared v3 resources, manager/updater/profile contracts. Audit before moving. |
+| `config/periphx/pericored/`, `config/periphx/periphx.py` and adjacent PeriphX resources | `apps/system-apps/periphx/` | Rust/Python split, shared v3 resources, manager/updater/profile contracts. Audit before moving. |
 | `manager/` | `apps/system-apps/custom-manager/` (candidate) | C/GTK app plus Makefile/data/tests and installer links; preserve CLI/manager paths and optionality. |
 | `config/v2/`, `config/caelestia/`, selected `config/hypr/` | `apps/workspaces/custom-debian-v2-immersive/` and `apps/workspaces/caelestia/` | Shared Hyprland scripts/assets and installer overlaps; ownership must be split explicitly, not copied. |
 | `config/nova-shell/`, selected `config/hypr/` | `apps/workspaces/nova-shell/` | Shared session mode and Hyprland integrations; maintain distinct install/updater contracts. |
